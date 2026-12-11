@@ -43,6 +43,8 @@ type GitHub struct {
 	expires time.Time
 	checked time.Time // when warnOld last looked
 	limit   limit
+
+	left *scaleSet // that the pool made while GITHUB_SCALE_SET was on
 }
 
 func (g *GitHub) runnersPath() string {

@@ -218,6 +218,9 @@ func (p *pool) run(ctx context.Context) error {
 		defer func() { stop(); <-done }()
 	}
 	var wg sync.WaitGroup
+	if t, ok := p.svc.(tidier); ok {
+		wg.Go(func() { t.Tidy(ctx) })
+	}
 	for n := range p.cfg.Size {
 		wg.Go(func() { p.keepAlive(ctx, n) })
 	}
