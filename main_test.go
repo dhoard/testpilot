@@ -2426,3 +2426,39 @@ func TestLastOnlineGoesWhenAnotherIs(t *testing.T) {
 		}
 	}
 }
+
+// No error of a call names its query, as a token can be in it, not even
+// when the connection fails before GitHub answers.
+func TestSendKeepsTheQuery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			c.Close()
+		}
+	}))
+	defer srv.Close()
+	for _, how := range []string{"a dropped connection", "no answer"} {
+		address := srv.URL + "/queue?sig=SECRET"
+		if how == "no answer" {
+			address = "http://127.0.0.1:1/queue?sig=SECRET"
+		}
+		req, err := request(t.Context(), "GET", address, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := send(srv.Client(), &limit{}, req, nil); err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "/queue") {
+			t.Errorf("with %s the error is %v", how, err)
+		}
+	}
+}
+
+// An answer is not read past 16 MB.
+func TestSendMost(t *testing.T) {
+	big := `"` + strings.Repeat("x", 16<<20) + `"`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, big) }))
+	defer srv.Close()
+	req, _ := request(t.Context(), "GET", srv.URL, "", nil)
+	var out string
+	if _, err := send(srv.Client(), &limit{}, req, &out); err == nil || len(out) != 0 {
+		t.Errorf("an answer of 16 MB and two bytes gave %d bytes, %v", len(out), err)
+	}
+}
