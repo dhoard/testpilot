@@ -40,13 +40,15 @@ type fakeGitHub struct {
 	created int
 	deleted []string
 	busy    bool
-	slow    time.Duration // how long a call takes
-	flying  atomic.Int32  // calls in flight
-	most    int32         // the most there were at once
-	seen    []string      // every call, in order
-	refuse  []refusal     // how the next calls are turned away, one for each
-	hold    chan struct{} // if set, calls not turned away wait until it closes
-	log     string        // what a job printed, if not the usual few lines
+	slow    time.Duration                                     // how long a call takes
+	flying  atomic.Int32                                      // calls in flight
+	most    int32                                             // the most there were at once
+	seen    []string                                          // every call, in order
+	refuse  []refusal                                         // how the next calls are turned away, one for each
+	hold    chan struct{}                                     // if set, calls not turned away wait until it closes
+	log     string                                            // what a job printed, if not the usual few lines
+	hook    func(w http.ResponseWriter, r *http.Request) bool // answers in the fake's place, if it wants to
+	fakeActions
 }
 
 // A refusal is how GitHub turns a call away. It has had too many unless the
@@ -58,6 +60,9 @@ type refusal struct {
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.hook != nil && f.hook(w, r) {
+		return
+	}
 	flying := f.flying.Add(1)
 	defer f.flying.Add(-1)
 	f.mu.Lock()
@@ -79,6 +84,9 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.actions(w, r) {
+		return
+	}
 	runners := "/orgs/acme/actions/runners"
 	switch {
 	case r.URL.Path == "/app/installations/42/access_tokens":
@@ -130,6 +138,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func newGitHub(t *testing.T, fake *fakeGitHub) *GitHub {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
+	fake.url = srv.URL
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +216,15 @@ func TestCallLimit(t *testing.T) {
 	if fake.most < 2 || fake.most > 8 {
 		t.Errorf("%d calls were in flight at once, want up to 8", fake.most)
 	}
+}
+
+// logs returns what is logged from now until the test ends.
+func logs(t *testing.T) *strings.Builder {
+	var logged strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	return &logged
 }
 
 // calls is how many calls GitHub has seen.
@@ -336,10 +354,7 @@ func TestRestStopsQueuedCalls(t *testing.T) {
 // A slot whose service has had too many calls waits, without a word about
 // its backend, and its pool can still be drained and stopped.
 func TestPoolRests(t *testing.T) {
-	var logged strings.Builder
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	defer slog.SetDefault(old)
+	logged := logs(t)
 	for _, how := range []string{"drained", "stopped"} {
 		fake := &fakeGitHub{refuse: []refusal{{status: 429, header: http.Header{"Retry-After": {"600"}}}}}
 		cfg := testConfig(writeScript(t, "exit 0", "exit 0"))
@@ -373,7 +388,7 @@ func TestPoolRests(t *testing.T) {
 		}
 	}
 	if strings.Contains(logged.String(), "runner failed") {
-		t.Errorf("a rest was logged as a runner that failed\n%s", &logged)
+		t.Errorf("a rest was logged as a runner that failed\n%s", logged)
 	}
 }
 
