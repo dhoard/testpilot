@@ -118,8 +118,8 @@ For a TV, watch or car, pick another system from sdkmanager --list.
 
 Browsers
 
-The extra tools come with Chrome on x64 machines. Each job gets a fresh
-one, under the name chromium.
+The extra tools come with Chrome, on x64 and on ARM. Each job gets a
+fresh one, under the name chromium.
 
     - run: chromium --headless --screenshot=page.png https://example.com
 
