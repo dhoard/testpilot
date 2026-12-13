@@ -1,5 +1,5 @@
 A backend is the script that makes a machine for each job, and deletes
-it afterwards. Each pool names one in RUN.
+it afterwards. Each pool names one in BACKEND.
 
     docker.sh    Linux containers on Linux, ready in seconds
     qemu.sh      Linux and Windows machines, on Linux or a Mac
@@ -11,7 +11,7 @@ software, for jobs that need Windows, macOS or more than a container
 allows.
 
 The top of each script lists its settings. To move a pool to another
-system, change RUN and its image, then restart it.
+system, change BACKEND and its image, then restart it.
 
 Sharing a host
 

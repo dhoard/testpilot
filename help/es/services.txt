@@ -74,7 +74,7 @@ Crea una imagen con el runner de Bitbucket.
 
 Después, úsala en un grupo.
 
-    RUN=/opt/testpilot/backends/qemu.sh
+    BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=/usr/local/bin/start-bitbucket
@@ -181,7 +181,7 @@ Crea una imagen con el runner de Forgejo.
 
 Después, úsala en un grupo.
 
-    RUN=/opt/testpilot/backends/qemu.sh
+    BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=/usr/local/bin/start-forgejo

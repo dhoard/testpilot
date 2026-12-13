@@ -44,7 +44,7 @@ file for it. There is no need to run the pool.
 
     POOL=freebsd
     LABELS=freebsd
-    RUN=/opt/testpilot/backends/qemu.sh
+    BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/freebsd.qcow2
     SSH_KEY=vm_key
 

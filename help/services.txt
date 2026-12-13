@@ -69,7 +69,7 @@ Build an image with Bitbucket's runner.
 
 Then use it in a pool.
 
-    RUN=/opt/testpilot/backends/qemu.sh
+    BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=/usr/local/bin/start-bitbucket
@@ -169,7 +169,7 @@ Build an image with Forgejo's runner.
 
 Then use it in a pool.
 
-    RUN=/opt/testpilot/backends/qemu.sh
+    BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
     GUEST_CMD=/usr/local/bin/start-forgejo
