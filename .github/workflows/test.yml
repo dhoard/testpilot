@@ -11,6 +11,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -24,6 +25,7 @@ jobs:
   testpilot:
     if: github.event_name == 'push'
     runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -34,6 +36,7 @@ jobs:
       - run: go test -count=1 ./...
   scripts:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Parse the PowerShell scripts
@@ -51,6 +54,7 @@ jobs:
         run: for f in backends/*.sh services/*.sh images/*.sh images/guest/start-runner images/guest/start-bitbucket images/guest/start-forgejo images/guest/start-gitlab images/guest/*.sh release/*.sh; do bash -n "$f"; done
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Run a job with docker.sh
