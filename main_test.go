@@ -1894,9 +1894,12 @@ func TestWarnOld(t *testing.T) {
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
 	defer slog.SetDefault(old)
-	newGitHub(t, &fakeGitHub{}).warnOld(t.Context(), "2.338.2")
+	// GitHub's list can be behind a release, and versions are numbers.
+	for _, have := range []string{"2.338.2", "2.339.0", "2.338.10", "3.0.0"} {
+		newGitHub(t, &fakeGitHub{}).warnOld(t.Context(), have)
+	}
 	if logged.Len() > 0 {
-		t.Errorf("warned of the newest runner, %s", &logged)
+		t.Errorf("warned of a runner as new as the newest, or newer, %s", &logged)
 	}
 	gh := newGitHub(t, &fakeGitHub{})
 	gh.warnOld(t.Context(), "2.330.0")
