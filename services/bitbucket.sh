@@ -91,7 +91,7 @@ case ${1:-} in
     ask -X DELETE "$runners/%7B$id%7D" >/dev/null
     echo "Bitbucket lets us manage runners for $scope." ;;
   left)
-    names=$(named "$TESTPILOT_HOST-" '-[0-9]+-[a-z0-9]+$' | cut -d' ' -f2-)
+    names=$(named "$TESTPILOT_HOST." '^[^.]+-[0-9]+-[a-z0-9]+$' | cut -d' ' -f2-)
     [ -n "$names" ] || exit 0
     printf '%s\n' "Bitbucket still lists these runners with this host's name, and their keys still work." \
       "Delete them under Runners, in the Pipelines settings of $scope." "$(head -n 20 <<<"$names")"

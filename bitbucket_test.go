@@ -329,6 +329,13 @@ func TestBitbucketStartFails(t *testing.T) {
 }
 
 // A slot's first start since its pool began deletes the runners of its own
+// named makes a runner's name as the pool does, for a host, a pool and a
+// slot.
+func named(host, pool string, slot int) string {
+	return runnerName(config{Host: host, Pool: pool}, slot)
+}
+
+// A slot's first start since its pool began deletes the runners of its own
 // name, wherever they are in the list, and no others.
 func TestBitbucketSweeps(t *testing.T) {
 	b := newBitbucket(t, "workspaces/acme")
@@ -336,23 +343,30 @@ func TestBitbucketSweeps(t *testing.T) {
 	for n := range 100 {
 		b.add(fmt.Sprint("other-", n))
 	}
-	// The pool linux-0 has a slot 1, whose runners start like this slot's.
-	b.add("srv-a-linux-0-old111", "srv-a-linux-1-abc123", "srv-a-linux-00-abc123", "srv-a-linux-0-old222", "srv-b-linux-0-abc123", "srv-a-linux-0", "srv-a-linux-0-1-abc123")
-	if _, err := s.Start(ctx, "srv-a-linux-0-new333", nil); err != nil {
+	// The pool linux-1 has a slot 0, whose runners start like those of the
+	// pool linux in its slot 1. So do those of slot 10.
+	mine := named("srv-a", "linux", 1)
+	// The host srv with the pool a-linux would read the same without the dot.
+	others := []string{named("srv-a", "linux", 0), named("srv-a", "linux", 10), named("srv-b", "linux", 1), named("srv-a", "linux-1", 0), named("srv", "a-linux", 1), mine[:strings.LastIndex(mine, "-")]}
+	b.add(named("srv-a", "linux", 1))
+	b.add(others...)
+	b.add(named("srv-a", "linux", 1))
+	if _, err := s.Start(ctx, mine, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := strings.Join(strings.Fields(b.names())[100:], " "), "srv-a-linux-1-abc123 srv-a-linux-00-abc123 srv-b-linux-0-abc123 srv-a-linux-0 srv-a-linux-0-1-abc123 srv-a-linux-0-new333"; got != want {
+	if got, want := strings.Fields(b.names())[100:], append(others, mine); !slices.Equal(got, want) {
 		t.Errorf("after the first start there are\n%s\nwant\n%s", got, want)
 	}
 
 	// A leftover that cannot be deleted is no reason to make one more.
-	b.add("srv-a-linux-2-old111")
+	old, next := named("srv-a", "linux", 2), named("srv-a", "linux", 2)
+	b.add(old)
 	b.oddly("DELETE", 500, "")
-	if r, err := s.Start(ctx, "srv-a-linux-2-new333", nil); err == nil || strings.Contains(b.names(), "srv-a-linux-2-new333") {
+	if r, err := s.Start(ctx, next, nil); err == nil || strings.Contains(b.names(), next) {
 		t.Errorf("start gave %q, %v with a leftover it could not delete", r.key, err)
 	}
 	b.oddly("", 0, "")
-	if _, err := s.Start(ctx, "srv-a-linux-2-new444", nil); err != nil || strings.Contains(b.names(), "old111") {
+	if _, err := s.Start(ctx, next, nil); err != nil || strings.Contains(b.names(), old) {
 		t.Errorf("the next start gave %v and left %s", err, b.names())
 	}
 
@@ -362,8 +376,9 @@ func TestBitbucketSweeps(t *testing.T) {
 	for n := range 1200 {
 		b.add(fmt.Sprint("other-", n))
 	}
-	b.add("srv-a-linux-0-old111")
-	if _, err := s.Start(ctx, "srv-a-linux-0-new333", nil); err != nil || !strings.Contains(b.names(), "old111") {
+	old = named("srv-a", "linux", 0)
+	b.add(old)
+	if _, err := s.Start(ctx, named("srv-a", "linux", 0), nil); err != nil || !strings.Contains(b.names(), old) {
 		t.Errorf("start gave %v with 1,200 runners", err)
 	}
 	if got := strings.Count(b.said(), "GET /pipelines-config/runners"); got != 10 {
@@ -477,15 +492,16 @@ func TestBitbucketLeft(t *testing.T) {
 	if said := s.left(ctx, "srv-a"); said != "" {
 		t.Errorf("with no runners it said %q", said)
 	}
-	b.add("srv-a-linux-0-abc123", "srv-ab-linux-0-abc123", "other", "srv-a-vm-1-def456")
-	want := "Bitbucket still lists these runners with this host's name, and their keys still work.\nDelete them under Runners, in the Pipelines settings of workspaces/acme.\nsrv-a-linux-0-abc123\nsrv-a-vm-1-def456"
+	mine := []string{named("srv-a", "linux", 0), named("srv-a", "vm", 1)}
+	b.add(mine[0], named("srv-ab", "linux", 0), named("srv-a-b", "linux", 0), "other", mine[1])
+	want := "Bitbucket still lists these runners with this host's name, and their keys still work.\nDelete them under Runners, in the Pipelines settings of workspaces/acme.\n" + strings.Join(mine, "\n")
 	if said := s.left(ctx, "srv-a"); said != want {
 		t.Errorf("it said\n%s\nwant\n%s", said, want)
 	}
 
 	// It names twenty and counts the rest.
 	for n := range 30 {
-		b.add(fmt.Sprintf("srv-a-big-%d-abc123", n))
+		b.add(named("srv-a", "big", n))
 	}
 	if said := s.left(ctx, "srv-a"); strings.Count(said, "\n") != 22 || !strings.HasSuffix(said, "\nand 12 more") {
 		t.Errorf("with 32 runners it said\n%s", said)
