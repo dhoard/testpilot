@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 9c28b7f3 testpilot
+== cf83e0f6 testpilot
 CI は、コードをプッシュするたびにそのコードをテストします。
 Testpilot は、その作業をお手持ちのコンピューターで行います。
 GitHub や GitLab など、すでにお使いの CI のためのものです。
@@ -81,6 +81,7 @@ testpilot help setup で、ダウンロード、インストール、最初の�
     security   マシンを安全に保つしくみ
     agents     AI エージェントに自分の作業をテストさせる
     badge      テストの結果を見せる
+    cloud      Testpilot Cloud で、ご自身のクラウドアカウントでジョブを実行する
     config     すべての設定
 
 この翻訳は私たちが行ったもので、ネイティブスピーカーによる確認は
@@ -1361,3 +1362,29 @@ GitHub は、どのマシンで動いたかにかかわらず、すべてのジ�
 
 GitHub は、ジョブの開始と終了も、私たちのサーバーに知らせます。それで
 行を追加できます。コードは見えません。
+
+== c8134f62 cloud
+Testpilot Cloud は別のプログラムです。GitHub、GitLab、Codeberg、
+Bitbucket のために、ご自身の Google、AWS、Azure のアカウント上の新しい
+マシンで、CI のジョブを実行します。有料で、公開リポジトリは無料です。
+
+無料の Testpilot には、これは必要ありません。このヘルプのほかの部分で
+示すことは、これがなくても同じように動き、Testpilot Cloud を導入して
+も何も変わりません。
+
+入手するには
+
+次のページからダウンロードします。
+
+    https://cloud.testpilot.ci
+
+そのページの案内のとおり、testpilot と同じ場所に導入します。testpilot
+cloud は、行の残りをそちらに渡します。そのため、
+
+    testpilot cloud help
+
+と入力すると、Testpilot Cloud 自身のヘルプが表示されます。セットアップ、
+ダッシュボード、スキャンなど、できることがすべて載っています。導入して
+いない場合、testpilot cloud は次のように表示します。
+
+    testpilot: testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci

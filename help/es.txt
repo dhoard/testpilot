@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 9c28b7f3 testpilot
+== cf83e0f6 testpilot
 La CI prueba tu código cada vez que lo subes. Testpilot hace ese trabajo
 en tus propios ordenadores, para la CI que ya usas, como GitHub o
 GitLab.
@@ -81,6 +81,7 @@ Los temas son
     security   cómo se protegen tus máquinas
     agents     que los agentes de IA prueben su trabajo
     badge      presumir de tus pruebas
+    cloud      ejecutar tareas en tu propia cuenta en la nube, con Testpilot Cloud
     config     todas las opciones
 
 Esta traducción es nuestra y no la ha revisado un hablante nativo. Si
@@ -1352,3 +1353,29 @@ máquina. Esta fila cuenta las que se ejecutaron en las tuyas.
 
 GitHub también avisa a nuestro servidor cuando tus tareas empiezan y
 terminan, para que pueda añadir la fila. No puede ver tu código.
+
+== c8134f62 cloud
+Testpilot Cloud es un programa aparte que ejecuta tus tareas de CI en
+máquinas nuevas de tu propia cuenta de Google, AWS o Azure, para
+GitHub, GitLab, Codeberg y Bitbucket. Es de pago, y gratis para los
+repositorios públicos.
+
+Testpilot gratuito no lo necesita para nada. Todo lo que muestra el
+resto de esta ayuda funciona igual sin él, y nada de ello cambia cuando
+Testpilot Cloud está instalado.
+
+Cómo conseguirlo
+
+Descárgalo de
+
+    https://cloud.testpilot.ci
+
+e instálalo junto a testpilot, como muestra esa página. testpilot cloud
+le pasa el resto de su línea, así que escribes
+
+    testpilot cloud help
+
+para su propia ayuda, que explica cómo prepararlo, su panel, su
+análisis y todo lo demás que hace. Sin él, testpilot cloud dice
+
+    testpilot: testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci

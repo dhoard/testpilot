@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 9c28b7f3 testpilot
+== cf83e0f6 testpilot
 CI는 코드를 푸시할 때마다 코드를 테스트합니다.
 Testpilot은 GitHub나 GitLab 같이 이미 쓰고 있는
 CI를 위해, 그 일을 자신의 컴퓨터에서 실행합니다.
@@ -82,6 +82,7 @@ testpilot help setup은 내려받기, 설치, 첫 작업 실행
     security   머신을 안전하게 지키는 방법
     agents     AI 에이전트가 자기 작업을 테스트하게 하기
     badge      테스트 결과 자랑하기
+    cloud      Testpilot Cloud로 내 클라우드 계정에서 작업 실행하기
     config     모든 설정
 
 이 번역은 저희가 직접 한 것으로, 원어민의 검토를 거치지
@@ -1406,3 +1407,29 @@ GitHub는 어느 머신에서 실행되었든 모든 작업 옆에 자체
 
 GitHub는 그 행을 추가할 수 있도록 작업이 시작되고 끝날 때
 우리 서버에도 알립니다. 서버는 코드를 볼 수 없습니다.
+
+== c8134f62 cloud
+Testpilot Cloud는 별도의 프로그램입니다. GitHub, GitLab, Codeberg,
+Bitbucket을 위해, 자신의 Google, AWS, Azure 계정에 있는 새 머신에서
+CI 작업을 실행합니다. 유료이며, 공개 저장소는 무료입니다.
+
+무료 Testpilot에는 이것이 전혀 필요하지 않습니다. 이 도움말의
+나머지가 보여 주는 모든 것은 이것 없이도 똑같이 작동하며,
+Testpilot Cloud를 설치해도 아무것도 바뀌지 않습니다.
+
+받는 방법
+
+다음 주소에서 내려받습니다.
+
+    https://cloud.testpilot.ci
+
+그리고 그 페이지의 안내대로 testpilot 옆에 설치합니다.
+testpilot cloud는 나머지 명령줄을 그쪽으로 넘기므로,
+
+    testpilot cloud help
+
+를 입력하면 Testpilot Cloud 자체의 도움말이 나옵니다. 설치,
+대시보드, 스캔 등 할 수 있는 모든 일이 담겨 있습니다.
+설치하지 않았다면 testpilot cloud는 다음과 같이 출력합니다.
+
+    testpilot: testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci
