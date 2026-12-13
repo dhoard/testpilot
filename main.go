@@ -41,7 +41,26 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 
-	var err error
+	known, err := dispatch(cmd, args)
+	if !known {
+		fmt.Fprintf(os.Stderr, "testpilot has no command %q.\n\n", cmd)
+		help(nil)
+		os.Exit(2)
+	}
+	// A command the user ran has said for itself what went wrong.
+	if _, ok := err.(*exec.ExitError); err != nil && !ok {
+		for line := range strings.Lines(err.Error()) {
+			fmt.Fprint(os.Stderr, "testpilot: ", line)
+		}
+		fmt.Fprintln(os.Stderr)
+	}
+	os.Exit(status(cmd, err))
+}
+
+// dispatch runs one of testpilot's commands, and says whether there is one of
+// that name. A command renamed before 1.0.0 says its new name and runs
+// nothing.
+func dispatch(cmd string, args []string) (known bool, err error) {
 	switch cmd {
 	case "setup":
 		err = setup(args)
@@ -51,8 +70,10 @@ func main() {
 		err = check(args)
 	case "config":
 		err = showConfig(args)
+	case "history":
+		err = showHistory(args)
 	case "runs":
-		err = showRuns(args)
+		err = errors.New("it is testpilot history now")
 	case "why":
 		err = showWhy(args)
 	case "open":
@@ -72,18 +93,9 @@ func main() {
 	case "version", "--version":
 		fmt.Println("testpilot", version)
 	default:
-		fmt.Fprintf(os.Stderr, "testpilot has no command %q.\n\n", cmd)
-		help(nil)
-		os.Exit(2)
+		return false, nil
 	}
-	// A command the user ran has said for itself what went wrong.
-	if _, ok := err.(*exec.ExitError); err != nil && !ok {
-		for line := range strings.Lines(err.Error()) {
-			fmt.Fprint(os.Stderr, "testpilot: ", line)
-		}
-		fmt.Fprintln(os.Stderr)
-	}
-	os.Exit(status(cmd, err))
+	return true, err
 }
 
 // status is what testpilot exits with. try and open pass on the status of
@@ -241,12 +253,12 @@ testpilot help services and testpilot help backends.
 	return nil
 }
 
-func showRuns(args []string) error {
+func showHistory(args []string) error {
 	n := 20
 	if len(args) > 0 {
 		if v, err := strconv.Atoi(args[0]); err == nil {
 			if v < 1 {
-				return fmt.Errorf("testpilot runs takes a number of runs to show, not %d", v)
+				return fmt.Errorf("testpilot history takes a number of runs to show, not %d", v)
 			}
 			n, args = v, args[1:]
 		}

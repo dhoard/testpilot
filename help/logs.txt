@@ -3,7 +3,7 @@ Testpilot logs every runner in LOG_DIR, with a folder for each day.
     2026-12-09/runs.jsonl                 one record per runner
     2026-12-09/srv-a.linux-0-k3x9q2.log   everything that runner printed
 
-testpilot runs shows the latest, and testpilot why explains one that
+testpilot history shows the latest, and testpilot why explains one that
 failed. For more, use jq.
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'

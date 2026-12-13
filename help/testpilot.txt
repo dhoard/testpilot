@@ -44,7 +44,7 @@ Commands
     testpilot config [file...]       show every setting
     testpilot status [--json] [file...]   show what each runner is doing
     testpilot drain file...          finish the running jobs, then stop
-    testpilot runs [n] [file...]     show the last n runs, or 20
+    testpilot history [n] [file...]  show the last n runs, or 20
     testpilot why [runner] [file...]   show why the last job failed
     testpilot open [runner] file...    look around in a machine it kept
     testpilot remove                 take Testpilot off this host
