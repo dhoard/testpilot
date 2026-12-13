@@ -125,7 +125,7 @@ func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
 		return nil, err
 	}
 	return []string{
-		"GITHUB_TARGET=" + g.Target,
+		"GITHUB_SCOPE=" + g.Target,
 		"GITHUB_APP_ID=" + g.AppID,
 		"GITHUB_INSTALLATION_ID=" + g.InstallID,
 		"GITHUB_APP_KEY=" + keyFile,

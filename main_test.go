@@ -1027,13 +1027,14 @@ func TestRenamedCommand(t *testing.T) {
 func TestRenamedSetting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linux.env")
 	for old, now := range map[string]string{
-		"MEMORY_MB":  "MEMORY",
-		"RUNNER_TTL": "IDLE_TIMEOUT",
-		"DISK":       "IMAGE",
-		"KEEP":       "KEEP_FAILED",
-		"RUN":        "BACKEND",
-		"INSTANT":    "RESUME",
-		"GITHUB_API": "GITHUB_URL",
+		"MEMORY_MB":     "MEMORY",
+		"RUNNER_TTL":    "IDLE_TIMEOUT",
+		"DISK":          "IMAGE",
+		"KEEP":          "KEEP_FAILED",
+		"RUN":           "BACKEND",
+		"INSTANT":       "RESUME",
+		"GITHUB_API":    "GITHUB_URL",
+		"GITHUB_TARGET": "GITHUB_SCOPE",
 	} {
 		os.WriteFile(path, []byte("LOG_DIR=off\n"+old+"=1\n"), 0o600)
 		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {
@@ -1087,7 +1088,7 @@ func TestWhy(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "app.pem")
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
-	vars := map[string]string{"GITHUB_URL": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
+	vars := map[string]string{"GITHUB_URL": gh.API, "GITHUB_SCOPE": "acme", "GITHUB_APP_ID": "1",
 		"GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": key, "LOG_DIR": dir}
 
 	os.Mkdir(filepath.Join(dir, "2026-12-09"), 0o700)
@@ -1139,7 +1140,7 @@ func TestWhyHoldsLittle(t *testing.T) {
 	key := filepath.Join(dir, "app.pem")
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
 	os.WriteFile(filepath.Join(dir, "vm.log"), []byte(fake.log), 0o600)
-	vars := map[string]string{"GITHUB_URL": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
+	vars := map[string]string{"GITHUB_URL": gh.API, "GITHUB_SCOPE": "acme", "GITHUB_APP_ID": "1",
 		"GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": key, "LOG_DIR": dir}
 
 	for _, c := range []struct {
@@ -2116,7 +2117,7 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 	k, _ := rsa.GenerateKey(rand.Reader, 2048)
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
 	vars := map[string]string{
-		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
+		"GITHUB_SCOPE": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
 		"POOL": "linux", "BACKEND": writeScript(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
 	}
 	for in, want := range map[string]string{
@@ -2145,13 +2146,13 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 func TestReadFiles(t *testing.T) {
 	dir := t.TempDir()
 	host, pool := filepath.Join(dir, "host.env"), filepath.Join(dir, "linux.env")
-	os.WriteFile(host, []byte("# host\nGITHUB_TARGET=acme\nSIZE=1\n"), 0o600)
+	os.WriteFile(host, []byte("# host\nGITHUB_SCOPE=acme\nSIZE=1\n"), 0o600)
 	os.WriteFile(pool, []byte("export SIZE=3\n\nLABELS=\"linux, x64\"\nIMAGE='a b'\n"), 0o600)
 	vars, err := readFiles([]string{host, pool})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"GITHUB_TARGET": "acme", "SIZE": "3", "LABELS": "linux, x64", "IMAGE": "a b"}
+	want := map[string]string{"GITHUB_SCOPE": "acme", "SIZE": "3", "LABELS": "linux, x64", "IMAGE": "a b"}
 	if !maps.Equal(vars, want) {
 		t.Errorf("read %v, want %v", vars, want)
 	}

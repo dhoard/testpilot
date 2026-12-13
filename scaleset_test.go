@@ -770,7 +770,7 @@ func TestScaleSetSetting(t *testing.T) {
 	gh := newGitHub(t, fake)
 	os.WriteFile("app.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
 	vars := map[string]string{
-		"GITHUB_URL": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
+		"GITHUB_URL": gh.API, "GITHUB_SCOPE": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
 		"GITHUB_SCALE_SET": "on", "POOL": "linux", "LABELS": "x64", "SIZE": "2", "LOG_DIR": ".",
 		"BACKEND": writeScript(t, `echo "Listening for Jobs"; exec sleep 60`, `"Listening for Jobs"; Start-Sleep 60`),
 	}
@@ -1209,7 +1209,7 @@ func TestScaleSetTurnedOff(t *testing.T) {
 	gh := newGitHub(t, fake)
 	os.WriteFile("app.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
 	vars := map[string]string{
-		"GITHUB_URL": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
+		"GITHUB_URL": gh.API, "GITHUB_SCOPE": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
 		"GITHUB_SCALE_SET": "off", "POOL": "linux", "LABELS": "x64", "SIZE": "1", "LOG_DIR": ".", "BACKEND": writeScript(t, "exit 1", "exit 1"), "RETRY_DELAY": "1m",
 	}
 	start := func() {
