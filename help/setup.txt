@@ -216,14 +216,44 @@ jobs at once.
 
 Upgrading
 
-Download the new version as above, and install its files. Then drain
-each pool. It finishes the jobs it has, and starts again on the new
-version.
+Download the new version as above. Coming from 0.8.0, first change these
+in host.env and in your pool files.
+
+    RUNNER_TTL=30m      becomes IDLE_TIMEOUT=30m
+    DISK=...            becomes IMAGE=...
+    BOOT_TIMEOUT=600    becomes BOOT_TIMEOUT=10m
+
+Every duration needs a unit, unless it is 0. RETRY_DELAY can no longer
+be 0. POOL may hold only letters, digits, hyphens and underscores, and
+32 of them at most.
+
+On Linux, install the new files, the firewall rules among them. They
+now keep jobs off every address the host has, not only its loopback.
+Then drain each pool. It finishes the jobs it has, and starts again on
+the new version, which loads the new rules.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
     sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+On a Mac it is the same, with the folders of the Mac's steps above.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    cp -r backends services /usr/local/opt/testpilot/
+    testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
+
+On Windows the program cannot be replaced while it runs. So unpack the
+new version without moving it, drain the pool, then copy the new files
+over the old and start the pool's task again, in PowerShell as
+administrator.
+
+    Push-Location C:\testpilot
+    .\testpilot.exe drain host.env pools\windows-hyperv.env
+    Pop-Location
+    Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
+    schtasks /run /tn testpilot-windows-hyperv
 
 Rebuild your images if the release notes say so.
 

@@ -222,14 +222,45 @@ archivo para ejecutar más tareas a la vez.
 
 Actualizar
 
-Descarga la nueva versión como arriba e instala sus archivos. Después,
-vacía cada grupo. Termina las tareas que tiene y arranca de nuevo con la
-nueva versión.
+Descarga la nueva versión como arriba. Si vienes de 0.8.0, cambia
+primero esto en host.env y en los archivos de tus grupos.
+
+    RUNNER_TTL=30m      pasa a ser IDLE_TIMEOUT=30m
+    DISK=...            pasa a ser IMAGE=...
+    BOOT_TIMEOUT=600    pasa a ser BOOT_TIMEOUT=10m
+
+Toda duración necesita una unidad, salvo 0. RETRY_DELAY ya no puede ser
+0. POOL solo puede tener letras, dígitos, guiones y guiones bajos, y 32
+como mucho.
+
+En Linux, instala los archivos nuevos, entre ellos las reglas del
+cortafuegos. Ahora apartan las tareas de todas las direcciones del
+anfitrión, no solo de su loopback. Después, vacía cada grupo. Termina
+las tareas que tiene y arranca de nuevo con la nueva versión, que carga
+las reglas nuevas.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
     sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+En un Mac es lo mismo, con las carpetas de los pasos del Mac de arriba.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    cp -r backends services /usr/local/opt/testpilot/
+    testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
+
+En Windows el programa no se puede reemplazar mientras se ejecuta. Así
+que descomprime la nueva versión sin moverla, vacía el grupo, copia
+después los archivos nuevos sobre los viejos y arranca de nuevo la tarea
+del grupo, en PowerShell como administrador.
+
+    Push-Location C:\testpilot
+    .\testpilot.exe drain host.env pools\windows-hyperv.env
+    Pop-Location
+    Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
+    schtasks /run /tn testpilot-windows-hyperv
 
 Rehaz tus imágenes si lo piden las notas de la versión.
 
