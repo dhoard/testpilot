@@ -105,6 +105,10 @@ esto como android.sh.
     done
     echo no | latest/bin/avdmanager create avd -n phone -k "$system"
 
+La línea con sdkmanager --licenses acepta en tu nombre las licencias de
+Google para el SDK de Android. Léelas antes con sdkmanager --licenses a
+solas, ya que el SDK no se instala sin ellas.
+
 Crea la imagen y úsala en un grupo de qemu.sh.
 
     images/build-qemu.sh vm_key android.qcow2 android.sh
