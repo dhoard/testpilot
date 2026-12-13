@@ -3,7 +3,9 @@
 # runner configuration on standard input. See images/guest.
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/testpilot}"
 GUEST_USER="${GUEST_USER:-runner}"
-GUEST_CMD="${GUEST_CMD:-start-runner}"
+# The path is whole, as a command given to ssh on macOS finds nothing in
+# /usr/local/bin by its name alone.
+GUEST_CMD="${GUEST_CMD:-/usr/local/bin/start-runner}"
 
 # testpilot try and open pass on what a backend exits with, as the status of
 # what ran in the machine. A backend that fails before anything ran there

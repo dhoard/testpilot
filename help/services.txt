@@ -28,8 +28,8 @@ Build an image with GitLab's runner.
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
 
 Use it in a pool as the Forgejo section shows, with gitlab.qcow2 and
-GUEST_CMD=start-gitlab. Jobs ask for the pool with tags, and one without
-any is left alone.
+GUEST_CMD=/usr/local/bin/start-gitlab. Jobs ask for the pool with tags,
+and one without any is left alone.
 
     test:
       tags: [self-hosted, linux]
@@ -72,7 +72,7 @@ Then use it in a pool.
     RUN=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=start-bitbucket
+    GUEST_CMD=/usr/local/bin/start-bitbucket
     BASE_PORT=2600
     SIZE=2
     LABELS=x64
@@ -172,7 +172,7 @@ Then use it in a pool.
     RUN=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=start-forgejo
+    GUEST_CMD=/usr/local/bin/start-forgejo
     BASE_PORT=2500
 
 Jobs run right on the machine, without containers. Forgejo's runner

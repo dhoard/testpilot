@@ -30,8 +30,8 @@ Crea una imagen con el runner de GitLab.
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
 
 Úsala en un grupo como muestra la sección de Forgejo, con gitlab.qcow2 y
-GUEST_CMD=start-gitlab. Las tareas piden el grupo con tags, y las que no
-tienen ninguno se ignoran.
+GUEST_CMD=/usr/local/bin/start-gitlab. Las tareas piden el grupo con
+tags, y las que no tienen ninguno se ignoran.
 
     test:
       tags: [self-hosted, linux]
@@ -77,7 +77,7 @@ Después, úsala en un grupo.
     RUN=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=start-bitbucket
+    GUEST_CMD=/usr/local/bin/start-bitbucket
     BASE_PORT=2600
     SIZE=2
     LABELS=x64
@@ -184,7 +184,7 @@ Después, úsala en un grupo.
     RUN=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=start-forgejo
+    GUEST_CMD=/usr/local/bin/start-forgejo
     BASE_PORT=2500
 
 Las tareas se ejecutan directamente en la máquina, sin contenedores. El

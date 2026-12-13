@@ -1585,6 +1585,25 @@ func TestPassing(t *testing.T) {
 	}
 }
 
+// A command given to ssh on macOS finds nothing in /usr/local/bin by its
+// name alone, so the backends name the guest's script by its whole path,
+// which is where the image build puts it.
+func TestGuestCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for given, want := range map[string]string{"": "/usr/local/bin/start-runner", "mine --flag": "mine --flag"} {
+		cmd := exec.Command("bash", "-c", `. backends/lib.sh; echo "$GUEST_CMD"`)
+		cmd.Env = append(os.Environ(), "GUEST_CMD="+given)
+		if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("with GUEST_CMD=%q the guest is sent %q, %v, want %q", given, out, err, want)
+		}
+	}
+	if setup, _ := os.ReadFile("images/guest/setup-unix.sh"); !strings.Contains(string(setup), `"$here/start-runner"`) || !strings.Contains(string(setup), " /usr/local/bin/\n") {
+		t.Error("images/guest/setup-unix.sh no longer puts start-runner in /usr/local/bin")
+	}
+}
+
 // A backend says so at once if it cannot read the key to its guests.
 // A guest command gets its key, and then the backend's own standard input,
 // whose end it can wait for. One that does not wait is not held up.
