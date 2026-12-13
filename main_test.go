@@ -45,6 +45,7 @@ type fakeGitHub struct {
 	most    int32         // the most there were at once
 	seen    []string      // every call, in order
 	refuse  []refusal     // how the next calls are turned away, one for each
+	hold    chan struct{} // if set, calls not turned away wait until it closes
 	log     string        // what a job printed, if not the usual few lines
 }
 
@@ -70,7 +71,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, cmp.Or(no.body, `{"message": "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`), no.status)
 		return
 	}
+	hold := f.hold
 	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	time.Sleep(f.slow)
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -295,14 +300,25 @@ func TestRestGrows(t *testing.T) {
 	}
 }
 
-// Calls that wait for their turn when GitHub says stop are not sent.
+// Calls that wait for their turn when GitHub says stop are not sent. The
+// calls on their way are held until it has, so no turn comes free before.
+// Up to 8 have a turn then, and one that has not yet sent its call does not.
 func TestRestStopsQueuedCalls(t *testing.T) {
-	fake := &fakeGitHub{slow: 100 * time.Millisecond}
+	fake := &fakeGitHub{}
 	gh := newGitHub(t, fake)
 	if _, err := gh.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	fake.seen, fake.refuse = nil, []refusal{{status: 429, header: http.Header{"Retry-After": {"30"}}}}
+	hold := make(chan struct{})
+	fake.mu.Lock()
+	fake.seen, fake.refuse, fake.hold = nil, []refusal{{status: 429, header: http.Header{"Retry-After": {"30"}}}}, hold
+	fake.mu.Unlock()
+	go func() {
+		for end := time.Now().Add(10 * time.Second); gh.limit.check() == nil && time.Now().Before(end); {
+			time.Sleep(time.Millisecond)
+		}
+		close(hold)
+	}()
 	cfg := testConfig(writeScript(t, "exit 0", "exit 0"))
 	cfg.Size = 32
 	p := newPool(cfg, gh)
@@ -312,8 +328,8 @@ func TestRestStopsQueuedCalls(t *testing.T) {
 	}
 	wg.Wait()
 	p.tidying.Wait()
-	if n := fake.calls(); n != 8 {
-		t.Errorf("GitHub saw %d calls, want only the 8 that were in flight when it said stop", n)
+	if n := fake.calls(); n < 1 || n > 8 {
+		t.Errorf("GitHub saw %d calls, want only those of the 8 with a turn that were sent before it said stop", n)
 	}
 }
 
