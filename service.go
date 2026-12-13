@@ -72,6 +72,12 @@ type witness interface {
 	Heard(ctx context.Context, rec *record, done bool) (removed bool)
 }
 
+// A tidier is a service that has something of an earlier run to take away
+// when its pool starts.
+type tidier interface {
+	Tidy(ctx context.Context)
+}
+
 // An idler is a service whose runners get jobs whatever labels they are
 // given, with another whose runners do not. testpilot check --boot needs a
 // runner that gets no job.

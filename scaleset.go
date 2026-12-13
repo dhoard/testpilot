@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,7 +22,9 @@ import (
 
 // A scaleSet is a runner scale set, which is GitHub's other way to hand out
 // jobs, and the one its own Actions Runner Controller uses. It has a name and
-// the pool's labels, and its runners are made through it.
+// the pool's labels, and its runners are made through it. The pool keeps one
+// session open to it, over which GitHub offers jobs and says which started
+// and ended, and on which runners, so that nothing is looked up for a job.
 //
 // GitHub publishes the protocol as a Go client, at
 // https://github.com/actions/scaleset, and this speaks it the same way.
@@ -31,6 +34,7 @@ type scaleSet struct {
 	labels []string      // what jobs ask for
 	marks  []string      // the host's and the pool's names, which are among them
 	file   string        // keeps the session's ID, so that a pool that was killed can close it
+	made   string        // says that the pool made the scale set, so that it is deleted once the setting is off
 	pause  time.Duration // after a session fails, and twice as long each time in a row
 
 	limit   limit // of the Actions service, which has the scale sets
@@ -39,8 +43,38 @@ type scaleSet struct {
 	token   string    // for it
 	expires time.Time // when the token runs out
 
-	mu sync.Mutex
-	id int // GitHub's number for the scale set
+	mu      sync.Mutex
+	id      int               // GitHub's number for the scale set
+	runners map[string]*heard // what GitHub said of each runner's job
+}
+
+// newScaleSet returns the scale set of a pool.
+func newScaleSet(g *GitHub, cfg config) *scaleSet {
+	s := &scaleSet{gh: g, name: mark + cfg.Host + "." + cfg.Pool, labels: cfg.Labels, marks: []string{cfg.Host, cfg.Pool}, pause: 10 * time.Second, runners: map[string]*heard{}}
+	if cfg.LogDir != "" {
+		s.file = filepath.Join(cfg.LogDir, cfg.Pool+".session")
+		s.made = filepath.Join(cfg.LogDir, cfg.Pool+".scale-set")
+	}
+	return s
+}
+
+// Tidy deletes the scale set that the pool made while GITHUB_SCALE_SET was
+// on, as no remove does that on a Mac or Windows, nor for a pool that is
+// still set up. Only one of the pool's exact name and marks goes.
+func (g *GitHub) Tidy(ctx context.Context) {
+	s := g.left
+	if s == nil {
+		return
+	}
+	switch err := s.drop(ctx); {
+	case err == nil:
+		slog.Info("deleted the runner scale set, as GITHUB_SCALE_SET is off", "scale_set", s.name)
+	case errors.Is(err, errOthers):
+	default:
+		slog.Warn("could not delete the runner scale set, which the next start tries again", "scale_set", s.name, "err", err)
+		return
+	}
+	os.Remove(s.made)
 }
 
 // A session is where GitHub sends a scale set's news. A scale set has one,
@@ -59,10 +93,27 @@ type message struct {
 	Body string `json:"body"`
 }
 
-// A jobMessage says that a job is on offer.
+// A jobMessage says that a job is on offer, or that it started on a runner
+// or ended there.
 type jobMessage struct {
-	Type            string `json:"messageType"`
-	RunnerRequestID int64  `json:"runnerRequestId"`
+	Type             string    `json:"messageType"`
+	RunnerRequestID  int64     `json:"runnerRequestId"`
+	RunnerName       string    `json:"runnerName"`
+	Result           string    `json:"result"`
+	OwnerName        string    `json:"ownerName"`
+	RepositoryName   string    `json:"repositoryName"`
+	JobDisplayName   string    `json:"jobDisplayName"`
+	WorkflowRunID    int64     `json:"workflowRunId"`
+	EventName        string    `json:"eventName"`
+	QueueTime        time.Time `json:"queueTime"`
+	RunnerAssignTime time.Time `json:"runnerAssignTime"`
+}
+
+// A heard is the last thing GitHub said of the job a runner took.
+type heard struct {
+	jobMessage
+	over chan struct{} // closed when the job has ended
+	kept bool          // whether GitHub would not remove the runner
 }
 
 // site is GitHub's web address, which is the API's without its api part.
@@ -242,8 +293,14 @@ func names(labels []label) []string {
 
 // ensure finds the scale set, or makes it. One whose labels are not the
 // pool's is made anew, as GitHub goes by the labels a scale set was made
-// with.
-func (s *scaleSet) ensure(ctx context.Context) (int, error) {
+// with. The listener and the slots all ask, and only again makes it look
+// once more.
+func (s *scaleSet) ensure(ctx context.Context, again bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.id != 0 && !again {
+		return s.id, nil
+	}
 	id, has, err := s.find(ctx)
 	if err != nil {
 		return 0, err
@@ -261,6 +318,12 @@ func (s *scaleSet) ensure(ctx context.Context) (int, error) {
 		}
 		slog.Info("the runner scale set on GitHub is ready", "scale_set", s.name, "runner_group", s.gh.GroupID)
 	}
+	if s.made != "" && s.id != id {
+		if err := os.WriteFile(s.made, []byte(s.name+"\n"), 0o600); err != nil {
+			slog.Warn("cannot note the scale set, so it stays on GitHub if the setting is turned off", "err", err)
+		}
+	}
+	s.id = id
 	return id, nil
 }
 
@@ -404,7 +467,25 @@ func (s *scaleSet) Listen(ctx context.Context, room func() (jobs int, more bool)
 	var sess session
 	pause, said := s.pause, ""
 	for ctx.Err() == nil {
-		err := s.hear(ctx, &sess, room)
+		err := errNoSlot
+		if jobs, _ := room(); jobs > 0 || !s.quiet() {
+			err = s.hear(ctx, &sess, room)
+		}
+		if errors.Is(err, errNoSlot) {
+			// A job offered now would be lost, as an offer that is not
+			// taken is not made again in the same session. So the session
+			// is given up until a slot is back, and the next is offered
+			// what waits. A slot is looked for again in a second.
+			if err := s.close(ctx, &sess); err != nil && said != err.Error() {
+				said = err.Error()
+				slog.Warn("could not close the session with GitHub, and will try again", "err", err)
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(min(s.pause, time.Second)):
+			}
+			continue
+		}
 		if err == nil {
 			pause, said = s.pause, ""
 			continue
@@ -433,6 +514,17 @@ func (s *scaleSet) Listen(ctx context.Context, room func() (jobs int, more bool)
 	if err := s.close(closing, &sess); err != nil {
 		slog.Warn("could not close the session with GitHub, so the next start closes it", "err", err)
 	}
+}
+
+// errNoSlot says that no slot of the pool is live to take a job.
+var errNoSlot = errors.New("no slot is live")
+
+// quiet reports whether no runner of the pool is live, or awaits news of
+// its job.
+func (s *scaleSet) quiet() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.runners) == 0
 }
 
 // mostPause is the longest pause after a session fails. Only the tests change
@@ -508,13 +600,11 @@ func (s *scaleSet) sessionPath(id string) string {
 
 // open opens a session to the scale set, which it finds or makes first.
 func (s *scaleSet) open(ctx context.Context, sess *session) error {
-	id, err := s.ensure(ctx)
+	// It is looked for again, as it may have been deleted since.
+	id, err := s.ensure(ctx, true)
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	s.id = id
-	s.mu.Unlock()
 	// A pool that was killed left its session open, and GitHub keeps
 	// everyone else out for as long as it is.
 	if old, _ := os.ReadFile(s.file); len(old) > 0 {
@@ -606,14 +696,22 @@ func (s *scaleSet) take(ctx context.Context, sess *session, msg *message, room f
 	}
 	var offered []int64
 	for _, j := range jobs {
-		if j.Type == "JobAvailable" {
+		switch j.Type {
+		case "JobAvailable":
 			offered = append(offered, j.RunnerRequestID)
+		case "JobStarted", "JobCompleted":
+			s.note(j)
 		}
 	}
 	// A job on offer goes to no runner until the scale set asks for it,
 	// which a pool that takes no more does not. The pool is asked now, as
-	// the wait for this message may have been long.
-	if _, more := room(); len(offered) > 0 && more {
+	// the wait for this message may have been long. One with no live slot
+	// leaves the message, and its session.
+	free, more := room()
+	if len(offered) > 0 && free == 0 {
+		return true, errNoSlot
+	}
+	if len(offered) > 0 && more {
 		status, err := s.with(ctx, sess, func() (int, error) {
 			req, err := s.prepare(ctx, "POST", fmt.Sprintf("%s/%d/acquirejobs", scaleSets, s.number()), nil, sess.Token, offered)
 			if err != nil {
@@ -638,4 +736,154 @@ func (s *scaleSet) take(ctx context.Context, sess *session, msg *message, room f
 		return send(s.gh.HTTP, &s.limit, req, nil)
 	})
 	return over(status, err), err
+}
+
+// note keeps what GitHub said of a job, if one of the pool's runners has it.
+func (s *scaleSet) note(j jobMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.runners[j.RunnerName]
+	if h == nil {
+		return
+	}
+	select {
+	case <-h.over:
+		return // a message can come twice
+	default:
+	}
+	h.jobMessage = j
+	if j.Type == "JobCompleted" {
+		close(h.over)
+		if h.kept {
+			s.forget(j.RunnerName, h)
+		}
+	}
+}
+
+// forgetAfter is how long a runner that GitHub would not remove is kept
+// once its job has ended, for its slot to hear of it. Only the tests change
+// it.
+var forgetAfter = time.Minute
+
+// forget forgets a runner that GitHub would not remove a while after its job
+// ended, as no slot may ask after it. It needs s.mu.
+func (s *scaleSet) forget(name string, h *heard) {
+	time.AfterFunc(forgetAfter, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.runners[name] == h {
+			delete(s.runners, name)
+		}
+	})
+}
+
+// Start registers a runner in the scale set. It has the scale set's labels,
+// whatever labels are asked for.
+func (s *scaleSet) Start(ctx context.Context, name string, _ []string) (runner, error) {
+	id, err := s.ensure(ctx, false)
+	if err != nil {
+		return runner{}, err
+	}
+	// GitHub may speak of the runner before it is known here.
+	s.mu.Lock()
+	s.runners[mark+name] = &heard{over: make(chan struct{})}
+	s.mu.Unlock()
+	var out struct {
+		Runner struct {
+			ID int64 `json:"id"`
+		} `json:"runner"`
+		JIT string `json:"encodedJITConfig"`
+	}
+	body := map[string]string{"name": mark + name, "workFolder": "_work"}
+	_, err = s.ask(ctx, "POST", fmt.Sprintf("%s/%d/generatejitconfig", scaleSets, id), nil, body, &out)
+	if err == nil && out.JIT == "" {
+		err = errors.New("GitHub returned an empty runner configuration")
+	}
+	if err != nil {
+		s.mu.Lock()
+		delete(s.runners, mark+name)
+		s.mu.Unlock()
+		return runner{}, err
+	}
+	return runner{name: name, id: out.Runner.ID, key: out.JIT}, nil
+}
+
+// Stop removes a runner, and forgets it once GitHub has. GitHub refuses if
+// it is running a job, and then the runner is heard of as any other.
+func (s *scaleSet) Stop(ctx context.Context, r runner) error {
+	status, err := s.ask(ctx, "DELETE", fmt.Sprintf("distributedtask/pools/0/agents/%d", r.id), nil, nil, nil)
+	if status == http.StatusNotFound || err != nil && strings.Contains(err.Error(), "AgentNotFoundException") {
+		err = nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.runners[mark+r.name]; err == nil {
+		delete(s.runners, mark+r.name)
+	} else if h != nil && !h.kept {
+		h.kept = true
+		select {
+		case <-h.over:
+			s.forget(mark+r.name, h)
+		default:
+		}
+	}
+	return err
+}
+
+// Idle returns GitHub without the scale set. A runner made there gets a job
+// only if one asks for its labels.
+func (s *scaleSet) Idle() service { return s.gh }
+
+// newsWait is how long GitHub has to say that a job ended, once its machine
+// is gone. Only the tests change it.
+var newsWait = 10 * time.Second
+
+// Await waits for GitHub to say that a runner's job ended, as the news can
+// come a moment after the machine is gone.
+func (s *scaleSet) Await(ctx context.Context, runner string) {
+	s.mu.Lock()
+	h := s.runners[mark+runner]
+	s.mu.Unlock()
+	if h == nil {
+		return
+	}
+	select {
+	case <-h.over:
+	case <-ctx.Done():
+	case <-time.After(newsWait):
+	}
+}
+
+// Heard adds what GitHub said of a runner's job to its record, and forgets
+// the runner. What the machine said of its job stands, and GitHub fills in
+// the rest. GitHub removes a runner by itself once its job is done.
+func (s *scaleSet) Heard(ctx context.Context, rec *record, done bool) bool {
+	s.mu.Lock()
+	h := s.runners[mark+rec.Runner]
+	s.mu.Unlock()
+	if h == nil {
+		return done
+	}
+	s.mu.Lock()
+	j := h.jobMessage
+	delete(s.runners, mark+rec.Runner)
+	s.mu.Unlock()
+	if rec.Repository == "" && j.RepositoryName != "" {
+		rec.Repository = j.OwnerName + "/" + j.RepositoryName
+	}
+	if rec.RunID == "" && j.WorkflowRunID != 0 {
+		rec.RunID = strconv.FormatInt(j.WorkflowRunID, 10)
+	}
+	if rec.RunURL == "" && rec.Repository != "" && rec.RunID != "" {
+		rec.RunURL = s.gh.site() + "/" + rec.Repository + "/actions/runs/" + rec.RunID
+	}
+	rec.Job, rec.Event, rec.Result = cmp.Or(rec.Job, j.JobDisplayName), cmp.Or(rec.Event, j.EventName), cmp.Or(rec.Result, j.Result)
+	if !j.QueueTime.IsZero() && !j.RunnerAssignTime.IsZero() {
+		ms := max(0, j.RunnerAssignTime.Sub(j.QueueTime).Milliseconds())
+		rec.QueueMS = &ms
+	}
+	if rec.RunID != "" {
+		s.gh.warnOld(ctx, rec.Version)
+	}
+	return done || j.Type == "JobCompleted"
 }
