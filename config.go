@@ -43,7 +43,7 @@ type setting struct{ key, def, about string }
 // must be given, though the GITHUB_ ones only when GitHub is the service.
 var settings = []setting{
 	{"SERVICE", "github", "where jobs come from, github or a script"},
-	{"GITHUB_TARGET", "", "organization, or owner/repo for a personal account"},
+	{"GITHUB_SCOPE", "", "organization, or owner/repo for a personal account"},
 	{"GITHUB_APP_ID", "", "ID of the GitHub App"},
 	{"GITHUB_INSTALLATION_ID", "", "ID of the App's installation"},
 	{"GITHUB_APP_KEY", "", "path to the App's private key"},
@@ -71,7 +71,7 @@ var settings = []setting{
 // pool would quietly do without it. The list goes away with 1.0.0.
 var renamed = map[string]string{
 	"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE", "KEEP": "KEEP_FAILED",
-	"RUN": "BACKEND", "INSTANT": "RESUME", "GITHUB_API": "GITHUB_URL",
+	"RUN": "BACKEND", "INSTANT": "RESUME", "GITHUB_API": "GITHUB_URL", "GITHUB_TARGET": "GITHUB_SCOPE",
 }
 
 // durations are the settings that take a length of time, each with an
@@ -212,7 +212,7 @@ func (e *env) service(cfg config) service {
 func (e *env) github() *GitHub {
 	gh := &GitHub{
 		API:       strings.TrimRight(e.str("GITHUB_URL"), "/"),
-		Target:    e.str("GITHUB_TARGET"),
+		Target:    e.str("GITHUB_SCOPE"),
 		AppID:     e.str("GITHUB_APP_ID"),
 		InstallID: e.str("GITHUB_INSTALLATION_ID"),
 		GroupID:   e.num("GITHUB_RUNNER_GROUP_ID"),
