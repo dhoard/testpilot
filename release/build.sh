@@ -19,6 +19,9 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false \
     -ldflags "-s -w -X main.version=${tag#v}" -o "$dir/$exe" .
   cp -r LICENSE NOTICE README.md backends services deploy images "$dir/"
+  # The program holds Go's standard library, whose licence must go with it.
+  # It is taken from the Go that builds, so it is always that Go's own.
+  cp "$(go env GOROOT)/LICENSE" "$dir/LICENSE-go"
   if [ "$os" = windows ]; then zip -qr "dist/$dir.zip" "$dir"; else tar -czf "dist/$dir.tar.gz" "$dir"; fi
 done
 (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)

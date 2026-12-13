@@ -3,3 +3,6 @@ Testpilot
 Copyright 2026 Testpilot CI
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The programs are built with Go and hold its standard library, which is
+under the licence in LICENSE-go, in each download.
