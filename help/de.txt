@@ -1,0 +1,1375 @@
+Deutsch. Each section starts with == and the first 8 hex
+digits of the sha256 of the English it translates, then the topic. A
+section whose mark is not that of the English now is stale and is not
+shown.
+
+== 9c28b7f3 testpilot
+Die CI testet deinen Code, sobald du ihn pushst. Testpilot erledigt
+diese Arbeit auf deinen eigenen Computern, für die CI, die du schon
+nutzt, etwa GitHub oder GitLab.
+
+Warum Testpilot
+
+CI-Dienste vermieten Maschinen minutenweise. Deine haben keine solche
+Rechnung, können schneller sein und Systeme nutzen, die niemand
+vermietet.
+
+Aber Jobs, die sich eine Maschine teilen, kommen sich in die Quere. Einer
+lässt Dateien zurück, und der nächste geht kaputt. Darum gibt Testpilot
+jedem Job eine frische Maschine und löscht sie danach.
+
+So funktioniert es
+
+    1. Testpilot startet eine frische Maschine auf deinem Computer.
+    2. Ein Runner darin wartet auf einen Job deiner CI.
+    3. Der Job läuft, und du siehst das Ergebnis wie gewohnt in deiner CI.
+    4. Testpilot löscht die Maschine und startet eine neue.
+
+Wichtige Begriffe
+
+    job        Arbeit deiner CI, etwa das Ausführen deiner Tests
+    runner     das Programm, das einen Job erledigt
+    machine    Maschine, der Container oder die virtuelle Maschine eines Jobs
+    image      die Vorlage, aus der jede Maschine kopiert wird
+    host       Host, dein Computer, auf dem die Maschinen laufen
+    pool       Runner, die alle gleich sind, etwa vier für Linux
+    backend    das Skript, das die Maschinen erzeugt
+    service    Dienst, woher die Jobs kommen, etwa GitHub oder GitLab
+
+Erste Schritte
+
+testpilot help setup zeigt, wie du es herunterlädst, installierst und
+deinen ersten Job ausführst.
+
+Befehle
+
+    testpilot setup github my-org    GitHub verbinden
+    testpilot run file...            einen Pool starten
+    testpilot try file command       einen Befehl in einer eigenen Maschine ausführen
+    testpilot check file...          Einstellungen und Verbindung prüfen
+    testpilot check --boot file...   zusätzlich eine Maschine starten
+    testpilot config [file...]       alle Einstellungen anzeigen
+    testpilot status [--json] [file...]   anzeigen, was jeder Runner tut
+    testpilot drain file...          laufende Jobs beenden, dann stoppen
+    testpilot history [n] [file...]  die letzten n Läufe anzeigen, sonst 20
+    testpilot why [runner] [file...]   anzeigen, warum der letzte Job scheiterte
+    testpilot open [runner] file...    sich in einer aufbewahrten Maschine umsehen
+    testpilot remove                 Testpilot von diesem Host entfernen
+    testpilot cloud ...              Testpilot Cloud ausführen, wenn installiert
+    testpilot help topic             über ein Thema lesen
+
+Einstellungen
+
+Die Einstellungen eines Pools stammen aus zwei Dateien. host.env gilt für
+den ganzen Host, und die andere gilt für diesen Pool.
+
+    cd /etc/testpilot
+    testpilot check host.env pools/linux.env
+    testpilot run host.env pools/linux.env
+
+Jede Zeile hat die Form NAME=value. Steht etwas in beiden Dateien, gilt
+die spätere. Variablen deiner Shell werden nicht gelesen.
+
+Die Themen sind
+
+    setup      Testpilot installieren und den ersten Job ausführen
+    backends   wählen, worauf Jobs laufen
+    services   Bitbucket, GitLab, Forgejo oder einen eigenen Git-Dienst nutzen
+    images     Maschinen vorbereiten und auf Telefonen testen
+    labels     wählen, welche Jobs ein Pool bekommt
+    logs       sehen, was gelaufen ist
+    security   wie deine Maschinen sicher bleiben
+    agents     KI-Agents ihre Arbeit testen lassen
+    badge      mit deinen Tests angeben
+    config     alle Einstellungen
+
+Diese Übersetzung stammt von uns und wurde nicht von Muttersprachlern
+geprüft. Wenn du einen Fehler findest, schreib uns an product@testpilot.ci.
+Einige Meldungen der Programme und die Artikel im Blog gibt es nur auf
+Englisch.
+
+== f1a8fe05 setup
+Die Einrichtung hat vier Schritte, die unten für jedes System stehen.
+
+    1. Lade Testpilot herunter und installiere es.
+    2. Erstelle ein Image, die Vorlage, aus der jede Maschine kopiert wird.
+    3. Verbinde GitHub.
+    4. Starte einen Pool, also eine Gruppe von Runnern, die alle gleich sind.
+
+Für Bitbucket, GitLab, Forgejo oder deinen eigenen Git-Dienst statt
+GitHub siehe testpilot help services.
+
+Linux
+
+Lade Testpilot herunter. Das gilt für Ubuntu und Debian.
+
+    sudo apt-get update
+    sudo apt-get install -y docker.io
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    cd testpilot-linux-amd64
+
+Installiere es.
+
+    sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
+    sudo usermod -aG docker,kvm testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
+    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+
+Erstelle das Image, aus dem die Jobs starten, und füge einen Pool hinzu,
+der es nutzt.
+
+    sudo docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    sudo docker network create -o com.docker.network.bridge.name=tp0 testpilot
+    sudo cp deploy/pools/linux.env /etc/testpilot/pools/
+
+Verbinde GitHub mit dem Namen deiner Organisation und starte den Pool.
+
+    cd /etc/testpilot
+    sudo testpilot setup github my-org
+    sudo chown testpilot host.env app.pem
+    sudo systemctl enable --now testpilot@linux
+
+Auf einem ARM-Host schreibst du arm64 statt amd64 und im Pool statt x64
+ebenfalls arm64.
+
+Mac
+
+Lade Testpilot herunter. Du brauchst Homebrew und einen Mac mit Apple
+Silicon.
+
+    brew install openai/tools/tart openai/tools/softnet qemu
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-darwin-arm64.tar.gz | tar xz
+    cd testpilot-darwin-arm64
+
+Installiere es.
+
+    sudo chown root "$(realpath "$(which softnet)")"
+    sudo chmod u+s "$(realpath "$(which softnet)")"
+    sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
+    sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
+    cp -r backends services /usr/local/opt/testpilot/
+    cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
+
+Erstelle das Image, aus dem die Jobs starten, was ein großer Download
+ist, und füge einen Pool hinzu, der es nutzt.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos
+    cp deploy/pools/macos.env /usr/local/etc/testpilot/pools/
+
+Verbinde GitHub mit dem Namen deiner Organisation. Starte dann den Pool
+und halte den Mac wach.
+
+    cd /usr/local/etc/testpilot
+    testpilot setup github my-org
+    launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
+    sudo pmset -c sleep 0 disablesleep 1
+
+Runner stoppen, wenn du dich abmeldest. Schalte darum in den
+Systemeinstellungen die automatische Anmeldung ein.
+
+Windows
+
+Schalte Hyper-V ein. Lade Testpilot in PowerShell als Administrator
+herunter.
+
+    curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
+    tar -xf testpilot-windows-amd64.zip
+    Move-Item testpilot-windows-amd64 C:\testpilot
+    cd C:\testpilot
+    mkdir pools
+    copy deploy\pools\windows-hyperv.env pools
+
+Erstelle ein Image, wie testpilot help images es erklärt, und setze
+IMAGE im Pool darauf. Verbinde dann GitHub mit dem Namen deiner
+Organisation und starte den Pool jedes Mal, wenn der PC startet.
+
+    .\testpilot.exe setup github my-org
+    schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
+
+Die Linux-Version läuft auch in WSL2 unter Windows 11.
+
+Einen Download prüfen
+
+Jedes Release wird aus seinem Tag gebaut und vom Release-Workflow von
+GitHub signiert, sobald sein Autor, Alex Gaetano Padula, es dort
+freigibt. Die Signaturen sind seine. checksums.txt trägt seine
+GPG-Signatur über jedes Archiv, die Windows-Programme seine
+Authenticode-Signatur und die macOS-Programme seine Developer-ID-Signatur
+und die Notarisierung von Apple.
+
+Um eines unter Linux zu prüfen, lade das Archiv als Datei herunter, dazu
+die Prüfsummen, ihre Signatur und den Schlüssel, und führe zwei Befehle
+dort aus, wo sie liegen.
+
+    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+
+gpgv muss Good signature melden, und der Schlüssel, den es nennt, muss
+diesen Fingerabdruck haben, der auch auf testpilot.ci steht, denn wer
+ein Release ändern könnte, könnte auch key.gpg ändern.
+
+    56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+Entpacke das Archiv dann mit tar xzf statt mit dem Download oben.
+
+Auf einem Mac führst du zuerst brew install gnupg aus und prüfst das
+Archiv hiermit statt mit sha256sum.
+
+    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
+
+Ein Mac öffnet das Programm ohne Warnung. Ein einzelnes Programm kann das
+Ticket von Apple nicht enthalten, darum fragt der Mac beim ersten Start
+online bei Apple nach. Um die Signatur zu sehen, führe dies im
+entpackten Ordner aus.
+
+    codesign -dv --verbose=2 testpilot
+    codesign -vvvv -R=notarized --check-notarization testpilot
+
+Der erste muss diese Authority-Zeile zeigen. Ihre Team ID, 3T946GNZF6,
+unterscheidet das Zertifikat des Autors von einem anderen mit ähnlichem
+Namen. Der zweite muss mit explicit requirement satisfied enden.
+
+    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
+
+Unter Windows zeigen die Eigenschaften von testpilot.exe die Signatur
+unter Digitale Signaturen, ebenso PowerShell. Es muss Valid dastehen,
+signiert von CN=Alex Gaetano Padula.
+
+    $s = Get-AuthenticodeSignature .\testpilot.exe
+    $s.Status; $s.SignerCertificate.Subject
+
+Windows warnt vielleicht noch vor einem neuen Programm, bis genug Leute
+es ausgeführt haben, wie Microsoft es von jedem neu signierten sagt.
+Windows hat kein eigenes gpgv. Prüfe die zip-Datei darum wie oben auf
+einem Linux- oder Mac-Computer gegen checksums.txt. Get-FileHash zeigt
+nur, dass eine Datei die ist, die GitHub ausliefert, nicht, wer sie
+erstellt hat.
+
+Auf einem Host ohne Internet lädst du die vier Dateien auf einem
+Computer herunter, der es hat, und prüfst sie dort. Kopiere sie dann
+hinüber und führe dieselben zwei Befehle dort aus, bevor du entpackst.
+
+Jeder kann prüfen, dass ein Release das ist, was sein Tag baut, unter
+Linux oder auf einem Mac, in einem Checkout von Testpilot mit gh, gpgv,
+zip und Go.
+
+    release/check.sh v1.0.0
+
+Es baut den Tag und vergleicht jede Datei. Die Linux-Programme müssen
+Byte für Byte gleich sein. Die Windows- und macOS-Programme sind dieser
+Build mit einer hinzugefügten Signatur. Sie ändert das Dateiende und ein
+paar Felder des Headers, die darauf zeigen. Darum nimmt das Skript die
+Signatur von einer Kopie ab und vergleicht den Rest. Am Ende sagt es,
+was es für jedes System bewiesen hat. Es kann nicht erkennen, wem die
+Signaturen gehören, was die Befehle oben zeigen.
+
+GitHub verbinden
+
+testpilot setup github öffnet eine Seite mit einer Schaltfläche. Drücke
+sie, und GitHub erstellt eine App, die nur dir gehört, über die sich
+Testpilot verbindet. Installiere sie auf der folgenden Seite, und
+host.env und app.pem erscheinen in dem Ordner, in dem du bist.
+
+Bei einem persönlichen Konto nimmst du owner/repo statt my-org. Auf einem
+Host ohne Browser verbindest du dich von einem Computer, der einen hat,
+und gibst vorher dies ein.
+
+    ssh -L 8066:127.0.0.1:8066 my-server
+
+Für weitere Hosts kopierst du host.env auf jeden und änderst seine Pfade,
+wenn sie abweichen. Gib jedem sein eigenes app.pem, erstellt unter
+Private keys in den Einstellungen der App auf GitHub.
+
+Bei GitHub Enterprise Server erstellst du die App selbst und füllst
+deploy/host.env.example aus. Sie braucht Lese- und Schreibrechte für
+Self-hosted runners bei einer Organisation oder für Administration bei
+einem Repository und Leserechte für Actions.
+
+Öffentliche Repositories
+
+GitHub hält diese von deinen Runnern fern, denn jeder kann einen Pull
+Request mit Code zum Ausführen öffnen. Eines zuzulassen braucht zwei
+Schritte auf GitHub.
+
+    1. Verlange in den Settings des Repositorys unter Actions und General
+       die Freigabe für alle externen Mitwirkenden.
+    2. Öffne in den Settings deiner Organisation unter Actions und Runner
+       groups die Gruppe Default. Füge das Repository hinzu und erlaube
+       öffentliche.
+
+Dein erster Job
+
+Prüfe, dass eine Maschine startet und sich verbindet.
+
+    sudo -u testpilot testpilot check --boot host.env pools/linux.env
+
+Schicke ihr dann einen Job.
+
+    runs-on: [self-hosted, linux, x64]
+
+runs-on steht in deiner Workflow-Datei und nennt die Labels, die ein
+Runner haben muss. Ein Pool beginnt klein, erhöhe also SIZE in seiner
+Datei, um mehr Jobs gleichzeitig auszuführen.
+
+Aktualisieren
+
+Lade die neue Version wie oben herunter. Wenn du von 0.9.0 kommst, ändere
+zuerst dies in host.env und in deinen Pool-Dateien. Eine Datei mit einem
+alten Namen wird abgelehnt, mit dem neuen, und nichts startet.
+
+    GITHUB_TARGET=my-org     wird zu GITHUB_SCOPE=my-org
+    GITHUB_API=...           wird zu GITHUB_URL=...
+    RUN=...                  wird zu BACKEND=...
+    KEEP=3                   wird zu KEEP_FAILED=3
+    INSTANT=on               wird zu RESUME=on
+
+testpilot runs heißt jetzt testpilot history. Ein eigenes Backend
+bekommt den Arbeitsspeicher in MB als MEMORY_MB und MEMORY so, wie deine
+Einstellungen ihn nennen, etwa 8GB. Das gilt auch für
+images/build-qemu.sh, als MEMORY_MB=4096.
+
+Wenn du von 0.8.0 kommst, ändere auch dies.
+
+    RUNNER_TTL=30m           wird zu IDLE_TIMEOUT=30m
+    DISK=...                 wird zu IMAGE=...
+    JOB_TIMEOUT=21600000     wird zu JOB_TIMEOUT=6h
+
+Eine Dauer ohne Einheit bedeutete Millisekunden und wird jetzt abgelehnt,
+außer sie ist 0. RETRY_DELAY darf nicht mehr 0 sein. POOL darf nur
+Buchstaben, Ziffern, Bindestriche und Unterstriche enthalten, höchstens
+32.
+
+Installiere unter Linux die neuen Dateien, darunter die Firewall-Regeln.
+Sie halten Jobs jetzt von jeder Adresse des Hosts fern, nicht nur von
+seinem Loopback. Leere dann jeden Pool mit drain. Er beendet seine
+laufenden Jobs und startet mit der neuen Version neu, die die neuen
+Regeln lädt.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
+    sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+Auf einem Mac ist es dasselbe, mit den Ordnern aus den Mac-Schritten
+oben.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    cp -r backends services /usr/local/opt/testpilot/
+    testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
+
+Erstelle dann das macOS-Image wie oben neu. Seine Jobs starten danach
+mit der Umgebung einer Anmeldung und finden Homebrew.
+
+Unter Windows lässt sich das Programm nicht ersetzen, solange es läuft.
+Entpacke also die neue Version, ohne sie zu verschieben, leere den Pool,
+kopiere dann die neuen Dateien über die alten und starte die Aufgabe des
+Pools erneut, in PowerShell als Administrator.
+
+    Push-Location C:\testpilot
+    .\testpilot.exe drain host.env pools\windows-hyperv.env
+    Pop-Location
+    Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
+    schtasks /run /tn testpilot-windows-hyperv
+
+Erstelle deine Images neu, wenn die Release-Notes es sagen.
+
+Testpilot entfernen
+
+Unter Linux entfernt ein Befehl, was die Schritte oben installiert haben,
+und nimmt die App von deinem Konto auf GitHub, mit den Runner Scale Sets
+der Pools dieses Hosts. Er listet auf, was er gefunden hat, und fragt
+vorher, und er lässt Docker, QEMU und deine eigenen Images in Ruhe.
+
+    sudo testpilot remove
+
+Stoppe auf einem Mac den Pool und lösche, was die Schritte oben angelegt
+haben. Tart, softnet und QEMU bleiben.
+
+    launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
+    rm ~/Library/LaunchAgents/testpilot.macos.plist
+    tart delete testpilot-macos
+    sudo rm -rf /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    sudo rm /usr/local/bin/testpilot
+    sudo chmod u-s "$(realpath "$(which softnet)")"
+    sudo chown "$USER" "$(realpath "$(which softnet)")"
+    sudo pmset -c sleep 1 disablesleep 0
+
+Lass unter Windows in PowerShell als Administrator den Pool seine Jobs
+beenden. Lösche dann seine Aufgabe und seinen Ordner. Hyper-V bleibt.
+
+    cd C:\testpilot
+    .\testpilot.exe drain host.env pools\windows-hyperv.env
+    schtasks /delete /tn testpilot-windows-hyperv /f
+    cd \
+    Remove-Item -Recurse -Force C:\testpilot
+
+Auf einem Mac und unter Windows löschst du die App auf GitHub selbst,
+wodurch sie auch von deinem Konto verschwindet. Öffne in den Settings
+deiner Organisation, bei einem persönlichen Konto in deinen eigenen,
+Developer settings und dann GitHub Apps. Drücke Edit neben der App, öffne
+Advanced und drücke Delete GitHub App. Unter Linux gibt testpilot remove
+die Adresse dieser Seite aus.
+
+== 62c29f55 backends
+Ein Backend ist das Skript, das für jeden Job eine Maschine erzeugt und
+sie danach löscht. Jeder Pool nennt seines in BACKEND.
+
+    docker.sh    Linux-Container unter Linux, in Sekunden bereit
+    qemu.sh      Linux- und Windows-Maschinen, unter Linux oder auf einem Mac
+    hyperv.ps1   Linux- und Windows-Maschinen, unter Windows
+    tart.sh      macOS- und Linux-Maschinen, auf einem Mac
+
+Container starten am schnellsten. Eine virtuelle Maschine ist ein ganzer
+Computer in Software, für Jobs, die Windows, macOS oder mehr brauchen,
+als ein Container erlaubt.
+
+Oben in jedem Skript stehen seine Einstellungen. Um einen Pool auf ein
+anderes System zu verlegen, ändere BACKEND und sein Image und starte ihn
+neu.
+
+Einen Host teilen
+
+Lege fest, wie viele Maschinen ein Pool gleichzeitig ausführt und was
+jede bekommt.
+
+    SIZE=4
+    CPUS=2
+    MEMORY=4GB
+
+Dieser Pool kann 16 GB Arbeitsspeicher nutzen. Testpilot startet keinen
+Pool, der den Host erschöpfen könnte, und lässt ein Zehntel für den Host
+selbst frei. Gib allen Pools dasselbe LOG_DIR, denn so finden sie sich.
+
+Docker begrenzt Arbeitsspeicher und Prozesse eines Containers, aber nicht
+seinen Datenträger. Ein Job in einem Container kann also den
+Docker-Speicher des Hosts füllen. Der Datenträger einer virtuellen
+Maschine hört bei der Größe ihres Images auf.
+
+Zwei weitere Einstellungen halten Pools voneinander fern.
+
+    BASE_PORT   für qemu.sh, der erste Netzwerkport, den ein Pool nutzt
+    FIRST_CPU   unter Linux, der erste der Kerne, auf die sich ein Pool beschränkt
+
+Ein Pool belegt einen Port für jede seiner Maschinen und einen weiteren,
+von BASE_PORT aufwärts gezählt. qemu.sh startet keine Maschine auf einem
+Port, der in Benutzung ist. Unter Linux lässt die Firewall Testpilot eine
+Maschine nur über die Ports 2200 bis 2999 erreichen, halte also jeden
+Pool innerhalb davon.
+
+Setze auf einem Host, der mit isolcpus Kerne beiseitelegt, immer
+FIRST_CPU, sonst nutzt jede virtuelle Maschine nur einen Kern.
+
+Apple erlaubt auf einem Mac zwei macOS-Maschinen gleichzeitig. Ein
+macOS-Job startet mit der Umgebung einer Anmeldung und findet so Homebrew
+und alles, was das Image für seine Anmeldungen setzt.
+
+Dateien teilen
+
+Jobs können sich in einem Ordner auf dem Host Dateien hinterlassen.
+Lege einen an und gib ihn einem Pool.
+
+    sudo install -d -m 1777 /srv/share
+
+    SHARE=/srv/share
+
+Linux-Jobs finden ihn unter /share und macOS-Jobs unter /Volumes/My
+Shared Files/share. Es kann auch fremder Speicher sein, der auf dem Host
+eingehängt ist, etwa ein Netzlaufwerk oder ein Objektspeicher.
+
+Jeder Job im Pool kann diese Dateien ändern, teile also nur zwischen
+Jobs, denen du vertraust. Gib Docker-Pools und Pools mit virtuellen
+Maschinen getrennte Ordner. Lass cron alte Dateien aufräumen.
+
+    0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
+
+Fehlgeschlagene Jobs
+
+testpilot why zeigt, was im letzten fehlgeschlagenen Job schiefging. Um
+auch die Maschinen fehlgeschlagener Jobs aufzubewahren, nenne in den
+Einstellungen des Pools die Anzahl.
+
+    KEEP_FAILED=3
+
+testpilot open startet dann eine Shell in einer Kopie einer solchen
+Maschine. Jede Kopie hat die Dateien so, wie der Job sie hinterlassen hat,
+aber nicht seine laufenden Programme. Kann es die Shell nicht starten,
+endet es mit 125, wie testpilot try.
+
+    testpilot why host.env pools/linux.env
+    testpilot open host.env pools/linux.env
+
+Führe diese als Benutzer von Testpilot aus. Eine aufbewahrte Maschine
+kann die Geheimnisse des Jobs enthalten und belegt Speicherplatz, bis
+neuere sie ersetzen. Mit qemu.sh macht ein neues IMAGE die alten
+unbrauchbar. hyperv.ps1 bewahrt keine auf. Ein Mac kann eine
+macOS-Maschine nur öffnen, solange er weniger als zwei ausführt.
+
+Was zurückbleibt
+
+Ein Pool, der mit Gewalt gestoppt wird, etwa wenn der Host den Strom
+verliert, lässt seine Maschinen und deren Datenträger zurück. Der Pool
+entfernt sie, wenn er das nächste Mal startet, und sagt es. Er entfernt
+nur, was er selbst erzeugt hat, und nie eine Maschine von testpilot try
+oder open und auch keine aufbewahrte. hyperv.ps1 tut das für jeden Platz,
+wenn sein nächster Runner startet.
+
+Sofortstart
+
+Unter Linux kann qemu.sh eine Maschine in etwa zwei Sekunden starten,
+indem es eine gespeicherte fortsetzt.
+
+    RESUME=on
+
+Der Pool speichert beim ersten Mal eine Maschine in LOG_DIR und wieder,
+wenn sich IMAGE ändert. Das Image muss Linux sein, von der Art des Hosts,
+mit python3 und einem Benutzer, der sudo nutzen darf. Die von
+build-qemu.sh sind es.
+
+Arm-Maschinen
+
+Mit qemu.sh kann ein Host Maschinen einer anderen Art ausführen, wenn auch
+langsam. Erstelle das Image mit ARCH und setze im Pool dasselbe ARCH.
+
+    ARCH=arm64 images/build-qemu.sh vm_key arm64.qcow2
+
+Andere Systeme
+
+Der Runner von GitHub läuft unter Linux, Windows und macOS. Um auf einem
+anderen zu testen, etwa FreeBSD, nutze testpilot try. Siehe
+testpilot help agents.
+
+Dein eigenes Backend
+
+Ein Backend kann jedes Programm sein. Testpilot startet es mit diesen
+Variablen, zusätzlich zu deinen Einstellungen.
+
+    TESTPILOT_NAME   ein Name für die Maschine
+    TESTPILOT_KEY    der Einmalschlüssel, den ihr Runner braucht
+    TESTPILOT_SLOT   ihr Platz im Pool, von 0 aufwärts gezählt
+    MEMORY_MB        der Arbeitsspeicher aus MEMORY, in MB
+    TESTPILOT_SWEEP  gesetzt für die erste Maschine nach dem Start des
+                     Pools, also wenn zu entfernen ist, was ein früherer
+                     Lauf des Pools zurückgelassen hat
+
+Der Runner ist fertig, wenn das Programm endet. Es hat BOOT_TIMEOUT Zeit,
+Listening for Jobs auszugeben, wie es der Runner von GitHub tut. Dauert
+ein Job länger als JOB_TIMEOUT, wird das Programm gebeten zu stoppen und
+hat zwei Minuten zum Aufräumen. Unter Windows wird es sofort beendet.
+
+Um zu protokollieren, welches Image es nutzte, gib eine Zeile wie diese
+aus.
+
+    ::testpilot:: IMAGE_ID=sha256:1234
+
+Um die Maschine eines fehlgeschlagenen Jobs aufzubewahren, gib diese
+Zeile aus. Testpilot führt das Backend dann mit dem Wort open und
+demselben TESTPILOT_NAME aus, wenn du eine Shell darin willst.
+
+    ::testpilot:: KEPT=yes
+
+Für testpilot try wird es mit dem Wort try und einem Befehl ausgeführt.
+Es soll diesen in der Shell einer neuen Maschine ausführen, die
+Standardeingabe weiterreichen und so enden wie der Befehl. Startet die
+Maschine nicht, bei try oder bei open, soll es mit 125 enden, damit sein
+Fehlschlag nicht für den des Befehls gehalten wird.
+
+== 579c0466 services
+Ein Dienst ist der Ort, woher Jobs kommen. Für jeden außer GitHub
+installierst du Testpilot, wie testpilot help setup zeigt, und setzt
+SERVICE auf eines dieser Skripte, statt GitHub zu verbinden.
+
+    bitbucket.sh   Bitbucket Cloud
+    forgejo.sh     Forgejo 15 oder neuer, etwa Codeberg
+    gitlab.sh      GitLab, auf gitlab.com oder einem eigenen Server
+    http.sh        jeder Dienst mit einer kleinen Web-API
+
+Einstellungen, die mit SERVICE_ beginnen, bleiben vor deinen Jobs
+verborgen.
+
+GitLab
+
+Erstelle in GitLab ein Zugriffstoken mit den Scopes create_runner und
+manage_runner. Wem es gehört, muss die Gruppe oder das Projekt besitzen.
+Trage dann dies in host.env ein, anstelle der GitHub-Einstellungen.
+
+    SERVICE=/opt/testpilot/services/gitlab.sh
+    SERVICE_URL=https://gitlab.com
+    SERVICE_TOKEN=glpat-0123456789abcdef
+    SERVICE_SCOPE=groups/1234
+
+SERVICE_SCOPE kann groups/ID, projects/ID oder instance für einen ganzen
+Server sein, wofür es einen Administrator braucht. Der Host braucht curl
+und jq.
+
+Erstelle ein Image mit dem Runner von GitLab.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
+
+Nutze es in einem Pool, wie der Abschnitt zu Forgejo es zeigt, mit
+gitlab.qcow2 und GUEST_CMD=/usr/local/bin/start-gitlab. Jobs fordern den
+Pool mit tags an, und einer ohne welche wird übergangen.
+
+    test:
+      tags: [self-hosted, linux]
+      script: make test
+
+Jobs laufen direkt auf der Maschine, darum bewirken image und services in
+einem Workflow nichts. Testpilot kann nicht sehen, wie lange ein Job
+gewartet hat.
+
+Die Schlüssel von GitLab gelten mehr als einmal. Ein Job, der den
+Schlüssel seiner Maschine liest, kann andere Jobs mit denselben tags
+übernehmen, bis er endet. Gib Projekten, die einander nicht vertrauen,
+getrennte projects/ID-Scopes.
+
+Bitbucket
+
+Schalte Pipelines in den Einstellungen jedes Repositorys ein. Bitbucket
+verlangt vorher die Bestätigung in zwei Schritten für dein Konto.
+Erstelle dann in deinem Atlassian-Konto unter Sicherheit ein API-Token
+mit Scopes, für die App Bitbucket. Es braucht die Scopes
+read:runner:bitbucket und write:runner:bitbucket sowie
+read:workspace:bitbucket für einen Workspace oder read:repository:bitbucket
+für ein Repository. testpilot check liest den Workspace oder das
+Repository, erzeugt einen Runner und löscht ihn und gibt weiter, was
+Bitbucket sagt, wenn es ablehnt. Wem das Token gehört, muss Admin dieses
+Workspaces oder Repositorys sein. Das Token läuft an dem Datum ab, das du
+ihm gibst, und danach bekommt der Pool keine Runner mehr. Trage dann dies
+in host.env ein, anstelle der GitHub-Einstellungen.
+
+    SERVICE=/opt/testpilot/services/bitbucket.sh
+    SERVICE_TOKEN=ATATT0123456789abcdef
+    SERVICE_SCOPE=workspaces/my-team
+
+SERVICE_SCOPE kann workspaces/NAME oder repositories/WORKSPACE/REPO sein.
+Der Host braucht curl und jq.
+
+Erstelle ein Image mit dem Runner von Bitbucket.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
+
+Nutze es dann in einem Pool.
+
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=/usr/local/bin/start-bitbucket
+    BASE_PORT=2600
+    SIZE=2
+    LABELS=x64
+
+Steps fordern den Pool mit runs-on an.
+
+    - step:
+        runs-on: [self.hosted, linux.shell, x64]
+        script:
+          - make test
+
+Bitbucket erlaubt in einem Label nur Kleinbuchstaben, Ziffern und Punkte.
+So wird My_Pool zu my.pool, und Namen, die sich nur in anderen Zeichen
+unterscheiden, werden zu einem Label. Es fügt self.hosted selbst hinzu.
+Labels, die mit linux, macos, windows, bitbucket oder atlassian beginnen,
+behält es für sich. Testpilot lässt diese weg, auch den Namen eines Pools
+oder Hosts darunter, damit ein Step sie nicht anfordern kann. Stattdessen
+hat jede Maschine linux.shell, das Label von Bitbucket für einen
+Linux-Runner ohne Docker. Bitbucket erlaubt zehn eigene Labels und 50
+Zeichen in einem Label und im Namen eines Runners, der aus Host, Pool,
+Platz und sechs weiteren besteht. Ein Pool, der darüber liegt, startet
+nicht und sagt warum.
+
+Bitbucket hat keinen Runner, der nur einen Step annimmt. Darum wird der
+Runner einer Maschine angewiesen zu stoppen, wenn die eigene Arbeit
+seines Steps vorbei ist, und nimmt keinen anderen an. Das beruht darauf,
+wie sich Version 8.0.0 des Runners verhält, die das Image bekommt. Eine
+Maschine beendet einen Runner, der sich als ein anderer ausgibt, und
+einen, der trotzdem einen zweiten Step annimmt, und Testpilot meldet die
+Maschine als fehlgeschlagen.
+
+Bitbucket lässt einen Step sofort fehlschlagen, wenn keine Maschine mit
+seinen Labels online ist, und sagt "Currently no online runner available
+that matches the required labels." Darum lässt ein Pool für Bitbucket
+seine letzte Maschine online nie gehen, bevor eine andere online ist.
+Eine Maschine, deren Step-Arbeit vorbei ist, hält den Step bis dahin
+offen, was keine Zeit kostet, es sei denn, sie ist die letzte online.
+Ein solcher Step wird als laufend gezeigt, solange die nächste Maschine
+zum Start braucht, und der Step danach beginnt dann sofort. Das braucht
+zwei Maschinen, also muss SIZE 2 oder mehr sein. Ein Step schlägt
+dennoch fehl, wenn er eintrifft, während der Pool gestoppt ist, neu
+startet oder drain ausführt, oder wenn die letzte Maschine online
+mitten in einem Step verloren geht.
+
+Bevor eine Maschine geht, behält ihr Runner das Label linux.arm64 statt
+seiner eigenen, damit kein Step von dir an einen Runner geht, der gleich
+verschwindet. Wenn du auch Bitbucket-eigene Runner für ARM hältst, gib
+deren Steps ein Label mehr als self.hosted und linux.arm64.
+
+Jeder Step kostet drei Anfragen an Bitbucket. Atlassian erlaubt einem
+Benutzer 1.000 pro Stunde auf den Pfaden eines Repositorys, rechne also
+mit 330 Steps pro Stunde. Hat Bitbucket zu viele bekommen, lässt der Pool
+es eine Weile in Ruhe, wie Ausgelastete Dienste unten sagt. Atlassian
+sagt, ein Workspace mit seinen kostenlosen Runnern unterstützt bis zu
+100 davon, und jeder Platz belegt einen, halte also die SIZE aller
+deiner Pools zusammen darunter.
+
+Geht eine Maschine mitten in einem Step verloren, etwa weil der Step
+JOB_TIMEOUT überschreitet, zeigt Bitbucket den Step als laufend, bis du
+seine Pipeline stoppst. Fällt ein ganzer Host aus, bleiben seine Runner
+gelistet, ihre Schlüssel gelten weiter, und Bitbucket gibt weiter Steps
+an die, die online waren. Diese Steps warten, bis du ihre Pipelines
+stoppst. Wenn der Pool wieder startet, löscht jeder Platz die Runner mit
+seinem eigenen Namen. Gib darum jedem Host einen eigenen Namen, denn
+zwei mit demselben Namen und Pool würden gegenseitig ihre Runner löschen.
+testpilot remove nennt bis zu zwanzig von denen, die ein Host
+zurückgelassen hat, und zählt den Rest.
+
+Steps laufen direkt auf der Maschine, darum bewirkt image nichts, und
+Pipes und services funktionieren nicht. Die Maschinen müssen Linux
+nutzen. Der Runner von Bitbucket nennt das Repository eines Steps, sobald
+er es geklont hat, und kennt den Step nur an seiner ID. Darum zeigen
+testpilot status und die Logs diese ID als Job und lassen das Repository
+leer, wenn der Step nicht geklont wird. Testpilot kann nicht sehen, wie
+lange ein Step gewartet hat. Ein Runner sagt beim Verbinden nichts, darum
+gilt eine Maschine eine halbe Minute danach als gestartet oder wenn sie
+einen Step annimmt. Bitbucket Data Center hat keine Pipelines, also gibt
+es nichts, womit sich Testpilot verbinden könnte.
+
+Die Schlüssel von Bitbucket gelten mehr als einmal. Ein Step, der den
+Schlüssel seiner Maschine aus dem Runner holt, kann andere Steps mit
+denselben Labels übernehmen, bis die Maschine weg ist. Gib Repositorys,
+die einander nicht vertrauen, getrennte repositories/WORKSPACE/REPO-Scopes.
+
+Forgejo
+
+Erstelle in Forgejo ein Zugriffstoken. Trage dann dies in host.env ein,
+anstelle der GitHub-Einstellungen.
+
+    SERVICE=/opt/testpilot/services/forgejo.sh
+    SERVICE_URL=https://codeberg.org
+    SERVICE_TOKEN=0123456789abcdef
+    SERVICE_SCOPE=orgs/my-org
+
+SERVICE_SCOPE kann orgs/NAME, repos/OWNER/REPO, user oder admin für den
+ganzen Server sein. Der Host braucht curl und jq.
+
+Erstelle ein Image mit dem Runner von Forgejo.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
+
+Nutze es dann in einem Pool.
+
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/forgejo.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=/usr/local/bin/start-forgejo
+    BASE_PORT=2500
+
+Jobs laufen direkt auf der Maschine, ohne Container. Der Runner von
+Forgejo nennt das Repository eines Jobs, aber nicht den Job, und sagt
+nicht, ob er bestanden hat. Darum lassen testpilot status und die Logs
+den Job und das Ergebnis leer, und KEEP_FAILED bewirkt nichts.
+
+Liegt dein Git-Dienst in deinem lokalen Netzwerk, blockieren ihn die
+Firewall-Regeln. Erlaube ihn in /opt/testpilot/testpilot.nft, mit dieser
+Zeile über den Regeln, die private4 in den Ketten forward und output
+verwerfen.
+
+    ip daddr 192.168.1.5 tcp dport 443 accept
+
+Dein eigener Dienst
+
+Dein Dienst beantwortet drei Anfragen unter SERVICE_URL. Jede trägt
+SERVICE_TOKEN als Bearer-Token.
+
+    GET /runners           mit einem beliebigen Erfolg antworten
+    POST /runners          einen Runner aus den Formularfeldern name und
+                           labels erzeugen und mit seinem Schlüssel in
+                           einer Zeile antworten
+    DELETE /runners/NAME   den Runner entfernen, oder mit 404 antworten,
+                           wenn er weg ist, und mit 409, wenn er belegt ist
+
+Ein Dienst, der zu viele Anfragen bekommen hat, kann mit 429 antworten
+und in Retry-After die Sekunden nennen, die er Abstand will. Testpilot
+lässt ihn dann in Ruhe.
+
+Die Maschine holt mit dem Schlüssel einen Job ab. Mach jeden Schlüssel
+nur einmal gültig, denn der Job kann ihn lesen.
+
+Dein Image braucht einen Runner, der den Schlüssel versteht. Lass ihn
+diese Zeilen ausgeben, damit Testpilot mitverfolgen kann.
+
+    Listening for Jobs
+    Running job: test
+    Job test completed with result: Succeeded
+
+Um den Job in testpilot status und in den Logs zu benennen, lass ihn auch
+diese ausgeben.
+
+    ::testpilot:: REPOSITORY=my-org/app
+    ::testpilot:: JOB=test
+
+Dein eigenes Skript
+
+Um dich anders zu verbinden, setze SERVICE auf ein eigenes Programm.
+Testpilot führt es mit einem dieser Wörter aus.
+
+    start   einen Runner namens TESTPILOT_NAME mit den Labels aus
+            TESTPILOT_LABELS erzeugen und seinen Schlüssel in einer Zeile
+            ausgeben
+    stop    den Runner mit TESTPILOT_NAME und TESTPILOT_KEY entfernen,
+            aber fehlschlagen, wenn er belegt ist, es sei denn,
+            TESTPILOT_GONE sagt, dass seine Maschine nicht mehr läuft
+    check   die Verbindung testen und ausgeben, was gefunden wurde
+    setup   optional, für testpilot setup my-script my-team. Die
+            Verbindung zum folgenden Namen herstellen und die
+            Einstellungen ausgeben, die sie braucht, eine NAME=value
+            pro Zeile
+    left    optional, für testpilot remove. Ausgeben, was der Host namens
+            TESTPILOT_HOST beim Dienst noch hat, zum Lesen für einen
+            Menschen, oder nichts
+    online  optional. Erfolg melden, wenn der Dienst einen Job
+            fehlschlagen lässt, sobald kein Runner des Pools online ist,
+            wo die meisten ihn warten lassen
+    pause   optional, für einen solchen Dienst. Neue Jobs vom Runner mit
+            TESTPILOT_NAME und TESTPILOT_KEY fernhalten, der mit dem Job
+            weitermacht, den er hat
+
+TESTPILOT_NAME besteht aus dem Host, einem Punkt und dann dem Pool, der
+Nummer des Platzes und sechs Zufallszeichen, mit Bindestrichen
+dazwischen, etwa srv-a.linux-0-k3x9qd. Alles außer dem letzten Teil
+benennt also einen Platz, der jeweils einen Runner hat.
+
+Es hat eine Minute für jedes Wort. Für check und für stop mit
+TESTPILOT_GONE ist es eine halbe Minute, und setup hat kein Limit. Es
+darf 64 KB ausgeben und ebenso viel an Fehlern. Es soll mit einem Fehler
+enden, wenn etwas schiefgeht oder es das Wort nicht kennt. Einen Runner
+zu stoppen, der schon weg ist, ist kein Fehler.
+
+Ein Pool, dessen Dienst auf online antwortet, lässt seinen letzten Runner
+online nie gehen, bevor ein anderer online ist, damit ein Job immer
+einen findet. Lass dafür die Maschine diese Zeile ausgeben, wenn die
+eigene Arbeit ihres Jobs vorbei ist, und ihren Runner online und belegt
+halten, bis ihre Standardeingabe endet.
+
+    ::testpilot:: LEAVING
+
+Testpilot pausiert dann den Runner und beendet die Standardeingabe der
+Maschine. Es tut das sofort, wenn ein anderer Runner des Pools online
+ist, sonst, sobald einer es ist, oder nach BOOT_TIMEOUT. Der Job wird so
+lange als laufend gezeigt. Ein solcher Pool braucht eine SIZE von 2 oder
+mehr und ein Backend, das seine Standardeingabe an die Maschine
+weiterreicht, wie qemu.sh und tart.sh es tun.
+
+Ausgelastete Dienste
+
+Ein Pool macht höchstens 8 Aufrufe gleichzeitig an seinen Dienst, egal
+wie viele Runner er hält, und die übrigen warten, bis sie dran sind. Das
+gilt für GitHub und für jedes Skript, dessen Zeit beginnt, wenn es dran
+ist.
+
+Ein Dienst kann sagen, dass er zu viele Aufrufe bekommen hat. GitHub tut
+das mit einer Antwort 403 oder 429, und die Skripte in services tun es,
+wenn ihr Dienst mit 429 antwortet. Testpilot schickt ihm dann nichts bis
+zu der Zeit, die er nennt. Nennt er keine, sind es eine Minute, und jedes
+Mal in Folge doppelt so lange, bis zu einer Stunde. Neue Runner warten,
+und testpilot status zeigt sie als waiting. Laufende Jobs gehen weiter.
+Andere Befehle sagen, wie lange der Dienst es will, und stoppen.
+
+Jeder Pool lernt das für sich, aus einem einzigen abgewiesenen Aufruf.
+
+Dein eigenes Skript kann das auch sagen. Lass es fehlschlagen und diese
+Zeile unter seinen Fehlern ausgeben, mit den Sekunden Abstand oder mit
+nichts nach dem Gleichheitszeichen.
+
+    ::testpilot:: WAIT=30
+
+Die Skripte in services teilen sich lib.sh, das in ihrem Ordner liegen
+muss.
+
+Große Flotten auf GitHub
+
+Testpilot macht zwei Aufrufe an die API von GitHub pro Job. Einer fragt
+nach seinem Runner, und einer fragt, wie lange der Job gewartet hat.
+GitHub erlaubt einer App mindestens 5.000 Aufrufe pro Stunde und sagt
+einer, die in kurzer Zeit viele macht, sie solle warten, wie Ausgelastete
+Dienste beschreibt.
+
+Eine Flotte, die mehr braucht, kann ihre Jobs über ein Runner Scale Set
+beziehen, wie es der Actions Runner Controller von GitHub selbst tut.
+Schalte es in der Datei eines Pools ein oder in host.env für alle Pools.
+
+    GITHUB_SCALE_SET=on
+
+Der Pool hält so viele Maschinen wartend wie zuvor. Er hält jetzt eine
+Verbindung zu GitHub offen, zusätzlich zu seinen 8 Aufrufen. Darüber
+bietet GitHub dem Pool Jobs an, so viele, wie er Maschinen dafür hat, und
+sagt, wann jeder beginnt und endet. Ein Pool mit drain nimmt keine mehr
+an, und einer ohne bereite Maschine lässt die Verbindung los, bis eine
+da ist, damit GitHub ihm die Jobs anbietet, die gewartet haben. So wird
+nichts über einen Job gefragt, und die API wird höchstens ein paar Mal
+pro Stunde aufgerufen. Jeder Runner kostet weiterhin einen Aufruf, an den
+Dienst, der Actions ausführt. Das funktioniert nur mit GitHub.
+
+Auf GitHub ist der Pool ein Runner Scale Set, benannt nach dem Host und
+dem Pool, mit einem Punkt dazwischen, etwa testpilot-srv-a.linux. Seine
+Labels sind die des Pools und dieser Name. Workflows bleiben also, wie
+sie sind, und ein Job kann den Pool auch mit seinem Namen anfordern.
+
+    runs-on: [self-hosted, linux, x64]
+    runs-on: testpilot-srv-a.linux
+
+Ein Job, der wartet, während der Pool dies ein- oder ausschaltet, wird
+übernommen, sobald der Pool zurück ist. Ein Pool mit Scale Set und einer
+ohne, mit denselben Labels, teilen sich die Jobs wie zwei Pools. testpilot
+check erzeugt und löscht zuerst ein Test-Scale-Set, um zu beweisen, dass
+die App es darf, und zeigt die Labels des Scale Sets des Pools oder die,
+die es haben wird, wenn der Pool startet.
+
+GitHub Enterprise Server behält die Labels eines Scale Sets nur, wenn
+sein Feature-Flag DistributedTask.AllowRunnerScaleSetCustomLabels an ist.
+Ohne es erzeugt der Pool kein Scale Set, und testpilot check sagt das.
+
+Ein Pool, der stoppt, lässt sein Scale Set auf GitHub, damit Jobs auf ihn
+warten können. Ein Pool, der mit GITHUB_SCALE_SET auf off startet,
+löscht das, das er erzeugt hat, und unter Linux löscht es auch testpilot
+remove. Ein Scale Set, das ein anderes Programm erzeugt hat, bleibt, wie
+es ist, auch eines mit demselben Namen. Ein Host wird mit seinem Namen
+bis zum ersten Punkt benannt. Gib darum jedem Host einen eigenen Namen,
+denn zwei wie ci1.east und ci1.west würden sich für jeden Pool mit
+demselben Namen ein Scale Set teilen.
+
+GitHub lässt nur ein Programm ein Scale Set abhören. Der Pool vermerkt
+seine Verbindung in LOG_DIR, in einer Datei wie linux.session, damit ein
+Pool, der beendet wurde, die alte schließen kann, wenn er wieder startet,
+und vermerkt sein Scale Set in linux.scale-set. Mit LOG_DIR=off kann er
+das nicht. Seine Maschinen starten, bekommen aber keine Jobs, bis GitHub
+die alte Verbindung von selbst fallen lässt, und ein Pool, der die
+Einstellung ausschaltet, lässt sein Scale Set zurück.
+
+== 1263f96e images
+Ein Image ist das, womit jeder Job beginnt. Jobs bekommen eine Kopie
+davon, es ändert sich also nie.
+
+Erstelle deine ungefähr einmal im Monat neu, mit --no-cache, wenn du
+Docker nutzt. GitHub schickt keine Jobs mehr an alte Runner, und
+Testpilot schreibt eine Warnung ins Log, wenn ein Image einen hat.
+
+Führe diese Befehle in dem Ordner aus, den du heruntergeladen hast, wie
+testpilot help setup zeigt.
+
+Linux-Container
+
+    docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    docker network create -o com.docker.network.bridge.name=tp0 testpilot
+
+Mehr Werkzeuge
+
+    docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
+
+Das fügt Werkzeuge hinzu, die Jobs für die Runner von GitHub erwarten,
+etwa Maven, Node und einen Browser. Erstelle es nach dem Image oben und
+setze IMAGE auf seinen Namen. Für Linux-Maschinen hängst du
+images/guest/setup-tools.sh ans Ende des Befehls unten an.
+
+Linux-Maschinen
+
+Führe dies auf einem Linux-Host aus, im Ordner, den du heruntergeladen
+hast. Es erstellt das Image und startet dann einen Pool, der es nutzt.
+
+    sudo apt-get install -y qemu-system-x86 qemu-utils
+    sudo mkdir -p /var/lib/testpilot/images
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo chown testpilot /etc/testpilot/vm_key
+    sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
+    sudo systemctl enable --now testpilot@linux-vm
+
+Für ein eigenes Image gib build-qemu.sh eine andere Datei und setze
+IMAGE darauf.
+
+macOS-Maschinen
+
+Führe dies auf einem Mac aus und setze dann IMAGE auf den Namen.
+
+    images/build-tart.sh vm_key testpilot-macos
+
+Beide erzeugen den Schlüssel, wenn du keinen hast. Um zu installieren,
+was deine Jobs brauchen, hänge ein eigenes Skript ans Ende des Befehls.
+Führe ihn jederzeit erneut aus, um neu zu erstellen.
+
+Windows-Maschinen
+
+    1. Installiere Windows auf einem qcow2-Datenträger, mit angeschlossenen
+       virtio-Treibern.
+    2. Kopiere images/guest hinein. Führe in PowerShell als Administrator
+       setup-windows.ps1 aus, mit deinem öffentlichen Schlüssel nach
+       -PublicKey.
+    3. Installiere, was deine Jobs brauchen, und fahre sie herunter.
+    4. Setze IMAGE auf die Datei.
+
+Hast du noch keinen Schlüssel, erzeuge einen.
+
+    ssh-keygen -t ed25519 -N '' -f vm_key
+
+Andere Linux-Systeme
+
+    1. Installiere das System auf einem qcow2-Datenträger, mit einem
+       Benutzer namens runner, der sudo ohne Passwort hat.
+    2. Kopiere images/guest hinein und führe setup-unix.sh mit deinem
+       öffentlichen Schlüssel aus.
+    3. Fahre sie herunter und setze IMAGE auf die Datei.
+
+Hyper-V
+
+Hyper-V nimmt dieselben Datenträger, als .vhdx gespeichert. Linux braucht
+zusätzlich die Hyper-V-Integrationsdienste.
+
+Apple-Geräte
+
+Das macOS-Image bringt Simulatoren für iPhone, iPad, Apple Watch, Apple
+TV und Vision Pro mit. Nenne einen in deinem Job.
+
+    - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
+
+Dies listet sie alle auf.
+
+    xcrun simctl list devices available
+
+Android
+
+Android braucht einen Linux-Host mit verschachtelter Virtualisierung.
+Speichere dies als android.sh.
+
+    #!/bin/bash
+    set -e
+    sudo apt-get update
+    sudo apt-get install -y openjdk-21-jre-headless unzip libpulse0 libnss3 libxkbfile1 libx11-6 libgl1
+    sudo usermod -aG kvm runner
+    mkdir -p ~/android/cmdline-tools && cd ~/android/cmdline-tools
+    repo=https://dl.google.com/android/repository
+    zip=$(curl -fsSL $repo/repository2-3.xml | grep -o 'commandlinetools-linux-[0-9]*_latest.zip' | sort -V | tail -1)
+    curl -fsSL -o tools.zip $repo/$zip && unzip -q tools.zip && mv cmdline-tools latest
+    system='system-images;android-34;default;x86_64'
+    yes | latest/bin/sdkmanager --licenses >/dev/null || true
+    for part in platform-tools emulator "$system"; do
+      latest/bin/sdkmanager "$part" || latest/bin/sdkmanager "$part"
+    done
+    echo no | latest/bin/avdmanager create avd -n phone -k "$system"
+
+Die Zeile mit sdkmanager --licenses akzeptiert in deinem Namen die
+Lizenzen von Google für das Android SDK. Lies sie vorher mit
+sdkmanager --licenses allein, denn das SDK lässt sich ohne sie nicht
+installieren.
+
+Erstelle das Image und nutze es in einem Pool mit qemu.sh.
+
+    images/build-qemu.sh vm_key android.qcow2 android.sh
+
+Starte das Telefon in deinem Job vor dem Testen.
+
+    - run: |
+        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot >emulator.log 2>&1 &
+        until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
+
+Für einen Fernseher, eine Uhr oder ein Auto wähle ein anderes System aus
+sdkmanager --list.
+
+Browser
+
+Die zusätzlichen Werkzeuge bringen Chrome mit, auf x64 und auf ARM. Jeder
+Job bekommt einen frischen, unter dem Namen chromium.
+
+    - run: chromium --headless --screenshot=page.png https://example.com
+
+Playwright und Puppeteer können ihn auch nutzen, unter
+/usr/local/bin/chromium.
+
+Schnellere Jobs
+
+Lege die Werkzeuge und Bibliotheken deines Projekts in sein Image. Hier
+ist eines für Rust.
+
+    FROM testpilot/runner-linux
+    ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
+    RUN sudo apt-get update && sudo apt-get install -y build-essential
+    RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    COPY --chown=runner:runner . /home/runner/project
+    RUN cd /home/runner/project && cargo test --locked --no-run
+    RUN rm -rf /home/runner/project
+
+Nutze denselben cargo-Befehl wie deine Jobs, damit sie alles schon
+gebaut vorfinden. Setze dann IMAGE auf den neuen Namen und lass cron es
+jede Nacht neu erstellen.
+
+    0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
+
+Erstelle es nur aus deinem Hauptbranch, denn was im Image steckt, erreicht
+jeden Job.
+
+Schnellere Checkouts
+
+Lege auch einen Klon deines Projekts ins Image, wo actions/checkout ihn
+findet. Jeder Job holt dann nur, was sich seitdem geändert hat.
+
+    FROM testpilot/runner-linux
+    RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
+
+Der Ordner ist der Name des Repositorys, zweimal. Im Image einer Maschine
+ist es ~/actions-runner/_work/app/app. Erstelle es mit --no-cache, damit
+der Klon jedes Mal neu ist.
+
+Das Image enthält dann deinen Code. Halte es und seinen Pool darum denen
+vor, die ihn lesen dürfen. Ein privates Repository braucht zum Klonen ein
+Token. Gib es als Build-Secret weiter, damit es nicht im Image bleibt.
+
+Viele Hosts
+
+Erstelle das Image auf einem Host und pushe es in deine Registry.
+
+    docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
+
+Setze IMAGE überall auf diesen Namen und lass cron es auf jedem Host
+ziehen. Nur die geänderten Layer werden geladen, und ein Job startet mit
+allem an seinem Platz.
+
+    30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
+
+Caching
+
+Der Cache von GitHub funktioniert, wie er ist, und alle deine Maschinen
+teilen ihn. Für einen größeren nutze eine Action, die den Cache in einem
+Bucket ablegt.
+
+Jobs, denen du vertraust, können sich auch einen Ordner teilen. Siehe
+testpilot help backends.
+
+== 4a663dd7 labels
+Labels bestimmen, welche Jobs ein Runner bekommt. Ein Job listet die,
+die er braucht, in seiner Workflow-Datei auf und geht an jeden freien
+Runner, der sie alle hat.
+
+    runs-on: [self-hosted, linux, x64]
+
+Runner haben die Labels aus LABELS ihres Pools, dazu self-hosted, den
+Namen des Hosts und den Namen des Pools.
+
+Gib einem besonderen Pool ein einziges eigenes Label.
+
+    pools/linux.env      LABELS=linux,x64
+    pools/linux-vm.env   LABELS=vm
+
+Gewöhnliche Jobs laufen jetzt in Containern, und ein Job kann eine
+virtuelle Maschine anfordern.
+
+    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, vm]
+
+Häufige Fehler
+
+Ein Job, der nur self-hosted verlangt, kann in jedem Pool landen.
+
+Ein Job, der linux und vm verlangt, wartet ewig, weil kein Pool beides
+hat.
+
+Ein Pool mit virtuellen Maschinen, der auch linux und x64 hat, füllt sich
+mit gewöhnlichen Jobs.
+
+Ein Pool namens linux hat das Label linux, egal was LABELS sagt.
+
+Ein Pool mit GITHUB_SCALE_SET=on bekommt dieselben Jobs über seine
+Labels, und ein Job kann auch sein Scale Set nennen, wie Große Flotten
+auf GitHub in testpilot
+help services es sagt.
+
+== 47e28430 logs
+Testpilot protokolliert jeden Runner in LOG_DIR, mit einem Ordner für
+jeden Tag.
+
+    2026-12-09/runs.jsonl                 ein Eintrag pro Runner
+    2026-12-09/srv-a.linux-0-k3x9q2.log   alles, was dieser Runner ausgab
+
+testpilot history zeigt die neuesten, und testpilot why erklärt einen,
+der fehlgeschlagen ist. Für mehr nutze jq.
+
+    cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
+
+Das findet die unzuverlässigen Jobs, die für einen Commit sowohl
+fehlgeschlagen als auch bestanden haben.
+
+    cat logs/*/runs.jsonl | jq -s 'map(select(.job)) | group_by([.repository, .workflow, .job, .sha]) | map(select(map(.result) | contains(["Failed", "Succeeded"])) | .[0] | {repository, job, sha})'
+
+Dashboards
+
+Testpilot hat kein Dashboard. Seine Einträge sind JSON-Zeilen, ebenso
+wie das, was testpilot status --json ausgibt, und die meisten
+Log-Werkzeuge können sie lesen. Führe deines als Benutzer von Testpilot
+aus, denn sonst kann niemand die Dateien sehen.
+
+Die Einträge
+
+Jeder Eintrag sagt, was lief, wo und wie es endete. Diese Felder sind
+weniger offensichtlich.
+
+    queue_ms   wie lange der Job wartete, wenn die App Actions lesen darf
+               oder der Pool ein Scale Set hat
+    boot_ms    wie lange die Maschine zum Starten brauchte
+    idle_ms    wie lange sie auf einen Job wartete
+    job_ms     wie lange der Job lief
+    expired    ob sie über IDLE_TIMEOUT hinaus untätig war und ersetzt wurde
+    image_id   welchen Build des Images sie nutzte
+    runner_version   welche Version des Runners von GitHub sie hatte
+    kept       gesetzt, wenn die Maschine eines fehlgeschlagenen Jobs
+               aufbewahrt wurde
+
+Die Maschine selbst meldet, welchen Job sie ausführte, behandle das
+Repository, den Commit und Ähnliches also als Hinweis. Der Rest stammt von
+Testpilot und GitHub.
+
+Logs im Zaum halten
+
+Das Log eines Runners darf LOG_SIZE erreichen. Was er darüber hinaus
+ausgibt, wird weggelassen, und das Log sagt es. Alle zusammen dürfen
+LOG_TOTAL belegen, danach werden die ältesten gelöscht. Auch die, die
+älter als LOG_RETENTION sind, werden gelöscht.
+
+    LOG_SIZE=512MB
+    LOG_TOTAL=10GB
+    LOG_RETENTION=30d
+
+Logs sind reiner Text, jedes Werkzeug kann sie durchsuchen oder
+archivieren. Um einen Tag für immer zu behalten, sichere seinen Ordner.
+
+    grep -r "went wrong" logs/2026-12-*
+    tar -czf 2026-12-09.tar.gz logs/2026-12-09
+
+== b3c4b1f7 security
+Jeder Job bekommt eine eigene Maschine, die danach gelöscht wird, es sei
+denn, KEEP_FAILED sagt etwas anderes. Nichts gelangt zum nächsten Job.
+
+Deine Geheimnisse bleiben bei Testpilot. Ein Job sieht nur seinen eigenen
+Schlüssel, der einmal gilt, außer bei GitLab und Bitbucket. Gib jedem
+Host seinen eigenen Schlüssel der GitHub App, damit du einen Host
+abschneiden kannst, ohne die anderen.
+
+Testpilot öffnet keine Ports. Unter Linux hält eine Firewall, die mit
+jedem Pool geladen wird, Jobs auch von deinem lokalen Netzwerk fern und,
+in Containern, voneinander. Auf einem Mac leistet --net-softnet in
+TART_ARGS beides. Gib unter Windows den Maschinen einen eigenen Switch
+und sperre ihn in der Windows-Firewall gegen das lokale Netzwerk.
+
+Private Repositorys sind am sichersten. In einem öffentlichen kann jeder
+einen Pull Request mit Code zum Ausführen öffnen. Verlange in den
+Actions-Einstellungen auf GitHub die Freigabe für alle externen
+Mitwirkenden und lies ihren Code, bevor du freigibst.
+
+Wer in der Gruppe docker ist, kontrolliert den ganzen Host. Rootless
+Docker vermeidet das.
+
+== e0908c45 agents
+Agents und Menschen können ihre Arbeit testen, bevor sie sie pushen.
+Testpilot kopiert den Ordner, in dem sie sind, in eine frische Maschine,
+führt dort einen Befehl aus und löscht die Maschine.
+
+Installiere zuerst Testpilot und erstelle ein Image, wie testpilot help
+setup zeigt. GitHub musst du nicht verbinden.
+
+    testpilot try pools/linux.env make test
+
+Es endet so wie der Befehl. Dateien, die git ignoriert, bleiben zurück,
+und der Ordner selbst ändert sich nicht. JOB_TIMEOUT ist die längste Zeit,
+die es dauern darf.
+
+Liegt der Fehler bei Testpilot selbst, endet es mit 125 und sagt warum.
+Das gilt für einen Host ohne freien Arbeitsspeicher, eine Maschine, die
+nicht startet, einen Ordner, der nicht in git liegt, und einen Befehl,
+der länger als JOB_TIMEOUT dauert. Ein Befehl, der selbst mit 125 endet,
+sieht genauso aus. Wenige tun das, und die, die es tun, wie timeout und
+docker run, bedeuten ebenfalls, dass nichts getestet wurde.
+
+Die Wörter nach der Pool-Datei sind eine Zeile für die Shell der
+Maschine, wie bei ssh. Setze die ganze Zeile in Anführungszeichen, um zu
+erhalten, was darin steht.
+
+    testpilot try pools/linux.env 'make test && make lint'
+
+Einem Agent Bescheid sagen
+
+Setze dies dorthin, wo dein Agent nach Anweisungen sucht, etwa AGENTS.md.
+
+    Before you push, run testpilot try pools/linux.env make test. An
+    exit status of 125 means the test could not run, not that it failed.
+
+Viele gleichzeitig
+
+Mit docker.sh können Agents so viele Dinge gleichzeitig ausprobieren, wie
+der Host Platz hat. Mit qemu.sh kann jeder Pool eines auf einmal
+ausprobieren.
+
+Jedes System
+
+Das funktioniert mit jedem System, das du per SSH erreichst, ganz gleich,
+ob GitHub einen Runner dafür hat. FreeBSD ist eines. Installiere es auf
+einem qcow2-Datenträger, mit einem Benutzer namens runner, der deinen
+Schlüssel hereinlässt. Fahre es herunter und erstelle eine Pool-Datei
+dafür. Den Pool musst du nicht starten.
+
+    POOL=freebsd
+    LABELS=freebsd
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/freebsd.qcow2
+    SSH_KEY=vm_key
+
+    testpilot try freebsd.env make test
+
+Sicher bleiben
+
+Der Befehl sieht die Dateien, die du sendest, und sonst nichts von dir.
+Mit docker.sh hat er dasselbe Netzwerk wie die Jobs des Pools. Mit
+qemu.sh unter Linux erkennt die Firewall eine Maschine an dem Benutzer,
+der sie gestartet hat. Sie hält den Befehl also nur dann vom Host und
+deinem lokalen Netzwerk fern, wenn der Benutzer testpilot ihn ausführt.
+Die Firewall wird geladen, wenn ein Pool startet, und hält vorher nichts
+fern.
+
+Der Agent selbst läuft außerhalb der Maschine, als der, der ihn gestartet
+hat. Wer Docker nutzen darf, kann den ganzen Host kontrollieren, nimm
+darum lieber Rootless Docker oder qemu.sh. hyperv.ps1 kann noch nichts
+ausprobieren.
+
+== 1212ce8a badge
+Zeige, dass deine Tests auf Testpilot laufen. Beides gilt für GitHub und
+zählt nur Jobs, die auf deinen eigenen Runnern liefen.
+
+In deiner README
+
+Füge diese Zeile mit deinem eigenen Repository und deiner Workflow-Datei
+hinzu. Sie funktioniert für öffentliche Repositorys.
+
+    [![Testpilot](https://badge.testpilot.ci/owner/repo/test.yml)](https://testpilot.ci)
+
+Der Punkt folgt von selbst deinem Hauptbranch.
+
+    green    grün, bestanden
+    yellow   gelb, laufen gerade
+    red      rot, einer ist fehlgeschlagen
+    gray     grau, keiner lief auf Testpilot
+
+In deinen Pull Requests
+
+Installiere diese App, um den Checks jedes Commits eine Testpilot-Zeile
+hinzuzufügen.
+
+    https://github.com/apps/testpilot-ci
+
+GitHub zeigt sein eigenes Logo neben jedem Job, egal welche Maschine ihn
+ausgeführt hat. Diese Zeile zählt die, die auf deinen liefen.
+
+GitHub sagt auch unserem Server Bescheid, wenn deine Jobs beginnen und
+enden, damit er die Zeile hinzufügen kann. Er kann deinen Code nicht
+sehen.
