@@ -6,7 +6,7 @@
 # Settings are IMAGE, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
 # (8192), BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in
 # lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP_FAILED, how
-# many machines with failed jobs to keep, and INSTANT (off), which starts
+# many machines with failed jobs to keep, and RESUME (off), which starts
 # Linux machines by resuming a saved one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +16,7 @@ need IMAGE POOL TESTPILOT_NAME TESTPILOT_SLOT
 [ -n "${1:-}" ] || need TESTPILOT_KEY
 key_check
 state=${LOG_DIR:-logs}
-[ "$state" != off ] || KEEP_FAILED=0 INSTANT=off # they need somewhere to go
+[ "$state" != off ] || KEEP_FAILED=0 RESUME=off # they need somewhere to go
 [[ $state = /* ]] || state=$PWD/$state
 # A clone finds its disk from the folder it is in, which is not this one.
 [[ $IMAGE = /* ]] || IMAGE=$PWD/$IMAGE
@@ -133,7 +133,7 @@ save() {
     wait "$qpid"
     qpid=
     exec 9>&-
-    [ -s "$saved/memory" ] || { echo "this machine cannot be saved, so INSTANT will not work" >&2; exit 1; }
+    [ -s "$saved/memory" ] || { echo "this machine cannot be saved, so RESUME will not work" >&2; exit 1; }
     echo "$like" > "$saved/like"
   fi
   exec 8>&-
@@ -149,7 +149,7 @@ f.write(sys.stdin.buffer.read())
 fcntl.ioctl(f, 0x5207)  # RNDRESEEDCRNG"'
 
 touch -r "$IMAGE" "$work/base"
-if [ "${INSTANT:-off}" = on ]; then
+if [ "${RESUME:-off}" = on ]; then
   save
   clone "$saved/disk" "$work/disk"
   boot "$work/disk" -incoming "exec:cat '$saved/memory'" &

@@ -103,7 +103,7 @@ Inicio instantáneo
 En Linux, qemu.sh puede iniciar una máquina en unos dos segundos al
 reanudar una guardada.
 
-    INSTANT=on
+    RESUME=on
 
 El grupo guarda una máquina en LOG_DIR la primera vez, y de nuevo cuando
 cambia IMAGE. La imagen debe ser Linux, del mismo tipo que el anfitrión,
