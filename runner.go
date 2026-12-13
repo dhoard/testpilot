@@ -169,6 +169,12 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	// The slot need not wait for this before it starts its next runner.
 	ctx = context.WithoutCancel(ctx)
 	p.tidying.Go(func() {
+		w, heard := svc.(witness)
+		heard = heard && !stopped
+		ended := cause == nil && !r.jobEnd.IsZero()
+		if heard && ended {
+			w.Await(ctx, name)
+		}
 		// It waits half a minute for its turn, and has as long again once
 		// the turn comes. Without a turn its calls fail at once.
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -179,20 +185,16 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 			defer cancel()
 		}
 		reg.gone = true
-		// GitHub removes a runner once its job is done, so only the ones
-		// that never got that far need this. Other services leave it to us.
-		gh, ok := svc.(*GitHub)
-		if removed := ok && cause == nil && !r.jobEnd.IsZero(); !removed {
+		// A service may know more of the job, and may remove a runner
+		// whose job is done by itself. The others leave that to us.
+		removed := false
+		if heard {
+			removed = w.Heard(ctx, &rec, ended)
+		}
+		if !removed {
 			if err := svc.Stop(ctx, reg); err != nil {
 				slog.Warn("could not delete runner", "runner", name, "err", err)
 			}
-		}
-		if ok && rec.RunID != "" && !stopped {
-			if d, err := gh.QueueTime(ctx, rec); err == nil {
-				ms := d.Milliseconds()
-				rec.QueueMS = &ms
-			}
-			gh.warnOld(ctx, rec.Version)
 		}
 		log.close(&rec)
 		slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
