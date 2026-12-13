@@ -2674,3 +2674,23 @@ func TestSendMost(t *testing.T) {
 		t.Errorf("an answer of 16 MB and two bytes gave %d bytes, %v", len(out), err)
 	}
 }
+
+// A checkout on Windows may end every line with CR LF, and the help must read
+// the same from it, or no translation is found and none is shown.
+func TestHelpLineEndings(t *testing.T) {
+	english, _ := helpFiles.ReadFile("help/setup.txt")
+	english = bytes.ReplaceAll(english, []byte("\r\n"), []byte("\n"))
+	windows := bytes.ReplaceAll(english, []byte("\n"), []byte("\r\n"))
+	if a, b := helpMark(english), helpMark(windows); a != b {
+		t.Errorf("the English of setup is marked %s with LF and %s with CR LF", a, b)
+	}
+	for _, code := range helpLanguages {
+		file, _ := helpFiles.ReadFile("help/" + code + ".txt")
+		file = bytes.ReplaceAll(file, []byte("\r\n"), []byte("\n"))
+		lf := readSections(file)
+		crlf := readSections(bytes.ReplaceAll(file, []byte("\n"), []byte("\r\n")))
+		if len(lf) == 0 || !maps.Equal(lf, crlf) {
+			t.Errorf("help/%s.txt reads as %d sections with LF and %d with CR LF, or not the same", code, len(lf), len(crlf))
+		}
+	}
+}

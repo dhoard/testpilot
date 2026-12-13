@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -339,7 +340,14 @@ func helpSections(code string) map[string]helpSection {
 	if err != nil || !slices.Contains(helpLanguages, code) {
 		return found
 	}
-	_, rest, _ := strings.Cut("\n"+string(b), "\n== ")
+	return readSections(b)
+}
+
+// readSections reads the sections of a language's file, whose lines may end
+// in CR LF, as a checkout on Windows may make them.
+func readSections(b []byte) map[string]helpSection {
+	found := map[string]helpSection{}
+	_, rest, _ := strings.Cut("\n"+string(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))), "\n== ")
 	for part := range strings.SplitSeq(rest, "\n== ") {
 		head, text, _ := strings.Cut(part, "\n")
 		mark, topic, _ := strings.Cut(head, " ")
@@ -349,9 +357,10 @@ func helpSections(code string) map[string]helpSection {
 }
 
 // helpMark is the first 8 hex digits of the sha256 of a topic's English, so
-// a translation of words since changed is known and not shown.
+// a translation of words since changed is known and not shown. Lines that end
+// in CR LF are read as ending in LF, so the mark is the same on every system.
 func helpMark(english []byte) string {
-	sum := sha256.Sum256(english)
+	sum := sha256.Sum256(bytes.ReplaceAll(english, []byte("\r\n"), []byte("\n")))
 	return hex.EncodeToString(sum[:4])
 }
 
