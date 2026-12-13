@@ -11,6 +11,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+ends=yes
 need IMAGE POOL TESTPILOT_NAME TESTPILOT_SLOT
 [ -n "${1:-}" ] || need TESTPILOT_KEY
 key_check
@@ -108,7 +109,7 @@ if [ "${1:-}" = open ]; then
   guest_wait "$qpid"
   guest -t || [ $? != 255 ] # which is when ssh itself fails
   own=
-  exit
+  finish
 fi
 
 # save boots a machine from IMAGE and saves it, memory and all, unless the one
@@ -171,12 +172,12 @@ fi
 if [ "${1:-}" = try ]; then
   own=
   guest "$2"
-  exit
+  finish
 fi
 
 rc=0
 guest_run || rc=$?
-[ "$rc" = 99 ] || exit "$rc"
+[ "$rc" = 99 ] || finish "$rc"
 
 # The job failed. Keep its disk, and drop the oldest.
 if [ "${KEEP:-0}" -gt 0 ]; then
@@ -192,3 +193,4 @@ if [ "${KEEP:-0}" -gt 0 ]; then
   # shellcheck disable=SC2012
   ls -t "$kept" | grep -v '\.base$' | tail -n "+$((KEEP + 1))" | while read -r old; do rm -f "$kept/$old" "$kept/$old.base"; done
 fi
+finish
