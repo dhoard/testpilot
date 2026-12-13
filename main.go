@@ -10,7 +10,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,6 +21,7 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -304,22 +307,52 @@ func help(args []string) error {
 	if topic == "config" {
 		return showConfig(nil)
 	}
-	// The folder help/es holds the help in Spanish, and so on.
+	b, err := helpFiles.ReadFile(path.Join("help", topic+".txt"))
+	if err != nil || strings.ContainsAny(topic, "/.") || slices.Contains(helpLanguages, topic) {
+		return fmt.Errorf("there is no help on %q. Run testpilot help to see the topics.", topic)
+	}
+	// The file help/es.txt holds the help in Spanish, and so on.
 	lang, _, _ := strings.Cut(cmp.Or(os.Getenv("LC_ALL"), os.Getenv("LC_MESSAGES"), os.Getenv("LANG")), ".")
 	lang = strings.ReplaceAll(lang, "_", "-")
 	short, _, _ := strings.Cut(lang, "-")
-	var b []byte
-	var err error
-	for _, dir := range []string{lang, short, ""} {
-		if b, err = helpFiles.ReadFile(path.Join("help", dir, topic+".txt")); err == nil {
+	for _, code := range []string{lang, short} {
+		if theirs, ok := helpSections(code)[topic]; ok && theirs.mark == helpMark(b) {
+			b = []byte(theirs.text)
 			break
 		}
 	}
-	if err != nil {
-		return fmt.Errorf("there is no help on %q. Run testpilot help to see the topics.", topic)
-	}
 	os.Stdout.Write(b)
 	return nil
+}
+
+// helpLanguages are the languages the help is in besides English, in the
+// order of the sites' menus. Each is one file, help/CODE.txt.
+var helpLanguages = []string{"pt-BR", "es", "ja", "ko", "fr", "de"}
+
+type helpSection struct{ mark, text string }
+
+// helpSections reads a language's file. A section starts with a line of ==,
+// the mark of the English it translates, and the topic.
+func helpSections(code string) map[string]helpSection {
+	found := map[string]helpSection{}
+	b, err := helpFiles.ReadFile("help/" + code + ".txt")
+	if err != nil || !slices.Contains(helpLanguages, code) {
+		return found
+	}
+	_, rest, _ := strings.Cut("\n"+string(b), "\n== ")
+	for part := range strings.SplitSeq(rest, "\n== ") {
+		head, text, _ := strings.Cut(part, "\n")
+		mark, topic, _ := strings.Cut(head, " ")
+		found[topic] = helpSection{mark, strings.TrimSuffix(text, "\n") + "\n"}
+	}
+	return found
+}
+
+// helpMark is the first 8 hex digits of the sha256 of a topic's English, so
+// a translation of words since changed is known and not shown.
+func helpMark(english []byte) string {
+	sum := sha256.Sum256(english)
+	return hex.EncodeToString(sum[:4])
 }
 
 // cloud hands the rest of the line to Testpilot Cloud, a program of its own,

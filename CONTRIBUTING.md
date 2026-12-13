@@ -31,10 +31,19 @@ without colons or dashes to join clauses.
 
 ## Translating the help
 
-The help in another language lives in a folder named for it, such as
-`help/es` for Spanish. Copy a file from `help` into it and translate the
-words, leaving the commands as they are. Topics with no file there show in
-English. Read yours with `LC_ALL=es ./testpilot help setup`.
+The help in another language is one file named for it, such as
+`help/es.txt` for Spanish. Each topic is a section that starts with a line
+of `==`, the mark of the English it translates, and the topic's name. The
+mark is the first 8 hex digits of the sha256 of `help/TOPIC.txt`, from
+`sha256sum help/setup.txt`. When the English changes, its section is shown
+in English until it is translated again with the new mark, and
+`go test` names it. Leave commands, settings and placeholders such as
+NAME=value as they are. Read yours with `LC_ALL=es ./testpilot help setup`.
+
+The languages are English, Português (Brasil), Español (América Latina),
+日本語, 한국어, Français and Deutsch, and the words for each are in one
+glossary kept with the project. A language is offered only once it has
+every topic.
 
 ## Commits and pull requests
 
