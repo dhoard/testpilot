@@ -1964,7 +1964,7 @@ func TestOpen(t *testing.T) {
 // testpilot try sends the files that git knows or would add, and no others.
 func TestTry(t *testing.T) {
 	t.Chdir(t.TempDir())
-	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; exit 7`, "")
+	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; echo "$MEMORY $MEMORY_MB" > memory; exit 7`, "")
 	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nMEMORY=64MB\nBACKEND="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
 	err := tryCommand([]string{"p.env", "true"})
 	if err == nil {
@@ -2013,6 +2013,10 @@ func TestTry(t *testing.T) {
 	}
 	if got, _ := os.ReadFile("tried"); string(got) != "try cd && mkdir work && cd work && tar -xf - && (make test) \n" {
 		t.Errorf("the backend was run with %q", got)
+	}
+	// MEMORY is as the settings say it, and MEMORY_MB is the same in MB.
+	if got, _ := os.ReadFile("memory"); string(got) != "64MB 64\n" {
+		t.Errorf("the backend was given the memory %q", got)
 	}
 	if fi, err := os.Stat("sent.tar"); err != nil || fi.Size() == 0 {
 		t.Error("the backend got no files")

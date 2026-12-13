@@ -3,11 +3,11 @@
 # IMAGE, which is deleted afterwards. Guests of the host's own ARCH run at full
 # speed, with KVM on Linux and HVF on a Mac, and others are emulated. On Linux,
 # FIRST_CPU gives each slot cores of its own, if there are enough.
-# Settings are IMAGE, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
-# (8192), BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in
-# lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP_FAILED, how
-# many machines with failed jobs to keep, and RESUME (off), which starts
-# Linux machines by resuming a saved one.
+# Settings are IMAGE, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY_MB (8192),
+# which Testpilot works out from MEMORY, BASE_PORT (2200), DISK_IF (virtio),
+# QEMU_BIN, QEMU_ARGS, those in lib.sh, SHARE, a folder that jobs on Linux find
+# at /share, KEEP_FAILED, how many machines with failed jobs to keep, and
+# RESUME (off), which starts Linux machines by resuming a saved one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -65,7 +65,7 @@ clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
 # reachable from the host, on 127.0.0.1.
 qemu_machine
 # shellcheck disable=SC2206
-machine+=(-name testpilot,debug-threads=on -smp "${CPUS:-4}" -m "${MEMORY:-8192}M" -display none
+machine+=(-name testpilot,debug-threads=on -smp "${CPUS:-4}" -m "${MEMORY_MB:-8192}M" -display none
   -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" ${QEMU_ARGS:-})
 if [ -n "${SHARE:-}" ]; then
   machine+=(-virtfs "local,path=$SHARE,mount_tag=share,security_model=mapped-xattr")

@@ -131,6 +131,7 @@ variables, además de tu configuración.
     TESTPILOT_NAME   un nombre para la máquina
     TESTPILOT_KEY    la clave de un solo uso que necesita su runner
     TESTPILOT_SLOT   su puesto en el grupo, contando desde 0
+    MEMORY_MB        la memoria de MEMORY, en MB
     TESTPILOT_SWEEP  definida para la primera máquina tras iniciarse el
                      grupo, que es cuando eliminar lo que dejó una
                      ejecución anterior del grupo

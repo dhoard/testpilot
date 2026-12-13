@@ -123,6 +123,7 @@ along with your settings.
     TESTPILOT_NAME   a name for the machine
     TESTPILOT_KEY    the one-time key its runner needs
     TESTPILOT_SLOT   its place in the pool, counting from 0
+    MEMORY_MB        the memory of MEMORY, in MB
     TESTPILOT_SWEEP  set for the first machine after the pool starts,
                      which is when to remove what an earlier run of
                      the pool left behind

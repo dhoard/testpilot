@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway macOS or Linux virtual machine on Apple silicon.
-# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), TART_ARGS, those in lib.sh,
-# SHARE, a folder that jobs find at /Volumes/My Shared Files/share, and
-# KEEP_FAILED, how many machines with failed jobs to keep.
+# Settings are IMAGE, CPUS (4), MEMORY_MB (8192), which Testpilot works out
+# from MEMORY, TART_ARGS, those in lib.sh, SHARE, a folder that jobs find at
+# /Volumes/My Shared Files/share, and KEEP_FAILED, how many machines with
+# failed jobs to keep.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -40,7 +41,7 @@ trap 'ended=$?; tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev
 trap 'exit 143' TERM INT
 
 tart clone "$IMAGE" "$vm"
-tart set "$vm" --cpu "${CPUS:-4}" --memory "${MEMORY:-8192}"
+tart set "$vm" --cpu "${CPUS:-4}" --memory "${MEMORY_MB:-8192}"
 # The disk is soon thrown away, so the host need not wait until its data is
 # safe, which is faster.
 # shellcheck disable=SC2086

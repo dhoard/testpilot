@@ -1,8 +1,9 @@
 # Runs one job in a Hyper-V virtual machine booted from a differencing disk
 # on IMAGE, which is deleted afterwards. The guest is reached over SSH, like
 # the other virtual machine backends.
-# Settings are IMAGE, CPUS (4), MEMORY in MB (8192), SWITCH (Default Switch),
-# SECURE_BOOT (on), SSH_KEY, GUEST_USER (runner) and GUEST_CMD (start-runner).
+# Settings are IMAGE, CPUS (4), MEMORY_MB (8192), which Testpilot works out
+# from MEMORY, SWITCH (Default Switch), SECURE_BOOT (on), SSH_KEY, GUEST_USER
+# (runner) and GUEST_CMD (start-runner).
 $ErrorActionPreference = 'Stop'
 if ($args[0]) { [Console]::Error.WriteLine("hyperv.ps1 has no $($args[0])"); exit 125 }
 function setting($name, $default) { $v = [Environment]::GetEnvironmentVariable($name); if ($v) { $v } else { $default } }
@@ -26,7 +27,7 @@ Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object {
 
 try {
   New-VHD -Path $vhd -ParentPath $image -Differencing | Out-Null
-  New-VM -Name $name -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY 8192) * 1MB) | Out-Null
+  New-VM -Name $name -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
   Set-VM -Name $name -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false
   if ((setting SECURE_BOOT on) -eq 'off') { Set-VMFirmware -VMName $name -EnableSecureBoot Off }
   Start-VM -Name $name
