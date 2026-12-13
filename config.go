@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -64,6 +65,11 @@ var settings = []setting{
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
 }
 
+// renamed holds the settings whose names changed before 1.0.0, each with its
+// new name. An old name would otherwise go to the backend unread, and the
+// pool would quietly do without it. The list goes away with 1.0.0.
+var renamed = map[string]string{"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE"}
+
 // durations are the settings that take a length of time, each with an
 // example. A bare number says nothing of its unit, so only 0 goes without one.
 var durations = map[string]string{
@@ -85,6 +91,7 @@ func load(vars map[string]string) (config, service, error) {
 // config builds everything but the service.
 func (e *env) config() config {
 	vars := e.vars
+	e.renames()
 	cfg := config{
 		Pool:      e.str("POOL"),
 		Size:      e.num("SIZE"),
@@ -248,6 +255,15 @@ func validName(k string) bool {
 type env struct {
 	vars map[string]string
 	errs []error
+}
+
+// renames fails for each setting that is given by an old name.
+func (e *env) renames() {
+	for _, old := range slices.Sorted(maps.Keys(renamed)) {
+		if _, ok := e.vars[old]; ok {
+			e.fail("%s is now %s", old, renamed[old])
+		}
+	}
 }
 
 func (e *env) fail(format string, args ...any) {
