@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -2074,6 +2075,22 @@ func TestWarnOld(t *testing.T) {
 	gh.warnOld(t.Context(), "2.330.0")
 	if strings.Count(logged.String(), "newest=2.338.2") != 1 {
 		t.Errorf("got %q", &logged)
+	}
+}
+
+// The upgrade steps name every setting renamed before 1.0.0, in each
+// language, so that nobody meets a refusal the help does not explain.
+func TestUpgradeNamesEveryRename(t *testing.T) {
+	for _, name := range []string{"help/setup.txt", "help/es/setup.txt"} {
+		text, _ := helpFiles.ReadFile(name)
+		for old, now := range renamed {
+			if old != "MEMORY_MB" && !regexp.MustCompile(`(?m)^    `+old+`=\S*\s+.*\b`+now+`=`).Match(text) {
+				t.Errorf("%s does not say that %s becomes %s", name, old, now)
+			}
+		}
+		if !strings.Contains(string(text), "testpilot runs") || !strings.Contains(string(text), "testpilot history") {
+			t.Errorf("%s does not say that testpilot runs is testpilot history", name)
+		}
 	}
 }
 

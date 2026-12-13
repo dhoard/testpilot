@@ -222,16 +222,30 @@ archivo para ejecutar más tareas a la vez.
 
 Actualizar
 
-Descarga la nueva versión como arriba. Si vienes de 0.8.0, cambia
-primero esto en host.env y en los archivos de tus grupos.
+Descarga la nueva versión como arriba. Si vienes de 0.9.0, cambia
+primero esto en host.env y en los archivos de tus grupos. Un archivo que
+aún tenga un nombre antiguo se rechaza, con el nuevo, y nada arranca.
+
+    GITHUB_TARGET=my-org     pasa a ser GITHUB_SCOPE=my-org
+    GITHUB_API=...           pasa a ser GITHUB_URL=...
+    RUN=...                  pasa a ser BACKEND=...
+    KEEP=3                   pasa a ser KEEP_FAILED=3
+    INSTANT=on               pasa a ser RESUME=on
+
+testpilot runs ahora es testpilot history. Un backend propio recibe la
+memoria en MB como MEMORY_MB, y MEMORY tal como la dice tu
+configuración, por ejemplo 8GB. Lo mismo images/build-qemu.sh, como
+MEMORY_MB=4096.
+
+Si vienes de 0.8.0, cambia también esto.
 
     RUNNER_TTL=30m           pasa a ser IDLE_TIMEOUT=30m
     DISK=...                 pasa a ser IMAGE=...
     JOB_TIMEOUT=21600000     pasa a ser JOB_TIMEOUT=6h
 
 Una duración sin unidad eran milisegundos, y ahora se rechaza salvo que
-sea 0. RETRY_DELAY ya no puede ser 0. POOL solo puede tener letras, dígitos, guiones y guiones bajos, y 32
-como mucho.
+sea 0. RETRY_DELAY ya no puede ser 0. POOL solo puede tener letras,
+dígitos, guiones y guiones bajos, y 32 como mucho.
 
 En Linux, instala los archivos nuevos, entre ellos las reglas del
 cortafuegos. Ahora apartan las tareas de todas las direcciones del
