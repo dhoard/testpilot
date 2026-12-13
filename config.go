@@ -85,9 +85,6 @@ func load(vars map[string]string) (config, service, error) {
 // config builds everything but the service.
 func (e *env) config() config {
 	vars := e.vars
-	host, _ := os.Hostname()
-	host, _, _ = strings.Cut(strings.ToLower(host), ".")
-
 	cfg := config{
 		Pool:      e.str("POOL"),
 		Size:      e.num("SIZE"),
@@ -103,7 +100,7 @@ func (e *env) config() config {
 		LogSize:   e.size("LOG_SIZE"),
 		LogTotal:  e.size("LOG_TOTAL"),
 		Retention: e.dur("LOG_RETENTION"),
-		Host:      host,
+		Host:      hostName(),
 		Image:     vars["IMAGE"],
 	}
 	for k, v := range vars {
@@ -122,7 +119,7 @@ func (e *env) config() config {
 	if !has("self-hosted") {
 		cfg.Labels = append([]string{"self-hosted"}, cfg.Labels...)
 	}
-	for _, l := range []string{host, cfg.Pool} {
+	for _, l := range []string{cfg.Host, cfg.Pool} {
 		if l != "" && !has(l) {
 			cfg.Labels = append(cfg.Labels, l)
 		}
@@ -158,6 +155,13 @@ func (e *env) config() config {
 		e.fail("LOG_DIR cannot be created (%v)", err)
 	}
 	return cfg
+}
+
+// hostName is the name that starts each of this host's runners' names.
+func hostName() string {
+	host, _ := os.Hostname()
+	host, _, _ = strings.Cut(strings.ToLower(host), ".")
+	return host
 }
 
 // logDir is where the pools that share these settings keep their logs.

@@ -127,14 +127,18 @@ lo ejecuta con una de estas palabras.
     setup   opcional, para testpilot setup my-script my-team. Crear la
             conexión con el nombre indicado e imprimir las opciones que
             necesita, una NOMBRE=valor por línea
+    left    opcional, para testpilot remove. Imprimir lo que el
+            anfitrión llamado TESTPILOT_HOST aún tiene en el servicio,
+            para que lo lea una persona, o nada
 
 TESTPILOT_NAME es el anfitrión, el grupo, el número del puesto y seis
 caracteres al azar, con guiones entre ellos. Así que todo menos la
 última parte nombra un puesto, que tiene un solo runner cada vez.
 
-Tiene un minuto para start y para stop, medio minuto para check y para
-un stop con TESTPILOT_GONE, y ningún límite para setup. Puede imprimir
-64 KB, y otro tanto de errores. Debe salir con un error si algo va mal.
+Tiene un minuto para start, para stop y para left, medio minuto para
+check y para un stop con TESTPILOT_GONE, y ningún límite para setup.
+Puede imprimir 64 KB, y otro tanto de errores. Debe salir con un error
+si algo va mal, o si no conoce la palabra.
 Eliminar un runner que ya no existe no es un error.
 
 Servicios ocupados

@@ -294,3 +294,19 @@ func TestRemoveFromGitHub(t *testing.T) {
 		t.Errorf("it did not say where to delete the App\n%s", out)
 	}
 }
+
+// A service script is asked what the host left at its service, once the
+// pools have stopped and before the script is removed.
+func TestRemoveAsksTheService(t *testing.T) {
+	answer, _ := fakeHost(t)
+	script := writeScript(t, `[ "$1" = left ] || exit 2
+		stopped=no
+		while read -r line; do case $line in "systemctl disable"*) stopped=yes ;; esac; done <"$PATH/calls"
+		echo "Runners of $TESTPILOT_HOST are still listed, pools stopped $stopped, $SERVICE_TOKEN."`, "")
+	os.WriteFile("etc/host.env", []byte("SERVICE="+script+"\nSERVICE_TOKEN=s3cret\n"), 0o600)
+	out, err := answer("y\n")
+	want := "\n\nRunners of " + hostName() + " are still listed, pools stopped yes, s3cret.\nTestpilot is removed.\n"
+	if err != nil || !strings.HasSuffix(out, want) || left() != "" || strings.Contains(out, "Removing .") {
+		t.Errorf("got %v and\n%s\nwant it to end with%s", err, out, want)
+	}
+}
