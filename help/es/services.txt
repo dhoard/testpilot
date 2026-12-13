@@ -254,9 +254,10 @@ lo ejecuta con una de estas palabras.
             del runner con TESTPILOT_NAME y TESTPILOT_KEY, que sigue
             con la que tiene
 
-TESTPILOT_NAME es el anfitrión, el grupo, el número del puesto y seis
-caracteres al azar, con guiones entre ellos. Así que todo menos la
-última parte nombra un puesto, que tiene un solo runner cada vez.
+TESTPILOT_NAME es el anfitrión, un punto, y después el grupo, el número
+del puesto y seis caracteres al azar con guiones entre ellos, como
+srv-a.linux-0-k3x9qd. Así que todo menos la última parte nombra un
+puesto, que tiene un solo runner cada vez.
 
 Tiene un minuto para cada palabra. Para check y para un stop con
 TESTPILOT_GONE es medio minuto, y setup no tiene límite. Puede imprimir

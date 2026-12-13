@@ -35,7 +35,7 @@ var maxPrinted int64 = 10 << 20
 func (p *pool) keepAlive(ctx context.Context, n int) {
 	cfg, failures := p.cfg, 0
 	for ctx.Err() == nil && p.draining.Err() == nil {
-		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, n, strings.ToLower(rand.Text()[:6]))
+		name := runnerName(cfg, n)
 		err := p.once(ctx, name, n)
 		// A job that ran too long says nothing about the backend.
 		if err == nil || err == errTimeout || ctx.Err() != nil {
@@ -64,6 +64,13 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 		}
 	}
 	p.set(n, slot{State: "stopped", Since: time.Now()})
+}
+
+// runnerName names a runner for a slot. A service can tell a slot's runners
+// by all of the name but the characters of chance that end it. Neither a
+// host's name nor a pool's has a dot, so no two of them make the same start.
+func runnerName(cfg config, slot int) string {
+	return fmt.Sprintf("%s.%s-%d-%s", cfg.Host, cfg.Pool, slot, strings.ToLower(rand.Text()[:6]))
 }
 
 // once registers a runner, runs the backend for it, and tidies up after it.

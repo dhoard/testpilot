@@ -239,9 +239,10 @@ Testpilot runs it with one of these words.
             with TESTPILOT_NAME and TESTPILOT_KEY, which goes on with
             the job it has
 
-TESTPILOT_NAME is the host, the pool, the number of the slot and six
-characters of chance, with hyphens between. So all but the last part
-names a slot, which has one runner at a time.
+TESTPILOT_NAME is the host, a dot, and then the pool, the number of the
+slot and six characters of chance with hyphens between, such as
+srv-a.linux-0-k3x9qd. So all but the last part names a slot, which has
+one runner at a time.
 
 It has a minute for each word. For check and for a stop with
 TESTPILOT_GONE that is half a minute, and setup has no limit. It may

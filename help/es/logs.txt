@@ -1,7 +1,7 @@
 Testpilot registra cada runner en LOG_DIR, con una carpeta por día.
 
     2026-12-09/runs.jsonl                 un registro por runner
-    2026-12-09/srv-a-linux-0-k3x9q2.log   todo lo que imprimió ese runner
+    2026-12-09/srv-a.linux-0-k3x9q2.log   todo lo que imprimió ese runner
 
 testpilot runs muestra los últimos, y testpilot why explica uno que
 falló. Para más, usa jq.
