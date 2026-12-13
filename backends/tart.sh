@@ -6,6 +6,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
+ends=yes
 need IMAGE TESTPILOT_NAME
 [ -n "${1:-}" ] || need POOL TESTPILOT_KEY
 key_check
@@ -56,18 +57,18 @@ guest_wait "$pid"
 if [ "${1:-}" = open ]; then
   guest -t || [ $? != 255 ] # which is when ssh itself fails
   own=
-  exit
+  finish
 fi
 # testpilot try runs a command in a new machine.
 if [ "${1:-}" = try ]; then
   own=
   guest "$2"
-  exit
+  finish
 fi
 
 rc=0
 guest_run || rc=$?
-[ "$rc" = 99 ] || exit "$rc"
+[ "$rc" = 99 ] || finish "$rc"
 
 # The job failed. Keep its machine, and drop the oldest.
 if [ "${KEEP:-0}" -gt 0 ]; then
@@ -80,3 +81,4 @@ if [ "${KEEP:-0}" -gt 0 ]; then
   ls -t "${TART_HOME:-$HOME/.tart}/vms" | grep -E "^${kept%-*-*}-[0-9]+-[^-]+$" |
     tail -n "+$((KEEP + 1))" | while read -r old; do tart delete "$old" || true; done
 fi
+finish

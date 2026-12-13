@@ -5,6 +5,7 @@
 # KEEP, how many containers with failed jobs to keep.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+ends=yes
 need IMAGE TESTPILOT_NAME TESTPILOT_SLOT
 [ -n "${1:-}" ] || need POOL TESTPILOT_KEY
 kept=testpilot/kept:$TESTPILOT_NAME
@@ -21,15 +22,16 @@ if [ "${1:-}" = open ]; then
   exec docker run --rm -it "${args[@]}" ${DOCKER_ARGS:-} --entrypoint bash "$kept"
 fi
 
-trap 'ended=$?; docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true; exit "$ended"' EXIT
+trap 'ended=$?; docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true; owned' EXIT
 trap 'exit 143' TERM INT
 
 # testpilot try runs a command in a new container.
 if [ "${1:-}" = try ]; then
+  own=
   # shellcheck disable=SC2086
   docker run --name "$TESTPILOT_NAME" -i "${args[@]}" ${DOCKER_ARGS:-} --entrypoint sh "$IMAGE" -c "$2" <&0 &
   wait $!
-  exit
+  finish
 fi
 
 echo "::testpilot:: IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)"
@@ -49,7 +51,7 @@ fi
 docker run --name "$TESTPILOT_NAME" --label "testpilot.pool=$POOL" --label "testpilot.made=$(mark)" "${args[@]}" -e TESTPILOT_KEY ${DOCKER_ARGS:-} "$IMAGE" | passing &
 rc=0
 wait $! || rc=$?
-[ "$rc" = 99 ] || exit "$rc"
+[ "$rc" = 99 ] || finish "$rc"
 
 # The job failed. Keep its container as an image, without the key or the
 # mark, and drop the oldest.
@@ -59,3 +61,4 @@ if [ "${KEEP:-0}" -gt 0 ]; then
   docker images --filter "label=testpilot.pool=$POOL" --format '{{.Repository}}:{{.Tag}}' testpilot/kept |
     tail -n "+$((KEEP + 1))" | while read -r old; do docker rmi "$old" >/dev/null || true; done
 fi
+finish

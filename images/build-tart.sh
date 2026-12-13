@@ -9,12 +9,14 @@ set -euo pipefail
 usage="usage: build-tart.sh key image [script]"
 key=${1:?$usage} image=${2:?$usage} script=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../backends/lib.sh"
+ends=yes
 [ -z "$script" ] || [ -f "$script" ] || { echo "there is no script $script" >&2; exit 1; }
 [ -f "$key" ] || ssh-keygen -q -t ed25519 -N '' -f "$key"
 
 # The new image replaces the old one only when it is finished.
 new=$image-new
-trap 'tart stop "$new" >/dev/null 2>&1 || true; tart delete "$new" >/dev/null 2>&1 || true' EXIT
+trap 'ended=$?; tart stop "$new" >/dev/null 2>&1 || true; tart delete "$new" >/dev/null 2>&1 || true; owned' EXIT
 tart delete "$new" >/dev/null 2>&1 || true
 tart clone "${BASE:-ghcr.io/cirruslabs/macos-tahoe-xcode:latest}" "$new"
 tart run --no-graphics "$new" >/dev/null 2>&1 &
@@ -39,3 +41,4 @@ tart stop "$new"
 tart delete "$image" >/dev/null 2>&1 || true
 tart rename "$new" "$image"
 echo "Built $image."
+finish

@@ -11,6 +11,7 @@ usage="usage: build-qemu.sh key image.qcow2 [script]"
 SSH_KEY=${1:?$usage} image=${2:?$usage} script=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../backends/lib.sh"
+ends=yes
 [ -z "$script" ] || [ -f "$script" ] || { echo "there is no script $script" >&2; exit 1; }
 [ -f "$SSH_KEY" ] || ssh-keygen -q -t ed25519 -N '' -f "$SSH_KEY"
 
@@ -18,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # are running keep the old one until they stop.
 work=$(mktemp -d "$image.XXXXXX")
 qpid=
-trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"' EXIT
+trap 'ended=$?; [ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
 
 qemu_machine
 curl -fL --progress-bar "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-${ARCH/x64/amd64}.img" -o "$work/disk"
@@ -55,3 +56,4 @@ qpid=
 sync "$work/disk"
 mv "$work/disk" "$image"
 echo "Built $image."
+finish

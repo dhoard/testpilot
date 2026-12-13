@@ -1511,6 +1511,43 @@ func TestBackendNeeds(t *testing.T) {
 	}
 }
 
+// A backend that stops before its end fails, even if its shell says that
+// all went well, as macOS's bash 3.2 does for an unset variable under set -e
+// while an EXIT trap is set. This plays that out by calling the trap's own
+// function with 0, and does not rest on the shell it runs in.
+func TestBackendStopsEarly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for _, c := range []struct {
+		script string
+		status int
+		says   string
+	}{
+		{"ended=0; owned", 1, "the backend stopped before its end\n"},
+		{"finished=0; ended=0; owned", 0, ""},
+		{"finished=4; ended=0; owned", 4, ""},
+		{"ended=3; owned", 3, ""},
+		{"finish", 0, ""},
+		{"finish 4", 4, ""},
+		{"false || finish", 1, ""},
+		{"true", 1, "the backend stopped before its end\n"},
+	} {
+		cmd := exec.Command("bash", "-c", "set -eu; . backends/lib.sh; ends=yes; "+c.script)
+		out, _ := cmd.CombinedOutput()
+		if cmd.ProcessState.ExitCode() != c.status || string(out) != c.says {
+			t.Errorf("%s ended with %d and said %q", c.script, cmd.ProcessState.ExitCode(), out)
+		}
+	}
+	// Each backend asks for the check, and sets its mark only by finish.
+	for _, name := range []string{"backends/docker.sh", "backends/qemu.sh", "backends/tart.sh", "images/build-qemu.sh", "images/build-tart.sh"} {
+		b, _ := os.ReadFile(name)
+		if s := string(b); !strings.Contains(s, "lib.sh\"\nends=yes\n") || strings.Contains(s, "finished=") || !strings.HasSuffix(s, "\nfinish\n") {
+			t.Errorf("%s does not mark where it ends", name)
+		}
+	}
+}
+
 func TestTartSweep(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the backends need bash")

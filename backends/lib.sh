@@ -12,10 +12,28 @@ GUEST_CMD="${GUEST_CMD:-/usr/local/bin/start-runner}"
 # exits with 125, as docker run does, so that nobody takes its failure for a
 # failed test. It empties own once the status is the machine's to give.
 # An EXIT trap of its own begins with ended=$? and ends with owned, which
-# exits with that status, as macOS's bash 3.2 can end with the trap's own.
-own= ended=0
+# exits with that status.
+#
+# macOS's bash 3.2 ends a script that meets an unset variable under set -e,
+# while an EXIT trap is set, with 0, and tells the trap 0 as well. So a
+# script that sets ends=yes ends with finish wherever it means to, which
+# keeps its status in finished. If it ends with 0 and finished was never set,
+# it ends with 1 instead, as it stopped before its end.
+own= ended=0 ends= finished=
 case ${1:-} in try | open) own=125 ;; esac
-owned() { [ -z "$own" ] || exit "$own"; exit "$ended"; }
+finish() {
+  finished=${1:-$?}
+  exit "$finished"
+}
+owned() {
+  [ -z "$own" ] || exit "$own"
+  [ -z "$finished" ] || exit "$finished"
+  if [ "$ended" = 0 ] && [ -n "$ends" ]; then
+    echo "the backend stopped before its end" >&2
+    exit 1
+  fi
+  exit "$ended"
+}
 trap 'ended=$?; owned' EXIT
 
 # need fails at once, naming the first of some settings that was not given.
