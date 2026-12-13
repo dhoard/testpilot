@@ -1,5 +1,5 @@
 Un backend es el script que crea una máquina para cada tarea y después
-la elimina. Cada grupo indica el suyo en RUN.
+la elimina. Cada grupo indica el suyo en BACKEND.
 
     docker.sh    contenedores Linux en Linux, listos en segundos
     qemu.sh      máquinas Linux y Windows, en Linux o en un Mac
@@ -11,7 +11,7 @@ completo en software, para tareas que necesitan Windows, macOS o más de
 lo que permite un contenedor.
 
 Las opciones de cada script están al principio del archivo. Para pasar
-un grupo a otro sistema, cambia RUN y su imagen, y reinícialo.
+un grupo a otro sistema, cambia BACKEND y su imagen, y reinícialo.
 
 Compartir un anfitrión
 

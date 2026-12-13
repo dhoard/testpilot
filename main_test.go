@@ -1031,6 +1031,7 @@ func TestRenamedSetting(t *testing.T) {
 		"RUNNER_TTL": "IDLE_TIMEOUT",
 		"DISK":       "IMAGE",
 		"KEEP":       "KEEP_FAILED",
+		"RUN":        "BACKEND",
 	} {
 		os.WriteFile(path, []byte("LOG_DIR=off\n"+old+"=1\n"), 0o600)
 		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {
@@ -1043,7 +1044,7 @@ func TestRenamedSetting(t *testing.T) {
 
 func TestLoadReportsEveryProblem(t *testing.T) {
 	_, _, err := load(map[string]string{"SIZE": "0", "RETRY_DELAY": "0", "LOG_DIR": "off"})
-	for _, want := range []string{"POOL is not set", "RUN is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1", "RETRY_DELAY must be longer than zero"} {
+	for _, want := range []string{"POOL is not set", "BACKEND is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1", "RETRY_DELAY must be longer than zero"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("error %v lacks %q", err, want)
 		}
@@ -1943,7 +1944,7 @@ func TestOpen(t *testing.T) {
 	t.Chdir(t.TempDir())
 	run := writeScript(t, `echo "$1 $TESTPILOT_NAME $TESTPILOT_SLOT" > opened`,
 		`"$($args[0]) $env:TESTPILOT_NAME $env:TESTPILOT_SLOT" | Set-Content -Encoding ascii opened`)
-	os.WriteFile("p.env", []byte("SERVICE="+run+"\nPOOL=linux\nLABELS=x\nSIZE=3\nRUN="+run+"\n"), 0o600)
+	os.WriteFile("p.env", []byte("SERVICE="+run+"\nPOOL=linux\nLABELS=x\nSIZE=3\nBACKEND="+run+"\n"), 0o600)
 	if err := openKept([]string{"p.env"}); err == nil {
 		t.Error("opened a machine when none was kept")
 	}
@@ -1961,7 +1962,7 @@ func TestOpen(t *testing.T) {
 func TestTry(t *testing.T) {
 	t.Chdir(t.TempDir())
 	run := writeScript(t, `cat > "$SENT"; echo "$1 $2 $GITHUB_APP_KEY$SERVICE_TOKEN" > tried; exit 7`, "")
-	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nMEMORY=64MB\nRUN="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
+	os.WriteFile("p.env", []byte("POOL=linux\nLABELS=x\nMEMORY=64MB\nBACKEND="+run+"\nSENT=sent.tar\nSERVICE_TOKEN=s3cret\n"), 0o600)
 	err := tryCommand([]string{"p.env", "true"})
 	if err == nil {
 		t.Error("tried a folder that is not in git")
@@ -2114,7 +2115,7 @@ func TestLabelsIncludeSelfHosted(t *testing.T) {
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}), 0o600)
 	vars := map[string]string{
 		"GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "2", "GITHUB_APP_KEY": key,
-		"POOL": "linux", "RUN": writeScript(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
+		"POOL": "linux", "BACKEND": writeScript(t, "true", "exit 0"), "LOG_DIR": "off", "IMAGE": "runner-linux",
 	}
 	for in, want := range map[string]string{
 		"linux,x64":             "self-hosted linux x64",
@@ -2177,7 +2178,7 @@ func TestServiceScript(t *testing.T) {
 	t.Setenv("SERVICE_SECRET", "leaked")
 	vars := map[string]string{
 		"SERVICE": path, "SERVICE_TOKEN": "s3cret", "POOL": "linux", "LABELS": "linux", "LOG_DIR": "off",
-		"RUN": writeScript(t, `echo "Running job: test"; echo "$TESTPILOT_KEY [$SERVICE_TOKEN$SERVICE_SECRET]" > `+machine,
+		"BACKEND": writeScript(t, `echo "Running job: test"; echo "$TESTPILOT_KEY [$SERVICE_TOKEN$SERVICE_SECRET]" > `+machine,
 			`"Running job: test"; "$env:TESTPILOT_KEY [$env:SERVICE_TOKEN$env:SERVICE_SECRET]" | Set-Content -Encoding ascii '`+machine+`'`),
 	}
 	cfg, svc, err := load(vars)
@@ -2566,7 +2567,7 @@ func TestCheckRefusesAPoolOfOne(t *testing.T) {
 	service := writeScript(t, `case $1 in check) echo fine ;; online) ;; *) exit 2 ;; esac`, "")
 	file := filepath.Join(t.TempDir(), "pool.env")
 	for size, want := range map[string]error{"1": errLone, "2": nil} {
-		os.WriteFile(file, []byte("SERVICE="+service+"\nRUN="+service+"\nPOOL=linux\nLABELS=linux\nLOG_DIR=off\nMEMORY=64MB\nSIZE="+size+"\n"), 0o600)
+		os.WriteFile(file, []byte("SERVICE="+service+"\nBACKEND="+service+"\nPOOL=linux\nLABELS=linux\nLOG_DIR=off\nMEMORY=64MB\nSIZE="+size+"\n"), 0o600)
 		if err := check([]string{file}); err != want {
 			t.Errorf("check with SIZE=%s gave %v, want %v", size, err, want)
 		}

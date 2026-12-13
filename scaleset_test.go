@@ -772,7 +772,7 @@ func TestScaleSetSetting(t *testing.T) {
 	vars := map[string]string{
 		"GITHUB_API": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
 		"GITHUB_SCALE_SET": "on", "POOL": "linux", "LABELS": "x64", "SIZE": "2", "LOG_DIR": ".",
-		"RUN": writeScript(t, `echo "Listening for Jobs"; exec sleep 60`, `"Listening for Jobs"; Start-Sleep 60`),
+		"BACKEND": writeScript(t, `echo "Listening for Jobs"; exec sleep 60`, `"Listening for Jobs"; Start-Sleep 60`),
 	}
 	cfg, svc, err := load(vars)
 	if err != nil {
@@ -809,7 +809,7 @@ func TestScaleSetSetting(t *testing.T) {
 	if _, _, err := load(vars); err == nil || !strings.Contains(err.Error(), "GITHUB_SCALE_SET must be on or off") {
 		t.Errorf("a scale set that is given a name gave %v", err)
 	}
-	vars["SERVICE"] = vars["RUN"]
+	vars["SERVICE"] = vars["BACKEND"]
 	if _, svc, err := load(vars); err != nil || svc.(*script) == nil {
 		t.Errorf("with a script for a service, load gave %v", err)
 	}
@@ -1210,7 +1210,7 @@ func TestScaleSetTurnedOff(t *testing.T) {
 	os.WriteFile("app.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
 	vars := map[string]string{
 		"GITHUB_API": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
-		"GITHUB_SCALE_SET": "off", "POOL": "linux", "LABELS": "x64", "SIZE": "1", "LOG_DIR": ".", "RUN": writeScript(t, "exit 1", "exit 1"), "RETRY_DELAY": "1m",
+		"GITHUB_SCALE_SET": "off", "POOL": "linux", "LABELS": "x64", "SIZE": "1", "LOG_DIR": ".", "BACKEND": writeScript(t, "exit 1", "exit 1"), "RETRY_DELAY": "1m",
 	}
 	start := func() {
 		cfg, svc, err := load(vars)

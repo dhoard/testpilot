@@ -53,7 +53,7 @@ var settings = []setting{
 	{"POOL", "", "name of this pool, used in runner names"},
 	{"SIZE", "1", "number of runners to keep alive"},
 	{"LABELS", "", "runner labels, separated by commas, with self-hosted, the host and the pool added"},
-	{"RUN", "", "backend that boots one machine"},
+	{"BACKEND", "", "backend that boots one machine"},
 	{"CPUS", "4", "cores each machine gets"},
 	{"MEMORY", "8GB", "memory each machine gets"},
 	{"BOOT_TIMEOUT", "10m", "longest a machine may take to start, 0 for no limit"},
@@ -69,7 +69,7 @@ var settings = []setting{
 // renamed holds the settings whose names changed before 1.0.0, each with its
 // new name. An old name would otherwise go to the backend unread, and the
 // pool would quietly do without it. The list goes away with 1.0.0.
-var renamed = map[string]string{"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE", "KEEP": "KEEP_FAILED"}
+var renamed = map[string]string{"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE", "KEEP": "KEEP_FAILED", "RUN": "BACKEND"}
 
 // durations are the settings that take a length of time, each with an
 // example. A bare number says nothing of its unit, so only 0 goes without one.
@@ -98,7 +98,7 @@ func (e *env) config() config {
 		Pool:      e.str("POOL"),
 		Size:      e.num("SIZE"),
 		Labels:    strings.FieldsFunc(e.str("LABELS"), func(r rune) bool { return r == ',' || r == ' ' }),
-		Run:       e.str("RUN"),
+		Run:       e.str("BACKEND"),
 		CPUs:      e.num("CPUS"),
 		Memory:    e.size("MEMORY"),
 		Boot:      e.dur("BOOT_TIMEOUT"),
@@ -155,7 +155,7 @@ func (e *env) config() config {
 	}
 	if cfg.Run != "" {
 		if err := findProgram(cfg.Run); err != nil {
-			e.fail("RUN cannot be started (%v)", err)
+			e.fail("BACKEND cannot be started (%v)", err)
 		}
 	}
 	if cfg.LogDir == "off" {
