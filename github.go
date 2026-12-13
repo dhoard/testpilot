@@ -152,8 +152,22 @@ func (g *GitHub) Check(ctx context.Context) (string, error) {
 // actions-runner-linux-x64-2.338.2.tar.gz.
 var versions = regexp.MustCompile(`\d+\.\d+\.\d+`)
 
+// older reports whether version a comes before b, number by number.
+func older(a, b string) bool {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range min(len(x), len(y)) {
+		m, _ := strconv.Atoi(x[i])
+		n, _ := strconv.Atoi(y[i])
+		if m != n {
+			return m < n
+		}
+	}
+	return len(x) < len(y)
+}
+
 // warnOld says once a day if GitHub has a newer runner than the image's.
-// After a while GitHub sends the old one no jobs.
+// After a while GitHub sends the old one no jobs. GitHub's list can be behind
+// its newest release, so a runner newer than the list is not old.
 func (g *GitHub) warnOld(ctx context.Context, have string) {
 	g.mu.Lock()
 	due := have != "" && time.Since(g.checked) > 24*time.Hour
@@ -170,7 +184,7 @@ func (g *GitHub) warnOld(ctx context.Context, have string) {
 	if _, err := g.call(ctx, "GET", g.runnersPath()+"/downloads", nil, &out); err != nil || len(out) == 0 {
 		return
 	}
-	if newest := versions.FindString(out[0].Filename); newest != "" && newest != have {
+	if newest := versions.FindString(out[0].Filename); newest != "" && older(have, newest) {
 		slog.Warn("the image has an old GitHub runner. Rebuild it, as GitHub stops sending jobs to old runners.", "have", have, "newest", newest)
 	}
 }
