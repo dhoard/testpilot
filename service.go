@@ -28,6 +28,29 @@ type service interface {
 	Check(ctx context.Context) (string, error)
 }
 
+// A service may do more than those three things, and says so by having one
+// of the methods below. Nothing asks which service it is.
+
+// A dropper is a service that fails a job when none of the pool's runners is
+// online, where the others keep it waiting.
+type dropper interface {
+	// Drops reports whether it does. The pool then never lets its last
+	// online runner go before another is online.
+	Drops(ctx context.Context) bool
+	// Pause keeps new jobs from a runner, which goes on with the one it
+	// has. The pool asks for it before the runner's machine may go, as a
+	// runner that the service still takes for online could be given a job
+	// that nothing will ever run.
+	Pause(ctx context.Context, r runner) error
+}
+
+// errLone is what a pool of one gets from a service that drops jobs.
+var errLone = errors.New("SIZE must be at least 2 with this service. It fails a job when none of the pool's runners is online, so one machine has to stay online while another is replaced.")
+
+// leaveLine is what a machine prints when its job's own work is over, if it
+// then keeps its runner online until its standard input ends.
+const leaveLine = "::testpilot:: LEAVING"
+
 // A resting error is what a call gives while its service has had too many.
 // Either the service turned it away, or it was never sent.
 type resting struct{ until time.Time }
@@ -104,7 +127,7 @@ type runner struct {
 }
 
 // A script is a service reached by running a program with start, stop,
-// check, setup or left. See testpilot help services.
+// check, setup, left, online or pause. See testpilot help services.
 type script struct {
 	path  string
 	env   []string
@@ -137,6 +160,18 @@ func (s *script) Stop(ctx context.Context, r runner) error {
 
 func (s *script) Check(ctx context.Context) (string, error) {
 	return s.run(ctx, "check")
+}
+
+// Drops asks a script with the word online, which one that keeps its jobs
+// waiting does not know.
+func (s *script) Drops(ctx context.Context) bool {
+	_, err := s.run(ctx, "online")
+	return err == nil
+}
+
+func (s *script) Pause(ctx context.Context, r runner) error {
+	_, err := s.run(ctx, "pause", "TESTPILOT_NAME="+r.name, "TESTPILOT_KEY="+r.key)
+	return err
 }
 
 // left asks a script what a host's pools left at the service, in words for a

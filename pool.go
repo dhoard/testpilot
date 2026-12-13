@@ -48,6 +48,12 @@ type pool struct {
 	// The first machine after the pool starts is told so, and its backend
 	// then removes what an earlier run of the pool left behind.
 	swept atomic.Bool
+
+	// keeps is set for a service that fails a job when no runner is online.
+	// leaving then holds the slots whose runners are to go offline, each
+	// with what lets its machine go, or nil once it may.
+	keeps   bool
+	leaving map[int]func()
 }
 
 // A slot is what one runner is doing, as testpilot status shows it.
@@ -63,7 +69,7 @@ type slot struct {
 }
 
 func newPool(cfg config, svc service) *pool {
-	p := &pool{cfg: cfg, svc: svc, slots: make([]slot, cfg.Size), calls: make(chan struct{}, 8)}
+	p := &pool{cfg: cfg, svc: svc, slots: make([]slot, cfg.Size), calls: make(chan struct{}, 8), leaving: map[int]func(){}}
 	p.draining, p.drain = context.WithCancel(context.Background())
 	p.gone, p.leave = context.WithCancel(context.Background())
 	return p
@@ -73,7 +79,83 @@ func (p *pool) set(n int, s slot) {
 	s.Pool, s.Slot, s.Memory = p.cfg.Pool, n, p.cfg.Memory
 	p.mu.Lock()
 	p.slots[n] = s
+	if !online(s) {
+		delete(p.leaving, n)
+	}
 	p.mu.Unlock()
+	p.settle()
+}
+
+func online(s slot) bool { return s.State == "idle" || s.State == "busy" }
+
+// waits notes that slot n's machine waits to go offline, and what lets it.
+func (p *pool) waits(n int, let func()) {
+	p.mu.Lock()
+	p.leaving[n] = let
+	p.mu.Unlock()
+	p.settle()
+}
+
+// free lets slot n's machine go whatever else is online, if it still waits.
+func (p *pool) free(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if let := p.leaving[n]; let != nil {
+		go let()
+		p.leaving[n] = nil
+	}
+}
+
+// spare reports whether slot n's idle runner may be stopped, which is when
+// another stays online, and notes that it is to go. stays takes that back.
+func (p *pool) spare(n int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ok := !p.keeps || p.draining.Err() != nil || p.staying(n) > 0
+	if ok {
+		p.leaving[n] = nil
+	}
+	return ok
+}
+
+func (p *pool) stays(n int) {
+	p.mu.Lock()
+	delete(p.leaving, n)
+	p.mu.Unlock()
+}
+
+// staying counts the runners that are online and not to go, apart from slot
+// n's. The caller holds mu.
+func (p *pool) staying(n int) (count int) {
+	for i, s := range p.slots {
+		if _, going := p.leaving[i]; i != n && online(s) && !going {
+			count++
+		}
+	}
+	return count
+}
+
+// settle lets the machines go that wait to, as long as one runner stays
+// online. If all that are online wait, one of them is kept until another
+// runner is online. A pool that drains keeps none.
+func (p *pool) settle() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.leaving) == 0 {
+		return
+	}
+	kept := p.draining.Err() != nil || p.staying(-1) > 0
+	for n, let := range p.leaving {
+		if let == nil {
+			continue
+		}
+		if !kept {
+			kept = true
+			continue
+		}
+		go let()
+		p.leaving[n] = nil
+	}
 }
 
 func (p *pool) get() []slot {
@@ -106,6 +188,14 @@ func (p *pool) run(ctx context.Context) error {
 	} else if l != nil {
 		defer l.Close()
 		go p.serve(l)
+	}
+	if d, ok := p.svc.(dropper); ok && d.Drops(ctx) {
+		if p.cfg.Size < 2 {
+			return errLone
+		}
+		p.keeps = true
+		// A pool that drains lets every machine go.
+		go func() { <-p.draining.Done(); p.settle() }()
 	}
 	var wg sync.WaitGroup
 	for n := range p.cfg.Size {
