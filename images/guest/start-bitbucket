@@ -24,7 +24,7 @@ exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$s
   -Dbitbucket.pipelines.runner.oauth.client.id="$id" \
   -Dbitbucket.pipelines.runner.directory.working="$work" \
   -Dbitbucket.pipelines.runner.shutdown.timeout.seconds=604800 \
-  -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 -jar runner.jar 2>&1)
+  -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 -jar runner.jar 2>&1 </dev/null)
 java=$!
 
 # end stops the runner at once, and the machine with it, before a step in it
@@ -60,9 +60,21 @@ while IFS= read -r line <&3; do
     *'] Updating step progress to BUILDING.')
       echo "::testpilot:: REPOSITORY=$(sed -n 's|^\turl = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config 2>/dev/null)" ;;
     # The step's own work is over. A runner that is told to stop goes offline
-    # at once, finishes its step and exits. It stayed online until now, so
-    # that other steps wait while a machine of the pool is still at work.
-    *'] Updating step progress to PARSING_TEST_RESULTS.'|*'] Tearing down directories.'|*'] Setting runner state to not executing step.')
+    # at once, finishes its step and exits. Bitbucket fails the steps that
+    # wait when none is online, so this one is halted first, which keeps it
+    # online and busy, until the pool ends standard input. That is at once
+    # unless it is the last one online.
+    *'] Updating step progress to PARSING_TEST_RESULTS.')
+      if [ -z "$told" ]; then
+        kill -STOP "$java" || true
+        echo "::testpilot:: LEAVING"
+        cat >/dev/null || true
+        kill "$java" || true
+        kill -CONT "$java" || true
+      fi
+      told=yes ;;
+    # A step that had nothing to do gets no further than these.
+    *'] Tearing down directories.'|*'] Setting runner state to not executing step.')
       [ -n "$told" ] || kill "$java" || true
       told=yes ;;
     *'] Completing step with result Result{status=PASSED,'*) echo "Job completed with result: Succeeded" ;;

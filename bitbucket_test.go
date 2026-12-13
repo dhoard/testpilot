@@ -403,7 +403,7 @@ func TestBitbucketStop(t *testing.T) {
 	if err := s.Stop(ctx, r); err == nil || !strings.Contains(err.Error(), "the runner is busy") || b.names() == "" {
 		t.Errorf("stopping a busy runner gave %v and left %q", err, b.names())
 	}
-	if got := b.labels(); got != "self.hosted linux.shell" {
+	if got := b.labels(); got != "self.hosted linux.arm64" {
 		t.Errorf("steps were not held off, as the runner has the labels %s", got)
 	}
 	b.busy.Store(false)
@@ -428,6 +428,28 @@ func TestBitbucketStop(t *testing.T) {
 	}
 	if err := s.Stop(ctx, r); err != nil {
 		t.Errorf("stopping it again gave %v", err)
+	}
+}
+
+// Bitbucket fails a step when no runner is online, and says so. A runner
+// that is paused keeps its step, and matches no step of ours.
+func TestBitbucketPause(t *testing.T) {
+	b := newBitbucket(t, "workspaces/acme")
+	s, ctx := bbScript(t, b), t.Context()
+	if !s.Drops(ctx) {
+		t.Error("bitbucket.sh does not know the word online")
+	}
+	r, err := s.Start(ctx, "srv-a-linux-0-abc123", []string{"x64"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.busy.Store(true)
+	if err := s.Pause(ctx, r); err != nil || b.labels() != "self.hosted linux.arm64" || b.names() != "srv-a-linux-0-abc123" {
+		t.Errorf("pause gave %v, and left %q with the labels %s", err, b.names(), b.labels())
+	}
+	r.key = "u-9 id sec w-w"
+	if s.Pause(ctx, r) == nil {
+		t.Error("pausing a runner that is not there passed")
 	}
 }
 
@@ -488,7 +510,7 @@ trap 'echo "$last" >"$NOTES/told"; told=yes; say "Updating runner state to \"OFF
 [ "$PLAY" != deaf ] || trap '' TERM
 # The real runner goes on after a third of a second. This one waits longer,
 # so that a slow test is not taken for a late signal.
-pause() { for _ in $(seq 100); do [ -n "$told" ] || [ "$PLAY" = deaf ] || sleep 0.05; done; }
+pause() { for _ in $(seq "${PAUSES:-100}"); do [ -n "$told" ] || [ "$PLAY" = deaf ] || sleep 0.05; done; }
 step() {
   say "Setting runner state to executing step."
   say "Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-$1}}"
@@ -590,6 +612,44 @@ func TestStartBitbucket(t *testing.T) {
 	// A step that was over before it began prints less.
 	if out, err, noted := guest(t, "skipped", key, ""); err != nil || noted("told") != "Setting runner state to not executing step." || strings.Count(out, "Executing step.") != 1 {
 		t.Errorf("a step that was skipped gave %v, and the runner was told to stop after %q\n%s", err, noted("told"), out)
+	}
+}
+
+// While its standard input is open the machine holds its step open, with
+// its runner halted where the step's own work is over.
+func TestStartBitbucketHolds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
+	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
+	out, _ := os.Create(filepath.Join(home, "out"))
+	defer out.Close()
+	cmd := exec.Command("bash", "images/guest/start-bitbucket")
+	// Left alone, the stand-in for java goes on after a fifth of a second.
+	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=passed", "PAUSES=4", "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r"}
+	cmd.Stdout, cmd.Stderr = out, out
+	in, _ := cmd.StdinPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	said := func() string { b, _ := os.ReadFile(out.Name()); return string(b) }
+	for start := time.Now(); !strings.Contains(said(), "::testpilot:: LEAVING\n"); time.Sleep(20 * time.Millisecond) {
+		if time.Since(start) > 10*time.Second {
+			t.Fatalf("it never said that it is leaving\n%s", said())
+		}
+	}
+	time.Sleep(time.Second)
+	if got := said(); !strings.HasSuffix(got, "] Updating step progress to PARSING_TEST_RESULTS.\n::testpilot:: LEAVING\n") {
+		t.Errorf("the runner went on while standard input was open\n%s", got)
+	}
+	in.Close()
+	if err := cmd.Wait(); err != nil || !strings.Contains(said(), "\nJob completed with result: Succeeded\n") {
+		t.Errorf("once standard input ended it gave %v\n%s", err, said())
+	}
+	if told, _ := os.ReadFile(filepath.Join(home, "told")); strings.TrimSpace(string(told)) != "Updating step progress to PARSING_TEST_RESULTS." {
+		t.Errorf("the runner was told to stop after %q", told)
 	}
 }
 

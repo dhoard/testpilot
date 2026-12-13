@@ -2051,6 +2051,8 @@ func TestServices(t *testing.T) {
 		"bitbucket.sh": "u-1 id-1 sec-1 w-w",
 	}
 	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7", "bitbucket.sh": "workspaces/acme"}
+	// The ones that fail a job when no runner is online.
+	drops := map[string]bool{"bitbucket.sh": true}
 	// A service with a fake of its own, which is stricter than the shared one.
 	fakes := map[string]*fakeService{"bitbucket.sh": &newBitbucket(t, scopes["bitbucket.sh"]).fakeService}
 	paths, _ := filepath.Glob("services/*.sh")
@@ -2125,6 +2127,9 @@ func TestServices(t *testing.T) {
 			}
 			if _, err := s.Check(ctx); err != nil {
 				t.Errorf("%s check gave %v", path, err)
+			}
+			if got, want := s.Drops(ctx), drops[filepath.Base(path)]; got != want {
+				t.Errorf("%s says %v when asked whether it drops jobs, want %v", path, got, want)
 			}
 			s.env[1] = "SERVICE_TOKEN=wrong"
 			if _, err := s.Start(ctx, "x", nil); err == nil {
