@@ -10,12 +10,23 @@ GUEST_CMD="${GUEST_CMD:-/usr/local/bin/start-runner}"
 # testpilot try and open pass on what a backend exits with, as the status of
 # what ran in the machine. A backend that fails before anything ran there
 # exits with 125, as docker run does, so that nobody takes its failure for a
-# failed test. It empties own once the status is the machine's to give, and
-# ends an EXIT trap of its own with owned.
-own=
+# failed test. It empties own once the status is the machine's to give.
+# An EXIT trap of its own begins with ended=$? and ends with owned, which
+# exits with that status, as macOS's bash 3.2 can end with the trap's own.
+own= ended=0
 case ${1:-} in try | open) own=125 ;; esac
-owned() { [ -z "$own" ] || exit "$own"; }
-trap owned EXIT
+owned() { [ -z "$own" ] || exit "$own"; exit "$ended"; }
+trap 'ended=$?; owned' EXIT
+
+# need fails at once, naming the first of some settings that was not given.
+# A backend checks those it needs before it uses them, as macOS's bash 3.2
+# ends a script that meets an unset variable inside an if, while an EXIT trap
+# is set, with 0, so that a job that never began would look like one that
+# passed.
+need() {
+  local v
+  for v; do [ -n "${!v:-}" ] || { echo "$v is not set" >&2; exit 1; }; done
+}
 
 # Each guest is a fresh clone of our own image on a private address, so
 # there is no host key worth remembering. It runs untried code, so nothing
