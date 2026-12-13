@@ -6,7 +6,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-: "${IMAGE:?set IMAGE to a tart image}"
+need IMAGE TESTPILOT_NAME
+[ -n "${1:-}" ] || need POOL TESTPILOT_KEY
 key_check
 
 vm=$TESTPILOT_NAME kept=kept-$TESTPILOT_NAME
@@ -34,7 +35,7 @@ if [ -z "${1:-}" ]; then
   mark > "$note"
 fi
 
-trap 'tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; [ -z "$note" ] || rm -f "$note"; owned' EXIT
+trap 'ended=$?; tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; [ -z "$note" ] || rm -f "$note"; owned' EXIT
 trap 'exit 143' TERM INT
 
 tart clone "$IMAGE" "$vm"

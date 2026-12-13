@@ -11,7 +11,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-: "${IMAGE:?set IMAGE to a base qcow2 image}"
+need IMAGE POOL TESTPILOT_NAME TESTPILOT_SLOT
+[ -n "${1:-}" ] || need TESTPILOT_KEY
 key_check
 state=${LOG_DIR:-logs}
 [ "$state" != off ] || KEEP=0 INSTANT=off # they need somewhere to go
@@ -54,7 +55,7 @@ else
   work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
 fi
 qpid=
-trap '[ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
+trap 'ended=$?; [ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
 trap 'exit 143' TERM INT
 
 clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }

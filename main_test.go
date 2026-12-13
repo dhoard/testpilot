@@ -1482,6 +1482,35 @@ func TestQemuSweep(t *testing.T) {
 // same pool left behind, and says so. It removes no other. Here tart keeps
 // each machine as a folder, fails as tart does for one that is not there or
 // not running, and knows no more than what tart.sh asks of it.
+// A backend that is not given a setting it needs says which, and fails, with
+// 125 for testpilot try and open, as nothing ran in a machine. macOS's bash
+// 3.2 would end with 0 if it met the unset variable inside an if.
+func TestBackendNeeds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	given := []string{"IMAGE=image", "POOL=linux", "TESTPILOT_NAME=srv-a.linux-0-abc", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k"}
+	for _, backend := range []string{"docker", "qemu", "tart"} {
+		for _, c := range []struct {
+			args    []string
+			missing string
+			status  int
+		}{{nil, "POOL", 1}, {nil, "TESTPILOT_KEY", 1}, {[]string{"try", "true"}, "IMAGE", 125}, {[]string{"try", "true"}, "TESTPILOT_NAME", 125}} {
+			cmd := exec.Command("bash", append([]string{"backends/" + backend + ".sh"}, c.args...)...)
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+			for _, kv := range given {
+				if !strings.HasPrefix(kv, c.missing+"=") {
+					cmd.Env = append(cmd.Env, kv)
+				}
+			}
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState.ExitCode() != c.status || string(out) != c.missing+" is not set\n" {
+				t.Errorf("%s.sh %v without %s gave %v and %q", backend, c.args, c.missing, err, out)
+			}
+		}
+	}
+}
+
 func TestTartSweep(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the backends need bash")
@@ -1749,7 +1778,7 @@ func TestPortInUse(t *testing.T) {
 	os.WriteFile(key, nil, 0o600)
 	cmd := exec.Command("bash", "backends/qemu.sh")
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "LOG_DIR=off",
-		"IMAGE="+key, "SSH_KEY="+key, "ARCH=x64", "POOL=vm", "BASE_PORT="+port, "TESTPILOT_SLOT=0", "TESTPILOT_NAME=srv-a-vm-0-abc")
+		"IMAGE="+key, "SSH_KEY="+key, "ARCH=x64", "POOL=vm", "BASE_PORT="+port, "TESTPILOT_SLOT=0", "TESTPILOT_NAME=srv-a-vm-0-abc", "TESTPILOT_KEY=k")
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "port "+port+" is in use") || !strings.Contains(string(out), "BASE_PORT") {
 		t.Errorf("a port that is taken gave %q, %v", out, err)
 	}
@@ -1772,7 +1801,7 @@ func TestImageSetting(t *testing.T) {
 	for _, name := range []string{"docker.sh", "qemu.sh", "tart.sh"} {
 		cmd := exec.Command("bash", "backends/"+name)
 		cmd.Env = append(os.Environ(), "IMAGE=")
-		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "set IMAGE") {
+		if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "IMAGE is not set") {
 			t.Errorf("%s without IMAGE gave %q, %v", name, out, err)
 		}
 	}

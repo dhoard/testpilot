@@ -5,7 +5,8 @@
 # KEEP, how many containers with failed jobs to keep.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
-: "${IMAGE:?set IMAGE to a runner image, such as testpilot/runner-linux}"
+need IMAGE TESTPILOT_NAME TESTPILOT_SLOT
+[ -n "${1:-}" ] || need POOL TESTPILOT_KEY
 kept=testpilot/kept:$TESTPILOT_NAME
 
 # Each slot has cores of its own, if there are enough.
@@ -20,7 +21,7 @@ if [ "${1:-}" = open ]; then
   exec docker run --rm -it "${args[@]}" ${DOCKER_ARGS:-} --entrypoint bash "$kept"
 fi
 
-trap 'docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true' EXIT
+trap 'ended=$?; docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true; exit "$ended"' EXIT
 trap 'exit 143' TERM INT
 
 # testpilot try runs a command in a new container.
