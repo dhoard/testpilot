@@ -1988,11 +1988,14 @@ func TestServices(t *testing.T) {
 		t.Skip("the scripts need bash")
 	}
 	keys := map[string]string{
-		"http.sh":    "key srv-a-linux-0-abc self-hosted,my label",
-		"forgejo.sh": "7 u-u tok URL self-hosted my label",
-		"gitlab.sh":  "7 tok URL",
+		"http.sh":      "key srv-a-linux-0-abc self-hosted,my label",
+		"forgejo.sh":   "7 u-u tok URL self-hosted my label",
+		"gitlab.sh":    "7 tok URL",
+		"bitbucket.sh": "u-1 id-1 sec-1 w-w",
 	}
-	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7"}
+	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7", "bitbucket.sh": "workspaces/acme"}
+	// A service with a fake of its own, which is stricter than the shared one.
+	fakes := map[string]*fakeService{"bitbucket.sh": &newBitbucket(t, scopes["bitbucket.sh"]).fakeService}
 	paths, _ := filepath.Glob("services/*.sh")
 	// lib.sh is what the others share.
 	paths = slices.DeleteFunc(paths, func(p string) bool { return filepath.Base(p) == "lib.sh" })
@@ -2006,9 +2009,12 @@ func TestServices(t *testing.T) {
 	defer wg.Wait()
 	for _, path := range paths {
 		wg.Go(func() {
-			fake := newService(t)
+			fake := fakes[filepath.Base(path)]
+			if fake == nil {
+				fake = newService(t)
+			}
 			url, busy := fake.url, &fake.busy
-			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)]}}
+			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)], "TMPDIR=" + t.TempDir()}}
 			ctx := t.Context()
 
 			// A service that has had too many requests is left alone for as

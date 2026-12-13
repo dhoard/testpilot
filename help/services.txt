@@ -122,6 +122,10 @@ Testpilot runs it with one of these words.
             connection to the name that follows, and print the settings
             it needs, one NAME=value to a line
 
+TESTPILOT_NAME is the host, the pool, the number of the slot and six
+characters of chance, with hyphens between. So all but the last part
+names a slot, which has one runner at a time.
+
 It has a minute for start and for stop, half a minute for check and for
 a stop with TESTPILOT_GONE, and no limit for setup. It may print 64 KB,
 and as much again of errors. It should exit with an error if something
