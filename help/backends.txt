@@ -42,7 +42,9 @@ Linux, the firewall lets Testpilot reach a machine only on ports 2200 to
 On a host that sets cores aside with isolcpus, always set FIRST_CPU, or
 each virtual machine will use only one core.
 
-Apple allows two macOS machines at a time on one Mac.
+Apple allows two macOS machines at a time on one Mac. A macOS job starts
+with the environment of a login, so it finds Homebrew and whatever the
+image sets for its logins.
 
 Sharing files
 

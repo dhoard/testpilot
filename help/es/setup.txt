@@ -251,6 +251,10 @@ En un Mac es lo mismo, con las carpetas de los pasos del Mac de arriba.
     cp -r backends services /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
+Después crea de nuevo la imagen de macOS, como arriba. Sus tareas
+empiezan entonces con el entorno de un inicio de sesión, y encuentran
+Homebrew.
+
 En Windows el programa no se puede reemplazar mientras se ejecuta. Así
 que descomprime la nueva versión sin moverla, vacía el grupo, copia
 después los archivos nuevos sobre los viejos y arranca de nuevo la tarea

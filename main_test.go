@@ -683,6 +683,45 @@ func TestRunRecord(t *testing.T) {
 	}
 }
 
+// A command given to ssh on macOS gets a bare environment, so on a Mac each
+// of the guest's scripts takes that of a login before its runner starts,
+// and a job finds what a person at the machine finds. Elsewhere nothing is
+// asked.
+func TestGuestLoginEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	for _, system := range []string{"Darwin", "Linux"} {
+		bin := t.TempDir()
+		says := `echo "greeting=${GREETING:-none} first=${PATH%%:*}"`
+		for name, does := range map[string]string{
+			"uname": "echo " + system,
+			// A login that prints a line of its own first, as some do, and
+			// then does what it is asked.
+			"login":          `echo welcome; exec env -i GREETING="hello there" PATH="/login/bin:$PATH" sh -c "$2"`,
+			"run.sh":         says,
+			"gitlab-runner":  says,
+			"forgejo-runner": says,
+			"java":           says,
+		} {
+			os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+does+"\n"), 0o755)
+		}
+		want := map[string]string{"Darwin": "greeting=hello there first=/login/bin", "Linux": "greeting=none first=" + bin}[system]
+		for script, key := range map[string]string{
+			"start-runner": "jit", "start-gitlab": "7 tok https://gitlab.example.com",
+			"start-forgejo": "7 u-u tok https://forgejo.example.com self-hosted", "start-bitbucket": "u-1 id-1 sec-1 w-w r-r",
+		} {
+			cmd := exec.Command("bash", filepath.Join(here, script))
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin,
+				"SHELL="+filepath.Join(bin, "login"), "TESTPILOT_KEY="+key, "TESTPILOT_JOB_FILE="+filepath.Join(bin, "job"))
+			if out, _ := cmd.CombinedOutput(); !strings.Contains(string(out), want) {
+				t.Errorf("on %s the runner of %s did not start with %q\n%s", system, script, want, out)
+			}
+		}
+	}
+}
+
 // testpilot status names the repository and the job as the records do, from
 // what the runner of each service prints. Forgejo's names no job, and
 // Bitbucket's knows a step only by its ID.

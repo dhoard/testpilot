@@ -244,6 +244,9 @@ On a Mac it is the same, with the folders of the Mac's steps above.
     cp -r backends services /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
+Then build the macOS image again, as above. Its jobs then start with the
+environment of a login, and find Homebrew.
+
 On Windows the program cannot be replaced while it runs. So unpack the
 new version without moving it, drain the pool, then copy the new files
 over the old and start the pool's task again, in PowerShell as

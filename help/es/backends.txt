@@ -45,7 +45,9 @@ dentro de ellos.
 En un anfitrión que aparta núcleos con isolcpus, pon siempre FIRST_CPU,
 o cada máquina virtual usará un solo núcleo.
 
-Apple permite dos máquinas macOS a la vez en un Mac.
+Apple permite dos máquinas macOS a la vez en un Mac. Una tarea de macOS
+empieza con el entorno de un inicio de sesión, así que encuentra
+Homebrew y lo que la imagen defina para sus inicios de sesión.
 
 Compartir archivos
 
