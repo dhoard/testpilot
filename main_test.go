@@ -1008,6 +1008,20 @@ func TestDurationNeedsUnit(t *testing.T) {
 	}
 }
 
+// testpilot runs is testpilot history now. The old name says so, fails, and
+// shows nothing, and the new one shows the runs.
+func TestRenamedCommand(t *testing.T) {
+	if known, err := dispatch("runs", []string{"0"}); !known || err == nil || err.Error() != "it is testpilot history now" || status("runs", err) == 0 {
+		t.Errorf("testpilot runs gave %v, %v", known, err)
+	}
+	if known, err := dispatch("history", []string{"0"}); !known || err == nil || !strings.Contains(err.Error(), "testpilot history takes a number") {
+		t.Errorf("testpilot history 0 gave %v, %v", known, err)
+	}
+	if known, _ := dispatch("nothing", nil); known {
+		t.Error("testpilot nothing is a command")
+	}
+}
+
 // A setting renamed before 1.0.0 is refused by its old name, which says the
 // new one, by check, config and run alike.
 func TestRenamedSetting(t *testing.T) {
