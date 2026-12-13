@@ -5,8 +5,8 @@ Setting up takes four steps, which are below for each system.
     3. Connect GitHub.
     4. Start a pool, which is a set of runners that are all alike.
 
-For GitLab, Forgejo or your own git service in place of GitHub, see
-testpilot help services.
+For Bitbucket, GitLab, Forgejo or your own git service in place of
+GitHub, see testpilot help services.
 
 Linux
 

@@ -68,7 +68,7 @@ Los temas son
 
     setup      instalar Testpilot y ejecutar tu primera tarea
     backends   elegir dónde se ejecutan las tareas
-    services   usar GitLab, Forgejo o tu propio servicio git
+    services   usar Bitbucket, GitLab, Forgejo o tu propio servicio git
     images     preparar máquinas y probar en teléfonos
     labels     elegir qué tareas recibe un grupo
     logs       ver qué se ejecutó

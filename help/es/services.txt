@@ -2,9 +2,10 @@ Un servicio es de donde vienen las tareas. Para cualquiera que no sea
 GitHub, instala Testpilot como muestra testpilot help setup, y pon en
 SERVICE uno de estos scripts en vez de conectar GitHub.
 
-    forgejo.sh   Forgejo 15 o posterior, como Codeberg
-    gitlab.sh    GitLab, en gitlab.com o en tu propio servidor
-    http.sh      cualquier servicio con una pequeña API web
+    bitbucket.sh   Bitbucket Cloud
+    forgejo.sh     Forgejo 15 o posterior, como Codeberg
+    gitlab.sh      GitLab, en gitlab.com o en tu propio servidor
+    http.sh        cualquier servicio con una pequeña API web
 
 Tus tareas no ven las opciones que empiezan por SERVICE_.
 
@@ -44,6 +45,117 @@ Las claves de GitLab sirven más de una vez. Una tarea que lea la clave
 de su máquina puede recoger otras con los mismos tags hasta que termine.
 Usa valores projects/ID distintos para los proyectos que no confían
 entre sí.
+
+Bitbucket
+
+Activa Pipelines en los ajustes de cada repositorio. Bitbucket pide
+antes la verificación en dos pasos en tu cuenta. Después crea un token
+de API con permisos en tu cuenta de Atlassian, en Seguridad, para la
+aplicación Bitbucket. Necesita los permisos read:runner:bitbucket y
+write:runner:bitbucket, y además read:workspace:bitbucket para un
+espacio de trabajo o read:repository:bitbucket para un repositorio.
+testpilot check lee el espacio de trabajo o el repositorio, crea un
+runner y lo borra, y transmite lo que diga Bitbucket si se niega. Su
+dueño debe ser administrador de ese espacio de trabajo o repositorio. El
+token caduca en la fecha que le pongas, y a partir de entonces el grupo
+no recibe runners. Después, pon esto en host.env en lugar de las
+opciones de GitHub.
+
+    SERVICE=/opt/testpilot/services/bitbucket.sh
+    SERVICE_TOKEN=ATATT0123456789abcdef
+    SERVICE_SCOPE=workspaces/my-team
+
+SERVICE_SCOPE puede ser workspaces/NAME o repositories/WORKSPACE/REPO.
+El anfitrión necesita curl y jq.
+
+Crea una imagen con el runner de Bitbucket.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
+
+Después, úsala en un grupo.
+
+    RUN=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=start-bitbucket
+    BASE_PORT=2600
+    SIZE=2
+    LABELS=x64
+
+Los pasos piden el grupo con runs-on.
+
+    - step:
+        runs-on: [self.hosted, linux.shell, x64]
+        script:
+          - make test
+
+Bitbucket solo admite minúsculas, cifras y puntos en una etiqueta, así
+que My_Pool pasa a ser my.pool, y los nombres que solo se distinguen por
+otros caracteres acaban en la misma etiqueta. Añade self.hosted por su
+cuenta. Se reserva las etiquetas que empiezan por linux, macos, windows,
+bitbucket o atlassian. Testpilot las omite, también si son el nombre de
+un grupo o de un anfitrión, así que un paso no puede pedirlas. En su
+lugar todas las máquinas llevan linux.shell, la etiqueta de Bitbucket
+para un runner de Linux sin Docker. Bitbucket admite diez etiquetas
+propias, y 50 caracteres en una etiqueta y en el nombre de un runner,
+que es el anfitrión, el grupo, el puesto y seis más. Un grupo que se
+pasa no arranca, y dice por qué.
+
+Bitbucket no tiene un runner que acepte un solo paso. Por eso al runner
+de una máquina se le ordena parar cuando el trabajo propio de su paso ha
+terminado, y no acepta ningún otro. Eso depende de cómo se comporta la
+versión 8.0.0 del runner, que es la que recibe la imagen. Una máquina
+termina un runner que diga ser de otra, y uno que aun así acepte un
+segundo paso, y Testpilot da la máquina por fallida.
+
+Un paso espera mientras haya en línea una máquina con sus etiquetas,
+esté libre o en mitad de un paso. Si no hay ninguna, Bitbucket da el
+paso por fallido al instante y dice "Currently no online runner
+available that matches the required labels." Una máquina se desconecta
+al acabar su paso, y la siguiente de su puesto está en línea cuando ha
+arrancado. Así que un paso falla si llega, o sigue esperando, en un
+momento en que todas las máquinas del grupo están entre dos pasos. Con
+SIZE=1 eso es cada paso que sigue a otro. Con más, ocurre cuando todas
+las máquinas terminan dentro del tiempo que tarda una en arrancar, o
+cuando se suceden pasos cortos más deprisa que eso. También mientras el
+grupo está parado, se reinicia o se vacía. Mantén SIZE en 2 o más, y lo
+bastante alto para que siempre quede una máquina en línea.
+
+Cada paso cuesta dos peticiones a Bitbucket. Atlassian permite a un
+usuario 1.000 por hora en las rutas de un repositorio, así que cuenta
+con 500 pasos por hora. Cuando Bitbucket ha recibido demasiadas, el
+grupo lo deja en paz un rato, como dice Servicios ocupados más abajo.
+Atlassian dice que un espacio de trabajo con sus runners gratuitos
+admite hasta 100, y cada puesto ocupa uno, así que mantén por debajo la
+suma de SIZE de todos tus grupos.
+
+Si una máquina se pierde en mitad de un paso, por ejemplo porque el
+paso supera JOB_TIMEOUT, Bitbucket lo muestra en ejecución hasta que
+pares su pipeline. Si cae un anfitrión entero, sus runners siguen en la
+lista, sus claves siguen sirviendo, y Bitbucket sigue dando pasos a los
+que estaban en línea. Esos pasos esperan hasta que pares sus pipelines.
+Cuando el grupo arranca de nuevo, cada puesto borra los runners que
+llevan su nombre. Por eso da a cada anfitrión un nombre propio, porque
+dos con el mismo nombre y grupo se borrarían los runners entre sí.
+testpilot remove nombra hasta veinte de los que un anfitrión ha dejado,
+y cuenta el resto.
+
+Los pasos se ejecutan directamente en la máquina, así que image no hace
+nada, y los pipes y services no funcionan. Las máquinas deben usar
+Linux. El runner de Bitbucket nombra el repositorio de un paso una vez
+que lo ha clonado, y solo conoce el paso por su ID. Así que testpilot
+status y los registros muestran ese ID como tarea, y dejan el
+repositorio en blanco si el paso no se clona. Testpilot no puede ver
+cuánto esperó un paso. Un runner no dice nada al conectarse, así que una
+máquina cuenta como arrancada medio minuto después, o cuando acepta un
+paso. Bitbucket Data Center no tiene Pipelines, así que Testpilot no
+tiene a qué conectarse.
+
+Las claves de Bitbucket sirven más de una vez. Un paso que saque del
+runner la clave de su máquina puede recoger otros con las mismas
+etiquetas hasta que la máquina desaparezca. Usa valores
+repositories/WORKSPACE/REPO distintos para los repositorios que no
+confían entre sí.
 
 Forgejo
 

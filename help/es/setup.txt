@@ -5,8 +5,8 @@ La instalación son cuatro pasos, que están abajo para cada sistema.
     3. Conecta GitHub.
     4. Inicia un grupo, que es un conjunto de runners iguales.
 
-Para GitLab, Forgejo o tu propio servicio git en lugar de GitHub, mira
-testpilot help services.
+Para Bitbucket, GitLab, Forgejo o tu propio servicio git en lugar de
+GitHub, mira testpilot help services.
 
 Linux
 
