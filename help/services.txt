@@ -102,24 +102,28 @@ the image gets. A machine ends a runner that says it is any other, and
 one that takes a second step all the same, and Testpilot reports the
 machine as failed.
 
-A step waits as long as a machine with its labels is online, whether
-idle or in the middle of a step. When none is, Bitbucket fails the step
-at once and says "Currently no online runner available that matches the
-required labels." A machine goes offline as its step ends, and the next
-one in its slot is online once it has booted. So a step fails if it
-arrives, or still waits, at a moment when every machine of the pool is
-between steps. With SIZE=1 that is every step that follows another. With
-more, it is when all the machines finish within the time one takes to
-boot, or when short steps follow each other faster than that. It is also
-while the pool is stopped, restarts or drains. Keep SIZE at 2 or more,
-and high enough that one machine stays online.
+Bitbucket fails a step at once when no machine with its labels is
+online, and says "Currently no online runner available that matches the
+required labels." So a pool for Bitbucket never lets its last machine
+online go before another is online. A machine whose step's work is over
+holds the step open until then, which is no time at all unless it is the
+last one online. Such a step shows as running for as long as the next
+machine takes to start, and the step after it then starts at once. This
+takes two machines, so SIZE must be 2 or more. A step still fails if it
+arrives while the pool is stopped, restarts or drains, or when the last
+machine online is lost in the middle of a step.
 
-Each step costs two requests to Bitbucket. Atlassian allows a user 1,000
-an hour on the paths of a repository, so count on 500 steps an hour.
-When Bitbucket has had too many, the pool leaves it alone for a while,
-as Busy services below says. Atlassian says a workspace on its free
-runners supports up to 100 of them, and each slot holds one, so keep the
-SIZE of all your pools together under that.
+Before a machine goes, its runner is left with the label linux.arm64 in
+place of its own, so that no step of yours is handed to a runner that is
+about to go. If you also keep Bitbucket's own runners for ARM, give
+their steps one label more than self.hosted and linux.arm64.
+
+Each step costs three requests to Bitbucket. Atlassian allows a user
+1,000 an hour on the paths of a repository, so count on 330 steps an
+hour. When Bitbucket has had too many, the pool leaves it alone for a
+while, as Busy services below says. Atlassian says a workspace on its
+free runners supports up to 100 of them, and each slot holds one, so
+keep the SIZE of all your pools together under that.
 
 If a machine is lost in the middle of a step, as when the step runs
 past JOB_TIMEOUT, Bitbucket shows the step as running until you stop

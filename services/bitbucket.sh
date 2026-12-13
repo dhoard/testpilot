@@ -38,6 +38,11 @@ named() {
   done
 }
 
+# away keeps new steps from the runner in TESTPILOT_KEY, and the step it has
+# goes on. Only a runner's labels do that. So it is left with the label of
+# another kind of runner, which no step for a machine of ours asks for.
+away() { ask -X PUT "$runners/%7B${TESTPILOT_KEY%% *}%7D" -d "$(jq -n --arg name "$TESTPILOT_NAME" '{name: $name, labels: ["linux.arm64"]}')" >/dev/null; }
+
 case ${1:-} in
   start)
     # Bitbucket takes lowercase letters, digits and dots in a label, and ten
@@ -72,11 +77,9 @@ case ${1:-} in
     runner=$runners/%7B${TESTPILOT_KEY%% *}%7D
     if [ -z "${TESTPILOT_GONE:-}" ]; then
       # Bitbucket would delete a runner in the middle of a step, and the step
-      # would never end. Only a runner's labels keep steps away from it, so
-      # it is left with the two that every runner has, and then asked what
-      # it is doing. A step that asks for no more than those two can still
-      # reach it in between.
-      ask -X PUT "$runner" -d "$(jq -n --arg name "$TESTPILOT_NAME" '{name: $name, labels: ["linux.shell"]}')" >/dev/null || { [ $? = 4 ] && exit 0; exit 1; }
+      # would never end. So steps are kept from it first, and then it is
+      # asked what it is doing.
+      away || { [ $? = 4 ] && exit 0; exit 1; }
       ask "$runner" | jq -e '.state | has("status") and (has("step") | not)' >/dev/null ||
         { echo "the runner is busy, or Bitbucket did not say that it is idle" >&2; exit 1; }
     fi
@@ -94,5 +97,8 @@ case ${1:-} in
       "Delete them under Runners, in the Pipelines settings of $scope." "$(head -n 20 <<<"$names")"
     n=$(wc -l <<<"$names")
     [ "$n" -le 20 ] || echo "and $((n - 20)) more" ;;
-  *) echo "usage: bitbucket.sh start|stop|check|left" >&2; exit 2 ;;
+  # Bitbucket fails a step when no runner with its labels is online.
+  online) ;;
+  pause) away ;;
+  *) echo "usage: bitbucket.sh start|stop|check|left|online|pause" >&2; exit 2 ;;
 esac

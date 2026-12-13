@@ -108,22 +108,27 @@ versión 8.0.0 del runner, que es la que recibe la imagen. Una máquina
 termina un runner que diga ser de otra, y uno que aun así acepte un
 segundo paso, y Testpilot da la máquina por fallida.
 
-Un paso espera mientras haya en línea una máquina con sus etiquetas,
-esté libre o en mitad de un paso. Si no hay ninguna, Bitbucket da el
-paso por fallido al instante y dice "Currently no online runner
-available that matches the required labels." Una máquina se desconecta
-al acabar su paso, y la siguiente de su puesto está en línea cuando ha
-arrancado. Así que un paso falla si llega, o sigue esperando, en un
-momento en que todas las máquinas del grupo están entre dos pasos. Con
-SIZE=1 eso es cada paso que sigue a otro. Con más, ocurre cuando todas
-las máquinas terminan dentro del tiempo que tarda una en arrancar, o
-cuando se suceden pasos cortos más deprisa que eso. También mientras el
-grupo está parado, se reinicia o se vacía. Mantén SIZE en 2 o más, y lo
-bastante alto para que siempre quede una máquina en línea.
+Bitbucket da un paso por fallido al instante si no hay en línea ninguna
+máquina con sus etiquetas, y dice "Currently no online runner available
+that matches the required labels." Por eso un grupo para Bitbucket nunca
+deja ir a su última máquina en línea antes de que haya otra en línea.
+Una máquina cuyo paso ha terminado su trabajo mantiene el paso abierto
+hasta entonces, que no es nada de tiempo salvo que sea la última en
+línea. Ese paso se muestra en ejecución mientras arranca la siguiente
+máquina, y el paso que le sigue empieza entonces al instante. Hacen
+falta dos máquinas, así que SIZE debe ser 2 o más. Un paso sigue
+fallando si llega mientras el grupo está parado, se reinicia o se vacía,
+o cuando la última máquina en línea se pierde en mitad de un paso.
 
-Cada paso cuesta dos peticiones a Bitbucket. Atlassian permite a un
+Antes de que una máquina se vaya, a su runner se le deja la etiqueta
+linux.arm64 en lugar de las suyas, para que ningún paso tuyo vaya a un
+runner que está a punto de irse. Si además tienes runners propios de
+Bitbucket para ARM, da a sus pasos una etiqueta más que self.hosted y
+linux.arm64.
+
+Cada paso cuesta tres peticiones a Bitbucket. Atlassian permite a un
 usuario 1.000 por hora en las rutas de un repositorio, así que cuenta
-con 500 pasos por hora. Cuando Bitbucket ha recibido demasiadas, el
+con 330 pasos por hora. Cuando Bitbucket ha recibido demasiadas, el
 grupo lo deja en paz un rato, como dice Servicios ocupados más abajo.
 Atlassian dice que un espacio de trabajo con sus runners gratuitos
 admite hasta 100, y cada puesto ocupa uno, así que mantén por debajo la
