@@ -2081,8 +2081,14 @@ func TestWarnOld(t *testing.T) {
 // The upgrade steps name every setting renamed before 1.0.0, in each
 // language, so that nobody meets a refusal the help does not explain.
 func TestUpgradeNamesEveryRename(t *testing.T) {
-	for _, name := range []string{"help/setup.txt", "help/es/setup.txt"} {
-		text, _ := helpFiles.ReadFile(name)
+	english, _ := helpFiles.ReadFile("help/setup.txt")
+	texts := map[string][]byte{"help/setup.txt": english}
+	for _, code := range helpLanguages {
+		if s, ok := helpSections(code)["setup"]; ok {
+			texts["help/"+code+".txt"] = []byte(s.text)
+		}
+	}
+	for name, text := range texts {
 		for old, now := range renamed {
 			if old != "MEMORY_MB" && !regexp.MustCompile(`(?m)^    `+old+`=\S*\s+.*\b`+now+`=`).Match(text) {
 				t.Errorf("%s does not say that %s becomes %s", name, old, now)
@@ -2117,18 +2123,36 @@ func TestTranslations(t *testing.T) {
 		}
 		return found
 	}
-	names, _ := fs.Glob(helpFiles, "help/*/*.txt")
-	if len(names) == 0 {
-		t.Fatal("no translations are built in")
-	}
+	names, _ := fs.Glob(helpFiles, "help/*.txt")
+	var topics []string
 	for _, name := range names {
-		other, _ := helpFiles.ReadFile(name)
-		english, err := helpFiles.ReadFile("help/" + path.Base(name))
-		if err != nil {
-			t.Errorf("%s translates a topic that does not exist", name)
+		if topic := strings.TrimSuffix(path.Base(name), ".txt"); !slices.Contains(helpLanguages, topic) {
+			topics = append(topics, topic)
 		}
-		if got, want := commands(other), commands(english); !slices.Equal(got, want) {
-			t.Errorf("the commands in %s differ from the English\ngot  %q\nwant %q", name, got, want)
+	}
+	// Each language that is there is whole, and says the words of the English
+	// now. One that is not there is not offered.
+	for _, code := range helpLanguages {
+		if _, err := helpFiles.ReadFile("help/" + code + ".txt"); err != nil {
+			continue
+		}
+		theirs := helpSections(code)
+		for _, topic := range topics {
+			english, _ := helpFiles.ReadFile("help/" + topic + ".txt")
+			s, ok := theirs[topic]
+			switch {
+			case !ok:
+				t.Errorf("help/%s.txt has no section for %s", code, topic)
+			case s.mark != helpMark(english):
+				t.Errorf("help/%s.txt translates an older %s. Its English now is marked %s", code, topic, helpMark(english))
+			case !slices.Equal(commands([]byte(s.text)), commands(english)):
+				t.Errorf("the commands of %s in help/%s.txt differ from the English\ngot  %q\nwant %q", topic, code, commands([]byte(s.text)), commands(english))
+			}
+		}
+		for topic := range theirs {
+			if !slices.Contains(topics, topic) {
+				t.Errorf("help/%s.txt translates %s, which is no topic", code, topic)
+			}
 		}
 	}
 }
@@ -2648,5 +2672,25 @@ func TestSendMost(t *testing.T) {
 	var out string
 	if _, err := send(srv.Client(), &limit{}, req, &out); err == nil || len(out) != 0 {
 		t.Errorf("an answer of 16 MB and two bytes gave %d bytes, %v", len(out), err)
+	}
+}
+
+// A checkout on Windows may end every line with CR LF, and the help must read
+// the same from it, or no translation is found and none is shown.
+func TestHelpLineEndings(t *testing.T) {
+	english, _ := helpFiles.ReadFile("help/setup.txt")
+	english = bytes.ReplaceAll(english, []byte("\r\n"), []byte("\n"))
+	windows := bytes.ReplaceAll(english, []byte("\n"), []byte("\r\n"))
+	if a, b := helpMark(english), helpMark(windows); a != b {
+		t.Errorf("the English of setup is marked %s with LF and %s with CR LF", a, b)
+	}
+	for _, code := range helpLanguages {
+		file, _ := helpFiles.ReadFile("help/" + code + ".txt")
+		file = bytes.ReplaceAll(file, []byte("\r\n"), []byte("\n"))
+		lf := readSections(file)
+		crlf := readSections(bytes.ReplaceAll(file, []byte("\n"), []byte("\r\n")))
+		if len(lf) == 0 || !maps.Equal(lf, crlf) {
+			t.Errorf("help/%s.txt reads as %d sections with LF and %d with CR LF, or not the same", code, len(lf), len(crlf))
+		}
 	}
 }

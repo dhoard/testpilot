@@ -1,0 +1,10 @@
+# Every text file keeps LF line endings on every system, also in a checkout
+# by Git for Windows, which would make them CR LF. The help is embedded in
+# the program and a translation is matched by a hash of the English. The
+# scripts in backends, images, services and deploy are sent to Linux and
+# macOS machines, where a CR breaks them, and PowerShell reads LF as well.
+# And release/check.sh wants a build of a checkout to be the release, byte
+# for byte, on every system.
+* text=auto eol=lf
+*.png binary
+*.gpg binary

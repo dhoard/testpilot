@@ -1,0 +1,1350 @@
+Español (América Latina). Each section starts with == and the first 8 hex
+digits of the sha256 of the English it translates, then the topic. A
+section whose mark is not that of the English now is stale and is not
+shown.
+
+== 9c28b7f3 testpilot
+La CI prueba tu código cada vez que lo subes. Testpilot hace ese trabajo
+en tus propios ordenadores, para la CI que ya usas, como GitHub o
+GitLab.
+
+Por qué usarlo
+
+Los servicios de CI alquilan máquinas por minutos. Las tuyas no tienen
+esa factura, pueden ser más rápidas y pueden usar sistemas que nadie
+alquila.
+
+Pero las tareas que comparten una máquina se estorban. Una deja archivos
+y la siguiente falla. Por eso Testpilot da a cada tarea una máquina
+nueva, y después la elimina.
+
+Cómo funciona
+
+    1. Testpilot inicia una máquina nueva en tu ordenador.
+    2. Dentro, un runner espera una tarea de tu CI.
+    3. La tarea se ejecuta y ves el resultado en tu CI, como siempre.
+    4. Testpilot elimina la máquina e inicia otra.
+
+Palabras útiles
+
+    job        tarea, el trabajo que hace tu CI, como ejecutar pruebas
+    runner     el programa que hace una tarea
+    machine    máquina, el contenedor o la máquina virtual de una tarea
+    image      imagen, la plantilla de la que se copia cada máquina
+    host       anfitrión, tu ordenador, donde funcionan las máquinas
+    pool       grupo de runners iguales, como cuatro para Linux
+    backend    el script que crea las máquinas
+    service    servicio, de donde vienen las tareas, como GitHub o GitLab
+
+Primeros pasos
+
+testpilot help setup muestra cómo descargarlo, instalarlo y ejecutar tu
+primera tarea.
+
+Comandos
+
+    testpilot setup github my-org    conectar GitHub
+    testpilot run file...            iniciar un grupo
+    testpilot try file command       ejecutar un comando en su propia máquina
+    testpilot check file...          comprobar su configuración y conexión
+    testpilot check --boot file...   además, arrancar una máquina
+    testpilot config [file...]       mostrar todas las opciones
+    testpilot status [--json] [file...]   ver qué hace cada runner
+    testpilot drain file...          terminar las tareas en curso y parar
+    testpilot history [n] [file...]  ver las últimas n ejecuciones, o 20
+    testpilot why [runner] [file...]   ver por qué falló la última tarea
+    testpilot open [runner] file...    explorar una máquina que se conservó
+    testpilot remove                 quitar Testpilot de este anfitrión
+    testpilot cloud ...              ejecutar Testpilot Cloud, si está instalado
+    testpilot help topic             leer sobre un tema
+
+Configuración
+
+La configuración de un grupo viene de dos archivos. host.env es para
+todo el anfitrión, y el otro es para ese grupo.
+
+    cd /etc/testpilot
+    testpilot check host.env pools/linux.env
+    testpilot run host.env pools/linux.env
+
+Cada línea es NAME=value. Si algo está en los dos archivos, vale el
+último. No se leen las variables de tu terminal.
+
+Los temas son
+
+    setup      instalar Testpilot y ejecutar tu primera tarea
+    backends   elegir dónde se ejecutan las tareas
+    services   usar Bitbucket, GitLab, Forgejo o tu propio servicio git
+    images     preparar máquinas y probar en teléfonos
+    labels     elegir qué tareas recibe un grupo
+    logs       ver qué se ejecutó
+    security   cómo se protegen tus máquinas
+    agents     que los agentes de IA prueben su trabajo
+    badge      presumir de tus pruebas
+    config     todas las opciones
+
+Esta traducción es nuestra y no la ha revisado un hablante nativo. Si
+encuentras un error, avísanos en product@testpilot.ci. Algunos mensajes
+de los programas y los artículos del blog están solo en inglés.
+
+== f1a8fe05 setup
+La instalación son cuatro pasos, que están abajo para cada sistema.
+
+    1. Descarga e instala Testpilot.
+    2. Crea una imagen, la plantilla de la que se copia cada máquina.
+    3. Conecta GitHub.
+    4. Inicia un grupo, que es un conjunto de runners iguales.
+
+Para Bitbucket, GitLab, Forgejo o tu propio servicio git en lugar de
+GitHub, mira testpilot help services.
+
+Linux
+
+Descarga Testpilot. Esto es para Ubuntu y Debian.
+
+    sudo apt-get update
+    sudo apt-get install -y docker.io
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    cd testpilot-linux-amd64
+
+Instálalo.
+
+    sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
+    sudo usermod -aG docker,kvm testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
+    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+
+Crea la imagen de la que parten las tareas, y añade un grupo que la use.
+
+    sudo docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    sudo docker network create -o com.docker.network.bridge.name=tp0 testpilot
+    sudo cp deploy/pools/linux.env /etc/testpilot/pools/
+
+Conecta GitHub con el nombre de tu organización, e inicia el grupo.
+
+    cd /etc/testpilot
+    sudo testpilot setup github my-org
+    sudo chown testpilot host.env app.pem
+    sudo systemctl enable --now testpilot@linux
+
+En un anfitrión ARM, escribe arm64 en lugar de amd64, y de x64 en el
+grupo.
+
+Mac
+
+Descarga Testpilot. Necesitas Homebrew y un Mac con Apple silicon.
+
+    brew install openai/tools/tart openai/tools/softnet qemu
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-darwin-arm64.tar.gz | tar xz
+    cd testpilot-darwin-arm64
+
+Instálalo.
+
+    sudo chown root "$(realpath "$(which softnet)")"
+    sudo chmod u+s "$(realpath "$(which softnet)")"
+    sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
+    sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    sudo install -m 755 testpilot /usr/local/bin/
+    cp -r backends services /usr/local/opt/testpilot/
+    cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
+
+Crea la imagen de la que parten las tareas, que es una descarga grande,
+y añade un grupo que la use.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos
+    cp deploy/pools/macos.env /usr/local/etc/testpilot/pools/
+
+Conecta GitHub con el nombre de tu organización. Después, inicia el
+grupo y mantén el Mac despierto.
+
+    cd /usr/local/etc/testpilot
+    testpilot setup github my-org
+    launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
+    sudo pmset -c sleep 0 disablesleep 1
+
+Los runners se detienen cuando cierras la sesión, así que activa el
+inicio de sesión automático en Ajustes del Sistema.
+
+Windows
+
+Activa Hyper-V. Descarga Testpilot en PowerShell, como administrador.
+
+    curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
+    tar -xf testpilot-windows-amd64.zip
+    Move-Item testpilot-windows-amd64 C:\testpilot
+    cd C:\testpilot
+    mkdir pools
+    copy deploy\pools\windows-hyperv.env pools
+
+Crea una imagen, como explica testpilot help images, y ponla en IMAGE en
+el grupo. Después, conecta GitHub con el nombre de tu organización, y
+haz que el grupo se inicie con el PC.
+
+    .\testpilot.exe setup github my-org
+    schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
+
+La versión de Linux también funciona en WSL2 con Windows 11.
+
+Comprobar una descarga
+
+Cada versión se compila a partir de su etiqueta y la firma el flujo de
+trabajo de versiones de GitHub, una vez que su autor, Alex Gaetano
+Padula, lo aprueba allí. Las firmas son suyas. checksums.txt lleva su
+firma GPG sobre cada archivo comprimido, los programas de Windows su
+firma Authenticode, y los de macOS su firma Developer ID y la
+notarización de Apple.
+
+Para comprobar una en Linux, descarga el archivo comprimido como
+archivo, con las sumas de comprobación, su firma y la clave, y ejecuta
+dos comandos donde están.
+
+    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+
+gpgv debe decir que la firma es buena, y la clave que nombra debe tener
+esta huella, publicada también en testpilot.ci, porque quien pudiera
+cambiar una versión podría cambiar también key.gpg.
+
+    56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+Después, descomprime el archivo con tar xzf en lugar de la descarga de
+arriba.
+
+En un Mac, primero brew install gnupg, y comprueba el archivo con esto en
+lugar de sha256sum.
+
+    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
+
+Un Mac abre el programa sin avisos. Un programa suelto no puede llevar el
+ticket de Apple, así que el Mac pregunta a Apple por internet la primera
+vez que lo ejecuta. Para ver la firma, ejecuta esto en la carpeta
+descomprimida.
+
+    codesign -dv --verbose=2 testpilot
+    codesign -vvvv -R=notarized --check-notarization testpilot
+
+El primero debe mostrar esta línea Authority, cuyo Team ID, 3T946GNZF6,
+distingue el certificado del autor de otro con un nombre parecido. El
+segundo debe terminar con explicit requirement satisfied.
+
+    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
+
+En Windows, las Propiedades de testpilot.exe muestran la firma en Firmas
+digitales, igual que PowerShell. Debe decir Valid, firmada por
+CN=Alex Gaetano Padula.
+
+    $s = Get-AuthenticodeSignature .\testpilot.exe
+    $s.Status; $s.SignerCertificate.Subject
+
+Windows aún puede avisar de un programa nuevo hasta que lo hayan
+ejecutado bastantes personas, como dice Microsoft de todo programa recién
+firmado. Windows no trae gpgv, así que comprueba el zip con
+checksums.txt en un ordenador con Linux o Mac como arriba. Get-FileHash
+solo muestra que un archivo es el que sirve GitHub, no quién lo hizo.
+
+En un anfitrión sin internet, descarga y comprueba los cuatro archivos en
+un ordenador que la tenga. Después, cópialos y ejecuta allí los mismos dos
+comandos antes de descomprimir.
+
+Cualquiera puede comprobar que una versión es lo que compila su etiqueta,
+en Linux o en un Mac, en una copia de Testpilot con gh, gpgv, zip y Go.
+
+    release/check.sh v1.0.0
+
+Compila la etiqueta y compara cada archivo. Los programas de Linux deben
+ser iguales byte a byte. Los de Windows y macOS son esa compilación con
+una firma añadida, que cambia el final del archivo y unos pocos campos de
+su cabecera que apuntan a ella, así que el script quita la firma de una
+copia y compara el resto. Al final dice qué ha probado para cada sistema,
+y no puede saber de quién son las firmas, que muestran los comandos de
+arriba.
+
+Conectar GitHub
+
+testpilot setup github abre una página con un botón. Púlsalo y GitHub
+crea una App que es solo tuya, con la que Testpilot se conecta.
+Instálala en la página siguiente, y host.env y app.pem aparecen en la
+carpeta en la que estás.
+
+En una cuenta personal, usa owner/repo en lugar de my-org. En un
+anfitrión sin navegador, conéctate antes con esto desde un ordenador que
+lo tenga.
+
+    ssh -L 8066:127.0.0.1:8066 my-server
+
+Para más anfitriones, copia host.env a cada uno, y cambia sus rutas si
+son distintas. Da a cada uno su propio app.pem, creado en Private keys,
+en la configuración de la App en GitHub.
+
+Con GitHub Enterprise Server, crea tú la App y rellena
+deploy/host.env.example. Necesita lectura y escritura en Self-hosted
+runners en una organización, o en Administration en un repositorio, y
+lectura en Actions.
+
+Repositorios públicos
+
+GitHub no les deja usar tus runners, porque cualquiera puede abrir una
+pull request con código que ejecutar. Permitir uno son dos pasos en
+GitHub.
+
+    1. En Settings del repositorio, en Actions y General, exige
+       aprobación para todos los colaboradores externos.
+    2. En Settings de tu organización, en Actions y Runner groups, abre
+       Default. Añade el repositorio y permite los públicos.
+
+Tu primera tarea
+
+Comprueba que una máquina arranca y se conecta.
+
+    sudo -u testpilot testpilot check --boot host.env pools/linux.env
+
+Después, envíale una tarea.
+
+    runs-on: [self-hosted, linux, x64]
+
+runs-on va en tu archivo de flujo de trabajo, y nombra las etiquetas que
+debe tener el runner. Un grupo empieza pequeño, así que sube SIZE en su
+archivo para ejecutar más tareas a la vez.
+
+Actualizar
+
+Descarga la nueva versión como arriba. Si vienes de 0.9.0, cambia
+primero esto en host.env y en los archivos de tus grupos. Un archivo que
+aún tenga un nombre antiguo se rechaza, con el nuevo, y nada arranca.
+
+    GITHUB_TARGET=my-org     pasa a ser GITHUB_SCOPE=my-org
+    GITHUB_API=...           pasa a ser GITHUB_URL=...
+    RUN=...                  pasa a ser BACKEND=...
+    KEEP=3                   pasa a ser KEEP_FAILED=3
+    INSTANT=on               pasa a ser RESUME=on
+
+testpilot runs ahora es testpilot history. Un backend propio recibe la
+memoria en MB como MEMORY_MB, y MEMORY tal como la dice tu
+configuración, por ejemplo 8GB. Lo mismo images/build-qemu.sh, como
+MEMORY_MB=4096.
+
+Si vienes de 0.8.0, cambia también esto.
+
+    RUNNER_TTL=30m           pasa a ser IDLE_TIMEOUT=30m
+    DISK=...                 pasa a ser IMAGE=...
+    JOB_TIMEOUT=21600000     pasa a ser JOB_TIMEOUT=6h
+
+Una duración sin unidad eran milisegundos, y ahora se rechaza salvo que
+sea 0. RETRY_DELAY ya no puede ser 0. POOL solo puede tener letras,
+dígitos, guiones y guiones bajos, y 32 como mucho.
+
+En Linux, instala los archivos nuevos, entre ellos las reglas del
+cortafuegos. Ahora apartan las tareas de todas las direcciones del
+anfitrión, no solo de su loopback. Después, vacía cada grupo. Termina
+las tareas que tiene y arranca de nuevo con la nueva versión, que carga
+las reglas nuevas.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
+    sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+En un Mac es lo mismo, con las carpetas de los pasos del Mac de arriba.
+
+    sudo install -m 755 testpilot /usr/local/bin/
+    cp -r backends services /usr/local/opt/testpilot/
+    testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
+
+Después crea de nuevo la imagen de macOS, como arriba. Sus tareas
+empiezan entonces con el entorno de un inicio de sesión, y encuentran
+Homebrew.
+
+En Windows el programa no se puede reemplazar mientras se ejecuta. Así
+que descomprime la nueva versión sin moverla, vacía el grupo, copia
+después los archivos nuevos sobre los viejos y arranca de nuevo la tarea
+del grupo, en PowerShell como administrador.
+
+    Push-Location C:\testpilot
+    .\testpilot.exe drain host.env pools\windows-hyperv.env
+    Pop-Location
+    Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
+    schtasks /run /tn testpilot-windows-hyperv
+
+Rehaz tus imágenes si lo piden las notas de la versión.
+
+Desinstalar Testpilot
+
+En Linux, un solo comando quita lo que instalaron los pasos de arriba, y
+quita la App de tu cuenta en GitHub, con los runner scale sets de los
+grupos de este anfitrión. Muestra lo que ha encontrado y pregunta antes,
+y deja Docker, QEMU y tus propias imágenes.
+
+    sudo testpilot remove
+
+En un Mac, detén el grupo y elimina lo que crearon los pasos de arriba.
+Tart, softnet y QEMU se quedan.
+
+    launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
+    rm ~/Library/LaunchAgents/testpilot.macos.plist
+    tart delete testpilot-macos
+    sudo rm -rf /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
+    sudo rm /usr/local/bin/testpilot
+    sudo chmod u-s "$(realpath "$(which softnet)")"
+    sudo chown "$USER" "$(realpath "$(which softnet)")"
+    sudo pmset -c sleep 1 disablesleep 0
+
+En Windows, en PowerShell como administrador, deja que el grupo termine
+sus tareas. Después, elimina su tarea programada y su carpeta. Hyper-V
+se queda.
+
+    cd C:\testpilot
+    .\testpilot.exe drain host.env pools\windows-hyperv.env
+    schtasks /delete /tn testpilot-windows-hyperv /f
+    cd \
+    Remove-Item -Recurse -Force C:\testpilot
+
+En un Mac y en Windows, elimina tú la App en GitHub, lo que también la
+quita de tu cuenta. En Settings de tu organización, o en los tuyos si es
+una cuenta personal, abre Developer settings y después GitHub Apps.
+Pulsa Edit junto a la App, abre Advanced y pulsa Delete GitHub App. En
+Linux, testpilot remove muestra la dirección de esa página.
+
+== 62c29f55 backends
+Un backend es el script que crea una máquina para cada tarea y después
+la elimina. Cada grupo indica el suyo en BACKEND.
+
+    docker.sh    contenedores Linux en Linux, listos en segundos
+    qemu.sh      máquinas Linux y Windows, en Linux o en un Mac
+    hyperv.ps1   máquinas Linux y Windows, en Windows
+    tart.sh      máquinas macOS y Linux, en un Mac
+
+Los contenedores son lo más rápido. Una máquina virtual es un ordenador
+completo en software, para tareas que necesitan Windows, macOS o más de
+lo que permite un contenedor.
+
+Las opciones de cada script están al principio del archivo. Para pasar
+un grupo a otro sistema, cambia BACKEND y su imagen, y reinícialo.
+
+Compartir un anfitrión
+
+Indica cuántas máquinas ejecuta un grupo a la vez, y qué recibe cada
+una.
+
+    SIZE=4
+    CPUS=2
+    MEMORY=4GB
+
+Este grupo puede usar 16 GB de memoria. Testpilot no inicia un grupo que
+podría agotar la del anfitrión, y le deja una décima parte. Da a todos
+los grupos el mismo LOG_DIR, pues así se encuentran.
+
+Docker limita la memoria y los procesos de un contenedor, pero no su
+disco, así que una tarea en un contenedor puede llenar el almacenamiento
+de Docker del anfitrión. El disco de una máquina virtual no pasa del
+tamaño de su imagen.
+
+Dos opciones más evitan que los grupos se estorben.
+
+    BASE_PORT   en qemu.sh, el primer puerto de red que usa un grupo
+    FIRST_CPU   en Linux, el primero de los núcleos que usa un grupo
+
+Un grupo ocupa un puerto por cada una de sus máquinas y uno más,
+contando desde BASE_PORT. qemu.sh no inicia ninguna máquina en un puerto
+en uso. En Linux, el cortafuegos solo deja que Testpilot llegue a una
+máquina por los puertos 2200 a 2999, así que mantén todos los grupos
+dentro de ellos.
+
+En un anfitrión que aparta núcleos con isolcpus, pon siempre FIRST_CPU,
+o cada máquina virtual usará un solo núcleo.
+
+Apple permite dos máquinas macOS a la vez en un Mac. Una tarea de macOS
+empieza con el entorno de un inicio de sesión, así que encuentra
+Homebrew y lo que la imagen defina para sus inicios de sesión.
+
+Compartir archivos
+
+Las tareas pueden dejarse archivos unas a otras en una carpeta del
+anfitrión. Crea una, y dásela a un grupo.
+
+    sudo install -d -m 1777 /srv/share
+
+    SHARE=/srv/share
+
+Las tareas de Linux la encuentran en /share, y las de macOS en
+/Volumes/My Shared Files/share. También puede ser almacenamiento externo
+montado en el anfitrión, como una unidad de red o un almacén de objetos.
+
+Cualquier tarea del grupo puede cambiar estos archivos, así que comparte
+solo entre tareas de confianza. Usa carpetas distintas para Docker y
+para máquinas virtuales. Haz que cron borre los antiguos.
+
+    0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
+
+Tareas que fallan
+
+testpilot why muestra qué salió mal en la última tarea que falló. Para
+conservar también las máquinas de esas tareas, indica cuántas en la
+configuración del grupo.
+
+    KEEP_FAILED=3
+
+Después, testpilot open abre una terminal en una copia de una de ellas.
+Cada copia tiene los archivos tal como los dejó la tarea, pero no sus
+programas en marcha. Si no puede abrir la terminal, termina con 125,
+como testpilot try.
+
+    testpilot why host.env pools/linux.env
+    testpilot open host.env pools/linux.env
+
+Ejecútalos con el usuario de Testpilot. Una máquina conservada puede
+contener los secretos de la tarea, y ocupa espacio en disco hasta que
+otras más nuevas la reemplazan. Con qemu.sh, una IMAGE nueva inutiliza
+las antiguas. hyperv.ps1 no conserva ninguna. Un Mac solo puede abrir
+una máquina macOS mientras ejecuta menos de dos.
+
+Lo que queda atrás
+
+Un grupo detenido a la fuerza, como cuando el anfitrión se queda sin
+corriente, deja atrás sus máquinas y sus discos. El grupo los elimina
+cuando vuelve a iniciarse, y lo dice. Solo elimina lo que creó él mismo,
+y nunca una máquina de testpilot try u open, ni una conservada.
+hyperv.ps1 lo hace en cada puesto cuando se inicia su siguiente runner.
+
+Inicio instantáneo
+
+En Linux, qemu.sh puede iniciar una máquina en unos dos segundos al
+reanudar una guardada.
+
+    RESUME=on
+
+El grupo guarda una máquina en LOG_DIR la primera vez, y de nuevo cuando
+cambia IMAGE. La imagen debe ser Linux, del mismo tipo que el anfitrión,
+con python3 y un usuario que pueda usar sudo. Las de build-qemu.sh lo
+son.
+
+Máquinas Arm
+
+Con qemu.sh, un anfitrión puede ejecutar máquinas de otro tipo, aunque
+despacio. Crea la imagen con ARCH, y pon el mismo ARCH en el grupo.
+
+    ARCH=arm64 images/build-qemu.sh vm_key arm64.qcow2
+
+Otros sistemas
+
+El runner de GitHub funciona en Linux, Windows y macOS. Para probar en
+cualquier otro, como FreeBSD, usa testpilot try. Consulta testpilot help
+agents.
+
+Tu propio backend
+
+Un backend puede ser cualquier programa. Testpilot lo inicia con estas
+variables, además de tu configuración.
+
+    TESTPILOT_NAME   un nombre para la máquina
+    TESTPILOT_KEY    la clave de un solo uso que necesita su runner
+    TESTPILOT_SLOT   su puesto en el grupo, contando desde 0
+    MEMORY_MB        la memoria de MEMORY, en MB
+    TESTPILOT_SWEEP  definida para la primera máquina tras iniciarse el
+                     grupo, que es cuando eliminar lo que dejó una
+                     ejecución anterior del grupo
+
+El runner termina cuando el programa sale. Tiene BOOT_TIMEOUT para
+imprimir Listening for Jobs, como hace el runner de GitHub. Si una tarea
+supera JOB_TIMEOUT, se le pide que pare y tiene dos minutos para
+limpiar. En Windows se cierra al instante.
+
+Para registrar qué imagen usó, imprime una línea como esta.
+
+    ::testpilot:: IMAGE_ID=sha256:1234
+
+Para conservar la máquina de una tarea que falló, imprime esta línea.
+Cuando quieras una terminal en ella, Testpilot ejecuta el backend con la
+palabra open y el mismo TESTPILOT_NAME.
+
+    ::testpilot:: KEPT=yes
+
+Para testpilot try, se ejecuta con la palabra try y un comando. Debe
+ejecutarlo en el shell de una máquina nueva, pasarle la entrada estándar
+y terminar como termine el comando. Si la máquina no arranca, con try o
+con open, debe terminar con 125, para que su fallo no se tome por el del
+comando.
+
+== 579c0466 services
+Un servicio es de donde vienen las tareas. Para cualquiera que no sea
+GitHub, instala Testpilot como muestra testpilot help setup, y pon en
+SERVICE uno de estos scripts en vez de conectar GitHub.
+
+    bitbucket.sh   Bitbucket Cloud
+    forgejo.sh     Forgejo 15 o posterior, como Codeberg
+    gitlab.sh      GitLab, en gitlab.com o en tu propio servidor
+    http.sh        cualquier servicio con una pequeña API web
+
+Tus tareas no ven las opciones que empiezan por SERVICE_.
+
+GitLab
+
+Crea un token de acceso en GitLab con los permisos create_runner y
+manage_runner. Su dueño debe ser propietario del grupo o proyecto de
+GitLab. Después, pon esto en host.env en lugar de las opciones de
+GitHub.
+
+    SERVICE=/opt/testpilot/services/gitlab.sh
+    SERVICE_URL=https://gitlab.com
+    SERVICE_TOKEN=glpat-0123456789abcdef
+    SERVICE_SCOPE=groups/1234
+
+SERVICE_SCOPE puede ser groups/ID, projects/ID, o instance para todo un
+servidor, que requiere un administrador. El anfitrión necesita curl y
+jq.
+
+Crea una imagen con el runner de GitLab.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
+
+Úsala en un grupo como muestra la sección de Forgejo, con gitlab.qcow2 y
+GUEST_CMD=/usr/local/bin/start-gitlab. Las tareas piden el grupo con
+tags, y las que no tienen ninguno se ignoran.
+
+    test:
+      tags: [self-hosted, linux]
+      script: make test
+
+Las tareas se ejecutan directamente en la máquina, así que image y
+services no hacen nada en un workflow. Testpilot no puede ver cuánto
+esperó una tarea.
+
+Las claves de GitLab sirven más de una vez. Una tarea que lea la clave
+de su máquina puede recoger otras con los mismos tags hasta que termine.
+Usa valores projects/ID distintos para los proyectos que no confían
+entre sí.
+
+Bitbucket
+
+Activa Pipelines en los ajustes de cada repositorio. Bitbucket pide
+antes la verificación en dos pasos en tu cuenta. Después crea un token
+de API con permisos en tu cuenta de Atlassian, en Seguridad, para la
+aplicación Bitbucket. Necesita los permisos read:runner:bitbucket y
+write:runner:bitbucket, y además read:workspace:bitbucket para un
+espacio de trabajo o read:repository:bitbucket para un repositorio.
+testpilot check lee el espacio de trabajo o el repositorio, crea un
+runner y lo borra, y transmite lo que diga Bitbucket si se niega. Su
+dueño debe ser administrador de ese espacio de trabajo o repositorio. El
+token caduca en la fecha que le pongas, y a partir de entonces el grupo
+no recibe runners. Después, pon esto en host.env en lugar de las
+opciones de GitHub.
+
+    SERVICE=/opt/testpilot/services/bitbucket.sh
+    SERVICE_TOKEN=ATATT0123456789abcdef
+    SERVICE_SCOPE=workspaces/my-team
+
+SERVICE_SCOPE puede ser workspaces/NAME o repositories/WORKSPACE/REPO.
+El anfitrión necesita curl y jq.
+
+Crea una imagen con el runner de Bitbucket.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
+
+Después, úsala en un grupo.
+
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=/usr/local/bin/start-bitbucket
+    BASE_PORT=2600
+    SIZE=2
+    LABELS=x64
+
+Los pasos piden el grupo con runs-on.
+
+    - step:
+        runs-on: [self.hosted, linux.shell, x64]
+        script:
+          - make test
+
+Bitbucket solo admite minúsculas, cifras y puntos en una etiqueta, así
+que My_Pool pasa a ser my.pool, y los nombres que solo se distinguen por
+otros caracteres acaban en la misma etiqueta. Añade self.hosted por su
+cuenta. Se reserva las etiquetas que empiezan por linux, macos, windows,
+bitbucket o atlassian. Testpilot las omite, también si son el nombre de
+un grupo o de un anfitrión, así que un paso no puede pedirlas. En su
+lugar todas las máquinas llevan linux.shell, la etiqueta de Bitbucket
+para un runner de Linux sin Docker. Bitbucket admite diez etiquetas
+propias, y 50 caracteres en una etiqueta y en el nombre de un runner,
+que es el anfitrión, el grupo, el puesto y seis más. Un grupo que se
+pasa no arranca, y dice por qué.
+
+Bitbucket no tiene un runner que acepte un solo paso. Por eso al runner
+de una máquina se le ordena parar cuando el trabajo propio de su paso ha
+terminado, y no acepta ningún otro. Eso depende de cómo se comporta la
+versión 8.0.0 del runner, que es la que recibe la imagen. Una máquina
+termina un runner que diga ser de otra, y uno que aun así acepte un
+segundo paso, y Testpilot da la máquina por fallida.
+
+Bitbucket da un paso por fallido al instante si no hay en línea ninguna
+máquina con sus etiquetas, y dice "Currently no online runner available
+that matches the required labels." Por eso un grupo para Bitbucket nunca
+deja ir a su última máquina en línea antes de que haya otra en línea.
+Una máquina cuyo paso ha terminado su trabajo mantiene el paso abierto
+hasta entonces, que no es nada de tiempo salvo que sea la última en
+línea. Ese paso se muestra en ejecución mientras arranca la siguiente
+máquina, y el paso que le sigue empieza entonces al instante. Hacen
+falta dos máquinas, así que SIZE debe ser 2 o más. Un paso sigue
+fallando si llega mientras el grupo está parado, se reinicia o se vacía,
+o cuando la última máquina en línea se pierde en mitad de un paso.
+
+Antes de que una máquina se vaya, a su runner se le deja la etiqueta
+linux.arm64 en lugar de las suyas, para que ningún paso tuyo vaya a un
+runner que está a punto de irse. Si además tienes runners propios de
+Bitbucket para ARM, da a sus pasos una etiqueta más que self.hosted y
+linux.arm64.
+
+Cada paso cuesta tres peticiones a Bitbucket. Atlassian permite a un
+usuario 1.000 por hora en las rutas de un repositorio, así que cuenta
+con 330 pasos por hora. Cuando Bitbucket ha recibido demasiadas, el
+grupo lo deja en paz un rato, como dice Servicios ocupados más abajo.
+Atlassian dice que un espacio de trabajo con sus runners gratuitos
+admite hasta 100, y cada puesto ocupa uno, así que mantén por debajo la
+suma de SIZE de todos tus grupos.
+
+Si una máquina se pierde en mitad de un paso, por ejemplo porque el
+paso supera JOB_TIMEOUT, Bitbucket lo muestra en ejecución hasta que
+pares su pipeline. Si cae un anfitrión entero, sus runners siguen en la
+lista, sus claves siguen sirviendo, y Bitbucket sigue dando pasos a los
+que estaban en línea. Esos pasos esperan hasta que pares sus pipelines.
+Cuando el grupo arranca de nuevo, cada puesto borra los runners que
+llevan su nombre. Por eso da a cada anfitrión un nombre propio, porque
+dos con el mismo nombre y grupo se borrarían los runners entre sí.
+testpilot remove nombra hasta veinte de los que un anfitrión ha dejado,
+y cuenta el resto.
+
+Los pasos se ejecutan directamente en la máquina, así que image no hace
+nada, y los pipes y services no funcionan. Las máquinas deben usar
+Linux. El runner de Bitbucket nombra el repositorio de un paso una vez
+que lo ha clonado, y solo conoce el paso por su ID. Así que testpilot
+status y los registros muestran ese ID como tarea, y dejan el
+repositorio en blanco si el paso no se clona. Testpilot no puede ver
+cuánto esperó un paso. Un runner no dice nada al conectarse, así que una
+máquina cuenta como arrancada medio minuto después, o cuando acepta un
+paso. Bitbucket Data Center no tiene Pipelines, así que Testpilot no
+tiene a qué conectarse.
+
+Las claves de Bitbucket sirven más de una vez. Un paso que saque del
+runner la clave de su máquina puede recoger otros con las mismas
+etiquetas hasta que la máquina desaparezca. Usa valores
+repositories/WORKSPACE/REPO distintos para los repositorios que no
+confían entre sí.
+
+Forgejo
+
+Crea un token de acceso en Forgejo. Después, pon esto en host.env en
+lugar de las opciones de GitHub.
+
+    SERVICE=/opt/testpilot/services/forgejo.sh
+    SERVICE_URL=https://codeberg.org
+    SERVICE_TOKEN=0123456789abcdef
+    SERVICE_SCOPE=orgs/my-org
+
+SERVICE_SCOPE puede ser orgs/NAME, repos/OWNER/REPO, user, o admin para
+todo el servidor. El anfitrión necesita curl y jq.
+
+Crea una imagen con el runner de Forgejo.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
+
+Después, úsala en un grupo.
+
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/forgejo.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=/usr/local/bin/start-forgejo
+    BASE_PORT=2500
+
+Las tareas se ejecutan directamente en la máquina, sin contenedores. El
+runner de Forgejo nombra el repositorio de una tarea pero no la tarea, y
+no dice si terminó bien. Por eso testpilot status y los registros dejan
+en blanco la tarea y el resultado, y KEEP_FAILED no hace nada.
+
+Si tu servicio git está en tu red local, las reglas del cortafuegos lo
+bloquean. Permítelo en /opt/testpilot/testpilot.nft, con esta línea
+encima de las reglas que descartan private4 en las cadenas forward y
+output.
+
+    ip daddr 192.168.1.5 tcp dport 443 accept
+
+Tu propio servicio
+
+Tu servicio responde a tres peticiones en SERVICE_URL. Cada una lleva
+SERVICE_TOKEN como token bearer.
+
+    GET /runners           responder con cualquier código de éxito
+    POST /runners          crear un runner con los campos name y labels del
+                           formulario, y responder con su clave en una línea
+    DELETE /runners/NAME   eliminar el runner, o responder 404 si ya no
+                           existe y 409 si está ocupado
+
+Un servicio que ha recibido demasiadas peticiones puede responder 429 y
+dar en Retry-After los segundos que quiere de calma. Testpilot lo deja
+tranquilo ese tiempo.
+
+La máquina usa la clave para recoger una tarea. Haz que cada clave sirva
+una sola vez, porque la tarea puede leerla.
+
+Tu imagen necesita un runner que entienda la clave. Haz que imprima
+estas líneas para que Testpilot sepa cómo va.
+
+    Listening for Jobs
+    Running job: test
+    Job test completed with result: Succeeded
+
+Para nombrar la tarea en testpilot status y en los registros, haz que
+imprima también estas.
+
+    ::testpilot:: REPOSITORY=my-org/app
+    ::testpilot:: JOB=test
+
+Tu propio script
+
+Para conectar de otra forma, pon en SERVICE un programa tuyo. Testpilot
+lo ejecuta con una de estas palabras.
+
+    start   crear un runner llamado TESTPILOT_NAME con las etiquetas de
+            TESTPILOT_LABELS, e imprimir su clave en una línea
+    stop    eliminar el runner con TESTPILOT_NAME y TESTPILOT_KEY, pero
+            fallar si está ocupado, salvo que TESTPILOT_GONE indique que
+            su máquina ya no funciona
+    check   probar la conexión e imprimir lo que encontró
+    setup   opcional, para testpilot setup my-script my-team. Crear la
+            conexión con el nombre indicado e imprimir las opciones que
+            necesita, una NAME=value por línea
+    left    opcional, para testpilot remove. Imprimir lo que el
+            anfitrión llamado TESTPILOT_HOST aún tiene en el servicio,
+            para que lo lea una persona, o nada
+    online  opcional. Terminar bien si el servicio da por fallida una
+            tarea cuando ningún runner del grupo está en línea, donde
+            la mayoría la deja esperando
+    pause   opcional, para un servicio así. Apartar las tareas nuevas
+            del runner con TESTPILOT_NAME y TESTPILOT_KEY, que sigue
+            con la que tiene
+
+TESTPILOT_NAME es el anfitrión, un punto, y después el grupo, el número
+del puesto y seis caracteres al azar con guiones entre ellos, como
+srv-a.linux-0-k3x9qd. Así que todo menos la última parte nombra un
+puesto, que tiene un solo runner cada vez.
+
+Tiene un minuto para cada palabra. Para check y para un stop con
+TESTPILOT_GONE es medio minuto, y setup no tiene límite. Puede imprimir
+64 KB, y otro tanto de errores. Debe salir con un error si algo va mal,
+o si no conoce la palabra. Eliminar un runner que ya no existe no es un
+error.
+
+Un grupo cuyo servicio responde a online nunca deja ir a su último
+runner en línea antes de que haya otro en línea, para que una tarea
+siempre encuentre uno. Para eso, haz que la máquina imprima esta línea
+cuando el trabajo propio de su tarea haya terminado, y que mantenga su
+runner en línea y ocupado hasta que termine su entrada estándar.
+
+    ::testpilot:: LEAVING
+
+Testpilot entonces pone el runner en pausa y cierra la entrada estándar
+de la máquina. Lo hace al instante si otro runner del grupo está en
+línea, y si no cuando lo esté, o al pasar BOOT_TIMEOUT. La tarea se
+muestra en ejecución durante ese tiempo. Un grupo así necesita un SIZE
+de 2 o más, y un backend que pase su entrada estándar a la máquina,
+como hacen qemu.sh y tart.sh.
+
+Servicios ocupados
+
+Un grupo hace como mucho 8 llamadas a la vez a su servicio, tenga los
+runners que tenga, y las demás esperan su turno. Vale para GitHub y para
+cada script, cuyo tiempo empieza cuando le llega el turno.
+
+Un servicio puede avisar de que ha recibido demasiadas llamadas. GitHub
+lo hace con una respuesta 403 o 429, y los scripts de services cuando el
+suyo responde 429. Testpilot no le envía nada hasta la hora que indique.
+Si no indica ninguna, espera un minuto, y el doble cada vez seguida,
+hasta una hora. Los runners nuevos esperan, y testpilot status los
+muestra como waiting. Las tareas en marcha siguen. Los demás comandos
+dicen cuánto pide el servicio, y terminan.
+
+Cada grupo lo aprende por su cuenta, con una llamada rechazada.
+
+Tu propio script también puede avisar. Haz que falle y que imprima esta
+línea entre sus errores, con los segundos de calma o sin nada tras el
+signo igual.
+
+    ::testpilot:: WAIT=30
+
+Los scripts de services comparten lib.sh, que debe estar en su misma
+carpeta.
+
+Flotas grandes en GitHub
+
+Testpilot hace dos llamadas a la API de GitHub por tarea. Una pide su
+runner, y otra pregunta cuánto esperó la tarea. GitHub permite a una App
+al menos 5000 llamadas por hora, y manda esperar a la que hace muchas en
+poco tiempo, como explica Servicios ocupados.
+
+Una flota que necesita más puede recibir sus tareas por un runner scale
+set, como hace Actions Runner Controller, del propio GitHub. Actívalo en
+el archivo de un grupo, o en host.env para todos.
+
+    GITHUB_SCALE_SET=on
+
+El grupo mantiene tantas máquinas en espera como antes. Ahora tiene una
+conexión abierta con GitHub, aparte de sus 8 llamadas. Por ella GitHub
+le ofrece tareas, tantas como máquinas tiene, y le dice cuándo empieza y
+termina cada una. Un grupo que se vacía con drain no acepta más, y uno
+sin ninguna máquina lista suelta la conexión hasta que la tiene, para
+que GitHub le ofrezca las tareas que esperaron. Así no se pregunta nada
+por tarea, y la API recibe como mucho unas pocas llamadas por hora. Cada
+runner sigue costando una llamada, al servicio que ejecuta Actions. Solo
+funciona con GitHub.
+
+En GitHub el grupo es un runner scale set con el nombre del anfitrión y
+del grupo, con un punto entre ellos, como testpilot-srv-a.linux. Sus
+etiquetas son las del grupo y ese nombre, así que los flujos de trabajo
+no cambian, y una tarea también puede pedir el grupo por su nombre.
+
+    runs-on: [self-hosted, linux, x64]
+    runs-on: testpilot-srv-a.linux
+
+Una tarea que espera mientras el grupo activa o desactiva esto se
+ejecuta cuando el grupo vuelve. Un grupo con scale set y otro sin él,
+con las mismas etiquetas, se reparten las tareas como dos grupos
+cualesquiera. testpilot check antes crea y elimina un scale set de
+prueba, para probar que la App puede, y muestra las etiquetas del scale
+set del grupo, o las que tendrá cuando el grupo arranque.
+
+GitHub Enterprise Server guarda las etiquetas de un scale set solo si su
+opción DistributedTask.AllowRunnerScaleSetCustomLabels está activada.
+Sin ella el grupo no crea ningún scale set, y testpilot check lo dice.
+
+Un grupo que se detiene deja su scale set en GitHub, para que las tareas
+puedan esperarlo. Un grupo que arranca con GITHUB_SCALE_SET en off
+elimina el que creó, y en Linux testpilot remove también lo elimina. Un
+scale set que hizo otro programa se deja como está, aunque tenga el
+mismo nombre. Un anfitrión se nombra por su nombre hasta el primer
+punto, así que da a cada anfitrión un nombre propio, porque dos como
+ci1.east y ci1.west tomarían un mismo scale set para cada grupo del
+mismo nombre.
+
+GitHub deja que un solo programa escuche un scale set. El grupo anota su
+conexión en LOG_DIR, en un archivo como linux.session, para que un grupo
+al que mataron pueda cerrar la antigua al arrancar de nuevo, y anota su
+scale set en linux.scale-set. Con LOG_DIR=off no puede. Sus máquinas
+arrancan, pero no reciben tareas hasta que GitHub suelta por sí mismo la
+conexión antigua, y un grupo que desactiva la opción deja su scale set.
+
+== 1263f96e images
+Cada tarea parte de una imagen. Recibe una copia, así que la imagen
+nunca cambia.
+
+Rehaz las tuyas más o menos cada mes, con --no-cache si usas Docker.
+GitHub deja de enviar tareas a los runners antiguos, y Testpilot avisa
+en su registro cuando una imagen tiene uno.
+
+Ejecuta estos comandos en la carpeta que descargaste, como muestra
+testpilot help setup.
+
+Contenedores Linux
+
+    docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
+    docker network create -o com.docker.network.bridge.name=tp0 testpilot
+
+Más herramientas
+
+    docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
+
+Esto añade herramientas que esperan las tareas escritas para los runners
+de GitHub, como Maven, Node y un navegador. Créala después de la
+anterior, y pon su nombre en IMAGE. Para máquinas Linux, añade
+images/guest/setup-tools.sh al final del comando de abajo.
+
+Máquinas Linux
+
+Ejecuta esto en un anfitrión Linux, desde la carpeta que descargaste.
+Crea la imagen y arranca un pool que la usa.
+
+    sudo apt-get install -y qemu-system-x86 qemu-utils
+    sudo mkdir -p /var/lib/testpilot/images
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo chown testpilot /etc/testpilot/vm_key
+    sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
+    sudo systemctl enable --now testpilot@linux-vm
+
+Para una imagen propia, da otro archivo a build-qemu.sh y ponlo en
+IMAGE.
+
+Máquinas macOS
+
+Ejecuta esto en un Mac, y pon el nombre en IMAGE.
+
+    images/build-tart.sh vm_key testpilot-macos
+
+Ambos crean la clave si no tienes una. Para instalar lo que necesitan
+tus tareas, añade un script tuyo al final del comando. Ejecútalo de
+nuevo cuando quieras rehacer la imagen.
+
+Máquinas Windows
+
+    1. Instala Windows en un disco qcow2, con los controladores virtio
+       conectados.
+    2. Copia images/guest dentro. En PowerShell como administrador, ejecuta
+       setup-windows.ps1 con tu clave pública después de -PublicKey.
+    3. Instala lo que necesitan tus tareas y apágala.
+    4. Pon el archivo en IMAGE.
+
+Si aún no tienes una clave, crea una.
+
+    ssh-keygen -t ed25519 -N '' -f vm_key
+
+Otros sistemas Linux
+
+    1. Instala el sistema en un disco qcow2, con un usuario llamado runner
+       que tenga sudo sin contraseña.
+    2. Copia images/guest dentro, y ejecuta setup-unix.sh con tu clave
+       pública.
+    3. Apágala y pon el archivo en IMAGE.
+
+Hyper-V
+
+Hyper-V usa los mismos discos, guardados como .vhdx. Linux necesita
+además los servicios de integración de Hyper-V.
+
+Dispositivos de Apple
+
+La imagen de macOS trae simuladores de iPhone, iPad, Apple Watch, Apple
+TV y Vision Pro. Indica uno en tu tarea.
+
+    - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
+
+Esto los muestra todos.
+
+    xcrun simctl list devices available
+
+Android
+
+Android necesita un anfitrión Linux con virtualización anidada. Guarda
+esto como android.sh.
+
+    #!/bin/bash
+    set -e
+    sudo apt-get update
+    sudo apt-get install -y openjdk-21-jre-headless unzip libpulse0 libnss3 libxkbfile1 libx11-6 libgl1
+    sudo usermod -aG kvm runner
+    mkdir -p ~/android/cmdline-tools && cd ~/android/cmdline-tools
+    repo=https://dl.google.com/android/repository
+    zip=$(curl -fsSL $repo/repository2-3.xml | grep -o 'commandlinetools-linux-[0-9]*_latest.zip' | sort -V | tail -1)
+    curl -fsSL -o tools.zip $repo/$zip && unzip -q tools.zip && mv cmdline-tools latest
+    system='system-images;android-34;default;x86_64'
+    yes | latest/bin/sdkmanager --licenses >/dev/null || true
+    for part in platform-tools emulator "$system"; do
+      latest/bin/sdkmanager "$part" || latest/bin/sdkmanager "$part"
+    done
+    echo no | latest/bin/avdmanager create avd -n phone -k "$system"
+
+La línea con sdkmanager --licenses acepta en tu nombre las licencias de
+Google para el SDK de Android. Léelas antes con sdkmanager --licenses a
+solas, ya que el SDK no se instala sin ellas.
+
+Crea la imagen y úsala en un grupo de qemu.sh.
+
+    images/build-qemu.sh vm_key android.qcow2 android.sh
+
+Inicia el teléfono en tu tarea antes de probar.
+
+    - run: |
+        ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot >emulator.log 2>&1 &
+        until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
+
+Para una tele, un reloj o un coche, elige otro sistema de sdkmanager
+--list.
+
+Navegadores
+
+Las herramientas adicionales incluyen Chrome, en x64 y en ARM. Cada
+tarea recibe uno nuevo, con el nombre chromium.
+
+    - run: chromium --headless --screenshot=page.png https://example.com
+
+Playwright y Puppeteer también pueden usarlo, en
+/usr/local/bin/chromium.
+
+Tareas más rápidas
+
+Pon las herramientas y bibliotecas de tu proyecto en su imagen. Esta es
+una para Rust.
+
+    FROM testpilot/runner-linux
+    ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
+    RUN sudo apt-get update && sudo apt-get install -y build-essential
+    RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+    COPY --chown=runner:runner . /home/runner/project
+    RUN cd /home/runner/project && cargo test --locked --no-run
+    RUN rm -rf /home/runner/project
+
+Usa el mismo comando de cargo que tus tareas, para que lo encuentren
+todo ya compilado. Después, pon el nuevo nombre en IMAGE y deja que cron
+la rehaga cada noche.
+
+    0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
+
+Créala solo desde tu rama principal, porque lo que hay en la imagen
+llega a todas las tareas.
+
+Descargas más rápidas
+
+Pon también un clon de tu proyecto en la imagen, donde actions/checkout
+lo encontrará. Así cada tarea descarga solo lo que ha cambiado desde
+entonces.
+
+    FROM testpilot/runner-linux
+    RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
+
+La carpeta es el nombre del repositorio, dos veces. En la imagen de una
+máquina virtual es ~/actions-runner/_work/app/app. Créala con
+--no-cache, para que el clon sea nuevo cada vez.
+
+La imagen contiene entonces tu código, así que resérvala, junto con su
+grupo, a quienes puedan leerlo. Un repositorio privado necesita un token
+para clonarse. Pásalo como secreto de compilación, para que no quede en
+la imagen.
+
+Muchos anfitriones
+
+Crea la imagen en un anfitrión y súbela a tu registro.
+
+    docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
+
+Pon ese nombre en IMAGE en todos, y deja que cron la descargue en cada
+anfitrión. Solo se descargan las capas que cambiaron, y cada tarea
+empieza con todo listo.
+
+    30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
+
+Caché
+
+La caché de GitHub funciona tal cual, y la comparten todas tus máquinas.
+Si necesitas una más grande, usa una acción que la guarde en un bucket.
+
+Las tareas en las que confías también pueden compartir una carpeta.
+Consulta testpilot help backends.
+
+== 4a663dd7 labels
+Las etiquetas deciden qué tareas recibe un runner. Una tarea pone las
+que necesita en su archivo de flujo de trabajo, y va a cualquier runner
+libre que las tenga todas.
+
+    runs-on: [self-hosted, linux, x64]
+
+Los runners tienen las etiquetas de LABELS de su grupo, además de
+self-hosted, el nombre del anfitrión y el del grupo.
+
+Da a un grupo especial una sola etiqueta propia.
+
+    pools/linux.env      LABELS=linux,x64
+    pools/linux-vm.env   LABELS=vm
+
+Ahora las tareas normales se ejecutan en contenedores, y una tarea puede
+pedir una máquina virtual.
+
+    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, vm]
+
+Errores comunes
+
+Una tarea que solo pide self-hosted puede acabar en cualquier grupo.
+
+Una tarea que pide linux y vm espera para siempre, porque ningún grupo
+tiene las dos.
+
+Un grupo de máquinas virtuales que también tiene linux y x64 se llena de
+tareas normales.
+
+Un grupo llamado linux tiene la etiqueta linux, diga lo que diga LABELS.
+
+Un grupo con GITHUB_SCALE_SET=on recibe las mismas tareas por sus
+etiquetas, y una tarea también puede nombrar su scale set, como dice
+Flotas grandes en GitHub en testpilot help services.
+
+== 47e28430 logs
+Testpilot registra cada runner en LOG_DIR, con una carpeta por día.
+
+    2026-12-09/runs.jsonl                 un registro por runner
+    2026-12-09/srv-a.linux-0-k3x9q2.log   todo lo que imprimió ese runner
+
+testpilot history muestra los últimos, y testpilot why explica uno que
+falló. Para más, usa jq.
+
+    cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
+    cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
+
+Esto encuentra las tareas inestables, que fallaron y pasaron en el mismo
+commit.
+
+    cat logs/*/runs.jsonl | jq -s 'map(select(.job)) | group_by([.repository, .workflow, .job, .sha]) | map(select(map(.result) | contains(["Failed", "Succeeded"])) | .[0] | {repository, job, sha})'
+
+Paneles
+
+Testpilot no tiene un panel. Sus registros son líneas de JSON, igual que
+lo que imprime testpilot status --json, y casi cualquier herramienta de
+registros puede leerlos. Ejecuta la tuya con el usuario de Testpilot, ya
+que nadie más puede ver los archivos.
+
+Los registros
+
+Cada registro dice qué se ejecutó, dónde y cómo terminó. Estos campos
+son menos evidentes.
+
+    queue_ms   cuánto esperó la tarea, si la App puede leer Actions o
+               el grupo tiene un scale set
+    boot_ms    cuánto tardó la máquina en arrancar
+    idle_ms    cuánto esperó una tarea
+    job_ms     cuánto duró la tarea
+    expired    si se reemplazó por pasar IDLE_TIMEOUT inactivo
+    image_id   qué versión de la imagen usó
+    runner_version   qué versión del runner de GitHub tenía
+    kept       si se conservó la máquina de una tarea que falló
+
+La propia máquina informa de qué tarea ejecutó, así que toma el
+repositorio, el commit y demás como una pista. El resto viene de
+Testpilot y GitHub.
+
+Controlar los registros
+
+El registro de un runner puede llegar a LOG_SIZE. Lo que imprima de más
+se omite, y el registro lo dice. Todos juntos pueden ocupar LOG_TOTAL, y
+después se eliminan los más antiguos. También se eliminan los
+anteriores a LOG_RETENTION.
+
+    LOG_SIZE=512MB
+    LOG_TOTAL=10GB
+    LOG_RETENTION=30d
+
+Los registros son texto, así que cualquier herramienta puede buscar en
+ellos o archivarlos. Para conservar un día, guarda su carpeta.
+
+    grep -r "went wrong" logs/2026-12-*
+    tar -czf 2026-12-09.tar.gz logs/2026-12-09
+
+== b3c4b1f7 security
+Cada tarea recibe su propia máquina, que se elimina después salvo que
+KEEP_FAILED diga lo contrario. Nada pasa a la siguiente tarea.
+
+Tus secretos se quedan con Testpilot. Una tarea solo ve su propia clave,
+que sirve una vez, salvo en GitLab y Bitbucket. Da a cada anfitrión su
+propia clave de la GitHub App, para poder cortar el acceso a uno sin
+afectar a los demás.
+
+Testpilot no abre puertos. En Linux, un cortafuegos que se carga con
+cada grupo también aísla las tareas de tu red local y, en contenedores,
+unas de otras. En un Mac, --net-softnet en TART_ARGS hace ambas cosas.
+En Windows, da a las máquinas un conmutador propio y bloquéale la red
+local en el Firewall de Windows.
+
+Los repositorios privados son lo más seguro. En uno público, cualquiera
+puede abrir una pull request con código que ejecutar. En la
+configuración de Actions en GitHub, exige aprobación para todos los
+colaboradores externos, y lee su código antes de aprobarlo.
+
+Quien esté en el grupo docker controla todo el anfitrión. Docker sin
+root lo evita.
+
+== e0908c45 agents
+Los agentes y las personas pueden probar su trabajo antes de subirlo.
+Testpilot copia la carpeta en la que están a una máquina nueva, ejecuta
+allí un comando y elimina la máquina.
+
+Antes, instala Testpilot y crea una imagen, como muestra testpilot help
+setup. No hace falta conectar GitHub.
+
+    testpilot try pools/linux.env make test
+
+Termina igual que el comando. Los archivos que git ignora no se envían,
+y la carpeta no cambia. JOB_TIMEOUT es lo máximo que puede tardar.
+
+Cuando el fallo es de Testpilot, termina con 125 y dice por qué. Es el
+caso de un anfitrión sin memoria libre, una máquina que no arranca, una
+carpeta que no está en git y un comando que supera JOB_TIMEOUT. Un
+comando que termina con 125 por su cuenta se ve igual. Pocos lo hacen,
+y los que lo hacen, como timeout y docker run, también quieren decir
+que no se probó nada.
+
+Las palabras tras el archivo del pool son una sola línea para el shell
+de la máquina, como con ssh. Pon toda la línea entre comillas para
+conservar lo que lleva dentro.
+
+    testpilot try pools/linux.env 'make test && make lint'
+
+Decírselo a un agente
+
+Pon esto, en el idioma que quieras, donde tu agente busque
+instrucciones, como AGENTS.md.
+
+    Before you push, run testpilot try pools/linux.env make test. An
+    exit status of 125 means the test could not run, not that it failed.
+
+Muchos a la vez
+
+Con docker.sh, los agentes pueden probar a la vez tantas cosas como
+quepan en el anfitrión. Con qemu.sh, cada grupo prueba una a la vez.
+
+Cualquier sistema
+
+Funciona con cualquier sistema al que llegues por SSH, tenga o no runner
+de GitHub. FreeBSD es uno. Instálalo en un disco qcow2, con un usuario
+llamado runner que acepte tu clave. Apágalo y crea un archivo de grupo
+para él. No hace falta iniciar el grupo.
+
+    POOL=freebsd
+    LABELS=freebsd
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/freebsd.qcow2
+    SSH_KEY=vm_key
+
+    testpilot try freebsd.env make test
+
+Seguridad
+
+El comando ve los archivos que envías y nada más de lo tuyo. Con
+docker.sh tiene la misma red que las tareas del grupo. Con qemu.sh en
+Linux, el cortafuegos reconoce una máquina por el usuario que la inició.
+Así que solo aísla el comando del anfitrión y de tu red local cuando lo
+ejecuta el usuario testpilot. El cortafuegos se carga cuando se inicia
+un grupo, y antes no aísla nada.
+
+El agente se ejecuta fuera de la máquina, como quien lo inició. Quien
+puede usar Docker controla todo el anfitrión, así que es mejor Docker
+sin root o qemu.sh. hyperv.ps1 aún no puede probar cosas.
+
+== 1212ce8a badge
+Muestra que tus pruebas se ejecutan en Testpilot. Ambas opciones son
+para GitHub y solo cuentan las tareas de tus propios runners.
+
+En tu README
+
+Añade esta línea con tu repositorio y tu archivo de flujo de trabajo.
+Funciona con repositorios públicos.
+
+    [![Testpilot](https://badge.testpilot.ci/owner/repo/test.yml)](https://testpilot.ci)
+
+El punto sigue tu rama principal por sí solo.
+
+    green    verde, pasaron
+    yellow   amarillo, se están ejecutando
+    red      rojo, alguna falló
+    gray     gris, ninguna se ejecutó en Testpilot
+
+En tus pull requests
+
+Instala esta App para añadir una fila de Testpilot a las comprobaciones
+de cada commit.
+
+    https://github.com/apps/testpilot-ci
+
+GitHub muestra su propio logo junto a cada tarea, sea cual sea la
+máquina. Esta fila cuenta las que se ejecutaron en las tuyas.
+
+GitHub también avisa a nuestro servidor cuando tus tareas empiezan y
+terminan, para que pueda añadir la fila. No puede ver tu código.
