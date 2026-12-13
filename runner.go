@@ -35,7 +35,7 @@ var maxPrinted int64 = 10 << 20
 func (p *pool) keepAlive(ctx context.Context, n int) {
 	cfg, failures := p.cfg, 0
 	for ctx.Err() == nil && p.draining.Err() == nil {
-		name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, n, strings.ToLower(rand.Text()[:6]))
+		name := runnerName(cfg, n)
 		err := p.once(ctx, name, n)
 		// A job that ran too long says nothing about the backend.
 		if err == nil || err == errTimeout || ctx.Err() != nil {
@@ -66,10 +66,28 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 	p.set(n, slot{State: "stopped", Since: time.Now()})
 }
 
+// runnerName names a runner for a slot. A service can tell a slot's runners
+// by all of the name but the characters of chance that end it. Neither a
+// host's name nor a pool's has a dot, so no two of them make the same start.
+func runnerName(cfg config, slot int) string {
+	return fmt.Sprintf("%s.%s-%d-%s", cfg.Host, cfg.Pool, slot, strings.ToLower(rand.Text()[:6]))
+}
+
 // once registers a runner, runs the backend for it, and tidies up after it.
 func (p *pool) once(ctx context.Context, name string, n int) error {
 	cfg, svc := p.cfg, p.svc
 	p.set(n, slot{State: "starting", Since: time.Now(), Runner: name})
+	// A machine that must not go offline by itself waits for its standard
+	// input to end, which is when the pool closes let.
+	var in, let *os.File
+	if p.keeps {
+		var err error
+		if in, let, err = os.Pipe(); err != nil {
+			return err
+		}
+		defer in.Close()
+		defer let.Close()
+	}
 	done, err := p.turn(ctx)
 	if err != nil {
 		return err
@@ -89,14 +107,31 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, cfg.LogSize, r)
 	slog.Info("runner started", "runner", name)
-	var limit *time.Timer
-	printed := int64(0)
-	err = backend(ctx, cfg, name, reg.key, n, func(s string) {
+	var limit, wait *time.Timer
+	printed, leaving := int64(0), false
+	err = backend(ctx, cfg, name, reg.key, n, in, func(s string) {
 		r.line(s)
 		if limit == nil && !r.job.IsZero() {
 			limit = time.AfterFunc(cfg.Timeout, func() { stop(errTimeout) })
 		}
 		p.set(n, r.slot())
+		if p.keeps && !leaving && strings.Contains(s, leaveLine) {
+			leaving = true
+			p.waits(n, func() {
+				if done, err := p.turn(ctx); err == nil {
+					err = svc.(dropper).Pause(ctx, reg)
+					done()
+					if err != nil {
+						slog.Warn("could not keep new jobs from a runner that is going", "runner", name, "err", err)
+					}
+				}
+				let.Close()
+			})
+			// No machine waits longer than another may take to start.
+			if cfg.Boot > 0 {
+				wait = time.AfterFunc(cfg.Boot, func() { p.free(n) })
+			}
+		}
 		log.line(s)
 		// Both count what is written, as a line costs more than its own
 		// length and a job may print empty ones without end.
@@ -109,6 +144,9 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	})
 	if limit != nil {
 		limit.Stop()
+	}
+	if wait != nil {
+		wait.Stop()
 	}
 	cause := context.Cause(ctx)
 	switch cause {
@@ -186,13 +224,17 @@ func (p *pool) retire(ctx context.Context, stop context.CancelCauseFunc, reg run
 		}
 	}
 	for ctx.Err() == nil && state() != "busy" {
-		if done, err := p.turn(ctx); err == nil {
-			err = p.svc.Stop(ctx, reg)
-			done()
-			if err == nil {
-				stop(cause)
-				return
+		// An idle runner that is the last one online is not replaced.
+		if cause != errExpired || p.spare(n) {
+			if done, err := p.turn(ctx); err == nil {
+				err = p.svc.Stop(ctx, reg)
+				done()
+				if err == nil {
+					stop(cause)
+					return
+				}
 			}
+			p.stays(n)
 		}
 		select {
 		case <-ctx.Done():
@@ -211,7 +253,8 @@ func after(d time.Duration) <-chan time.Time {
 
 // backend runs the backend script, passing each line it prints to onLine. Once
 // ctx is cancelled it stops everything the script started, not just the script.
-func backend(ctx context.Context, cfg config, name, key string, slot int, onLine func(string)) error {
+// in is its standard input, if it is to have one.
+func backend(ctx context.Context, cfg config, name, key string, slot int, in *os.File, onLine func(string)) error {
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
@@ -221,6 +264,9 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, onLine
 	cmd := command(ctx, cfg.Run)
 	cmd.Env = backendEnv(cfg, name, key, slot)
 	cmd.Stdout, cmd.Stderr = pw, pw
+	if in != nil {
+		cmd.Stdin = in
+	}
 	ownGroup(cmd)
 	cmd.WaitDelay = 2 * time.Minute
 

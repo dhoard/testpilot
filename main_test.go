@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -683,7 +684,8 @@ func TestRunRecord(t *testing.T) {
 }
 
 // testpilot status names the repository and the job as the records do, from
-// what the runner of each service prints. Forgejo's names no job.
+// what the runner of each service prints. Forgejo's names no job, and
+// Bitbucket's knows a step only by its ID.
 func TestSlotNamesAsRecord(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the guest scripts need bash")
@@ -694,6 +696,11 @@ func TestSlotNamesAsRecord(t *testing.T) {
 		"run.sh":         `echo "Running job: build"; GITHUB_REPOSITORY=acme/api GITHUB_JOB=build "$ACTIONS_RUNNER_HOOK_JOB_STARTED"; sleep 2`,
 		"gitlab-runner":  `echo 'level=info msg="Checking for jobs... received" job=7 repo_url="https://gitlab.example.com/acme/team/api.git" job_name="build all"'`,
 		"forgejo-runner": `echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://forgejo.example.com"'`,
+		"java": `for a; do case $a in *directory.working=*) clone=${a#*=}/u-1/build/.git ;; esac; done
+			mkdir -p "$clone"; printf '[remote "origin"]\n\turl = http://bitbucket.org/acme/api\n' > "$clone/config"
+			echo '[2026-12-11 12:23:00,117] Runner version: 8.0.0'
+			echo '[2026-12-11 12:23:10,637] Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-1}}'
+			echo '[2026-12-11 12:23:12,347] Updating step progress to BUILDING.'`,
 	} {
 		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+prints+"\n"), 0o755)
 	}
@@ -701,6 +708,7 @@ func TestSlotNamesAsRecord(t *testing.T) {
 		{"start-runner", "jit", "acme/api", "build"},
 		{"start-gitlab", "7 tok https://gitlab.example.com", "acme/team/api", "build all"},
 		{"start-forgejo", "7 u-u tok https://forgejo.example.com self-hosted", "acme/api", ""},
+		{"start-bitbucket", "u-1 id-1 sec-1 w-w r-r", "acme/api", "s-1"},
 	} {
 		cmd := exec.Command("bash", filepath.Join(here, c.script))
 		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin,
@@ -1578,6 +1586,55 @@ func TestPassing(t *testing.T) {
 }
 
 // A backend says so at once if it cannot read the key to its guests.
+// A guest command gets its key, and then the backend's own standard input,
+// whose end it can wait for. One that does not wait is not held up.
+func TestGuestRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	run := func(guest string) (*exec.Cmd, io.WriteCloser, *bufio.Reader) {
+		cmd := exec.Command("bash", "-c", ". backends/lib.sh; guest() { "+guest+"; }; guest_run; echo over")
+		cmd.Env = append(os.Environ(), "TESTPILOT_KEY=the key")
+		in, _ := cmd.StdinPipe()
+		out, _ := cmd.StdoutPipe()
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return cmd, in, bufio.NewReader(out)
+	}
+	cmd, in, out := run(`read -r key; echo "got $key"; cat >/dev/null; echo released`)
+	if line, _ := out.ReadString('\n'); line != "got the key\n" {
+		t.Fatalf("the guest command got %q", line)
+	}
+	released := make(chan string)
+	go func() { line, _ := out.ReadString('\n'); released <- line }()
+	select {
+	case line := <-released:
+		t.Fatalf("the guest command went on to %q while standard input was open", line)
+	case <-time.After(300 * time.Millisecond):
+	}
+	in.Close()
+	if line := <-released; line != "released\n" {
+		t.Errorf("after standard input ended the guest command printed %q", line)
+	}
+	cmd.Wait()
+
+	cmd, in, out = run(`read -r key; echo "got $key"`)
+	defer in.Close()
+	out.ReadString('\n')
+	over := make(chan string)
+	go func() { line, _ := out.ReadString('\n'); over <- line }()
+	select {
+	case line := <-over:
+		if line != "over\n" {
+			t.Errorf("after the guest command it printed %q", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a guest command that had ended was waited for, as standard input was open")
+	}
+	cmd.Process.Kill()
+}
+
 func TestKeyCheck(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the backends need bash")
@@ -2002,11 +2059,16 @@ func TestServices(t *testing.T) {
 		t.Skip("the scripts need bash")
 	}
 	keys := map[string]string{
-		"http.sh":    "key srv-a-linux-0-abc self-hosted,my label",
-		"forgejo.sh": "7 u-u tok URL self-hosted my label",
-		"gitlab.sh":  "7 tok URL",
+		"http.sh":      "key srv-a-linux-0-abc self-hosted,my label",
+		"forgejo.sh":   "7 u-u tok URL self-hosted my label",
+		"gitlab.sh":    "7 tok URL",
+		"bitbucket.sh": "u-1 id-1 sec-1 w-w",
 	}
-	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7"}
+	scopes := map[string]string{"forgejo.sh": "orgs/acme", "gitlab.sh": "groups/7", "bitbucket.sh": "workspaces/acme"}
+	// The ones that fail a job when no runner is online.
+	drops := map[string]bool{"bitbucket.sh": true}
+	// A service with a fake of its own, which is stricter than the shared one.
+	fakes := map[string]*fakeService{"bitbucket.sh": &newBitbucket(t, scopes["bitbucket.sh"]).fakeService}
 	paths, _ := filepath.Glob("services/*.sh")
 	// lib.sh is what the others share.
 	paths = slices.DeleteFunc(paths, func(p string) bool { return filepath.Base(p) == "lib.sh" })
@@ -2020,9 +2082,12 @@ func TestServices(t *testing.T) {
 	defer wg.Wait()
 	for _, path := range paths {
 		wg.Go(func() {
-			fake := newService(t)
+			fake := fakes[filepath.Base(path)]
+			if fake == nil {
+				fake = newService(t)
+			}
 			url, busy := fake.url, &fake.busy
-			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)]}}
+			s := script{path: path, env: []string{"SERVICE_URL=" + url + "/", "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + scopes[filepath.Base(path)], "TMPDIR=" + t.TempDir()}}
 			ctx := t.Context()
 
 			// A service that has had too many requests is left alone for as
@@ -2077,6 +2142,9 @@ func TestServices(t *testing.T) {
 			if _, err := s.Check(ctx); err != nil {
 				t.Errorf("%s check gave %v", path, err)
 			}
+			if got, want := s.Drops(ctx), drops[filepath.Base(path)]; got != want {
+				t.Errorf("%s says %v when asked whether it drops jobs, want %v", path, got, want)
+			}
 			s.env[1] = "SERVICE_TOKEN=wrong"
 			if _, err := s.Start(ctx, "x", nil); err == nil {
 				t.Errorf("%s start accepted a bad token", path)
@@ -2122,5 +2190,165 @@ func TestForgejoNotFound(t *testing.T) {
 	_, err := s.Check(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "Actions is turned on") || !strings.Contains(err.Error(), "repos/acme/api") {
 		t.Errorf("check gave %v", err)
+	}
+}
+
+// A dropService fails a job when none of its runners is online. Its machines
+// and it write what happens to its runners into one file, in order.
+type dropService struct{ events string }
+
+func (d *dropService) note(what string, r runner) {
+	f, _ := os.OpenFile(d.events, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	fmt.Fprintln(f, what, r.name)
+	f.Close()
+}
+
+func (d *dropService) Start(ctx context.Context, name string, labels []string) (runner, error) {
+	return runner{name: name, key: "key"}, nil
+}
+
+func (d *dropService) Stop(ctx context.Context, r runner) error {
+	if !r.gone {
+		d.note("down", r)
+	}
+	return nil
+}
+
+func (d *dropService) Check(ctx context.Context) (string, error) { return "ok", nil }
+func (d *dropService) Drops(ctx context.Context) bool            { return true }
+func (d *dropService) Pause(ctx context.Context, r runner) error { d.note("pause", r); return nil }
+
+// said returns the events so far, and fails if they show a moment with no
+// runner online after the first came, or a machine that went unpaused.
+func (d *dropService) said(t *testing.T) []string {
+	t.Helper()
+	b, _ := os.ReadFile(d.events)
+	events := strings.Fields(strings.ReplaceAll(string(b), " ", ":"))
+	online := map[string]bool{}
+	for i, e := range events {
+		what, name, _ := strings.Cut(e, ":")
+		switch what {
+		case "up":
+			online[name] = true
+		case "down", "left":
+			// One that never came online is stopped too.
+			delete(online, name)
+		}
+		if len(online) == 0 && slices.Contains(events[:i], "up:"+name) {
+			t.Fatalf("no runner was online after %q\n%s", e, b)
+		}
+		if what == "left" && !slices.Contains(events[:i], "pause:"+name) {
+			t.Fatalf("%s went before new jobs were kept from it\n%s", name, b)
+		}
+	}
+	return events
+}
+
+// dropPool runs a pool of two for a dropService, whose machines run the
+// script. UP in it brings a machine's runner online. JOB gives it a job, at
+// the end of which it prints that it is leaving, and goes when its standard
+// input ends.
+func dropPool(t *testing.T, script string, tweak func(*config)) (*pool, *dropService, chan error) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	d := &dropService{events: filepath.Join(t.TempDir(), "events")}
+	job := `echo "Running job: test"; sleep 0.2; echo "::testpilot:: LEAVING"; cat >/dev/null; echo "left $TESTPILOT_NAME" >> ` + d.events + `; echo "Job test completed with result: Succeeded"`
+	up := `echo "up $TESTPILOT_NAME" >> ` + d.events + `; echo "Listening for Jobs"`
+	cfg := testConfig(writeScript(t, strings.NewReplacer("UP", up, "JOB", job).Replace(script), ""))
+	cfg.Size, cfg.LogDir = 2, ""
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	p := newPool(cfg, d)
+	done := make(chan error, 1)
+	go func() { done <- p.run(t.Context()) }()
+	return p, d, done
+}
+
+// The machines of a pool whose service drops jobs all finish at once, over
+// and over, and one runner is online all the same.
+func TestLastOnlineStays(t *testing.T) {
+	p, d, done := dropPool(t, "UP; JOB", nil)
+	time.Sleep(3 * time.Second)
+	if events := d.said(t); len(events) < 12 {
+		t.Errorf("the machines did not take turns, %v", events)
+	}
+	p.drain()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the pool never drained, though a pool that drains lets every machine go")
+	}
+}
+
+// Idle runners that expire together are replaced one after the other.
+func TestLastOnlineDoesNotExpire(t *testing.T) {
+	p, d, _ := dropPool(t, "UP; exec sleep 60", func(cfg *config) { cfg.Idle = 200 * time.Millisecond })
+	time.Sleep(2 * time.Second)
+	if events := d.said(t); !slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "down:") }) {
+		t.Errorf("no idle runner was replaced, %v", events)
+	}
+	p.drain()
+}
+
+// A machine waits no longer than another may take to start, and a pool of
+// one is refused.
+func TestLastOnlineWaitsSoLong(t *testing.T) {
+	start := time.Now()
+	p, d, _ := dropPool(t, `[ $TESTPILOT_SLOT = 1 ] && exec sleep 60; UP; JOB; exec sleep 60`, func(cfg *config) { cfg.Boot = time.Second })
+	left := func() bool { b, _ := os.ReadFile(d.events); return strings.Contains(string(b), "\nleft ") }
+	for !left() {
+		if time.Since(start) > 20*time.Second {
+			t.Fatal("the last machine online was never let go")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if held := time.Since(start); held < time.Second {
+		t.Errorf("the last machine online went after %v, with no other online", held)
+	}
+	p.drain()
+
+	_, _, done := dropPool(t, "UP; JOB", func(cfg *config) { cfg.Size = 1 })
+	select {
+	case err := <-done:
+		if err != errLone {
+			t.Errorf("a pool of one gave %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a pool of one ran")
+	}
+}
+
+// testpilot check refuses a pool of one for a service that drops jobs, as
+// testpilot run does.
+func TestCheckRefusesAPoolOfOne(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	service := writeScript(t, `case $1 in check) echo fine ;; online) ;; *) exit 2 ;; esac`, "")
+	file := filepath.Join(t.TempDir(), "pool.env")
+	for size, want := range map[string]error{"1": errLone, "2": nil} {
+		os.WriteFile(file, []byte("SERVICE="+service+"\nRUN="+service+"\nPOOL=linux\nLABELS=linux\nLOG_DIR=off\nMEMORY=64MB\nSIZE="+size+"\n"), 0o600)
+		if err := check([]string{file}); err != want {
+			t.Errorf("check with SIZE=%s gave %v, want %v", size, err, want)
+		}
+	}
+}
+
+// Two machines finish together and no more jobs come. The one that was kept
+// goes once the other's slot has an idle runner online.
+func TestLastOnlineGoesWhenAnotherIs(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), "job")
+	p, d, _ := dropPool(t, `UP; if mkdir `+lock+`1 2>/dev/null || mkdir `+lock+`2 2>/dev/null; then JOB; else exec sleep 60; fi`, nil)
+	defer p.drain()
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		events := d.said(t)
+		if n := len(slices.DeleteFunc(slices.Clone(events), func(e string) bool { return !strings.HasPrefix(e, "left:") })); n == 2 {
+			return
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatalf("the machine that was kept never went, %v", events)
+		}
 	}
 }

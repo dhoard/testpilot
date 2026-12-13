@@ -2,9 +2,10 @@ A service is where jobs come from. For any but GitHub, install Testpilot
 as testpilot help setup shows, and set SERVICE to one of these scripts
 rather than connect GitHub.
 
-    forgejo.sh   Forgejo 15 or later, such as Codeberg
-    gitlab.sh    GitLab, at gitlab.com or a server of your own
-    http.sh      any service with a small web API
+    bitbucket.sh   Bitbucket Cloud
+    forgejo.sh     Forgejo 15 or later, such as Codeberg
+    gitlab.sh      GitLab, at gitlab.com or a server of your own
+    http.sh        any service with a small web API
 
 Settings that start with SERVICE_ are kept from your jobs.
 
@@ -40,6 +41,114 @@ nothing. Testpilot cannot see how long a job waited.
 GitLab's keys work more than once. A job that reads its machine's key
 can take other jobs with the same tags until it ends. Give projects that
 do not trust each other separate projects/ID scopes.
+
+Bitbucket
+
+Turn Pipelines on in the settings of each repository. Bitbucket asks for
+two-step verification on your account first. Then create an API token
+with scopes in your Atlassian account, under Security, for the app
+Bitbucket. It needs the scopes read:runner:bitbucket and
+write:runner:bitbucket, and read:workspace:bitbucket for a workspace or
+read:repository:bitbucket for a repository. testpilot check reads the
+workspace or repository, makes a runner and deletes it, and passes on
+what Bitbucket says if it refuses. Whoever the token belongs to must be
+an admin of that workspace or repository. The token expires on the date
+you give it, and the pool gets no runners after that. Then put this in
+host.env, in place of the GitHub settings.
+
+    SERVICE=/opt/testpilot/services/bitbucket.sh
+    SERVICE_TOKEN=ATATT0123456789abcdef
+    SERVICE_SCOPE=workspaces/my-team
+
+SERVICE_SCOPE can be workspaces/NAME or repositories/WORKSPACE/REPO. The
+host needs curl and jq.
+
+Build an image with Bitbucket's runner.
+
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
+
+Then use it in a pool.
+
+    RUN=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=start-bitbucket
+    BASE_PORT=2600
+    SIZE=2
+    LABELS=x64
+
+Steps ask for the pool with runs-on.
+
+    - step:
+        runs-on: [self.hosted, linux.shell, x64]
+        script:
+          - make test
+
+Bitbucket takes only lowercase letters, digits and dots in a label, so
+My_Pool becomes my.pool, and names that differ only in other characters
+become one label. It adds self.hosted itself. It keeps labels that start
+with linux, macos, windows, bitbucket or atlassian for itself. Testpilot
+leaves those out, the name of a pool or a host among them, so a step
+cannot ask for them. Every machine has linux.shell instead, which is
+Bitbucket's label for a Linux runner without Docker. Bitbucket takes
+ten labels of your own, and 50 characters in a label and in a runner's
+name, which is the host, the pool, the slot and six more. A pool that
+goes over does not start, and says why.
+
+Bitbucket has no runner that takes one step only. So a machine's runner
+is told to stop when its step's own work is over, and takes no other.
+That rests on how version 8.0.0 of the runner behaves, which is the one
+the image gets. A machine ends a runner that says it is any other, and
+one that takes a second step all the same, and Testpilot reports the
+machine as failed.
+
+Bitbucket fails a step at once when no machine with its labels is
+online, and says "Currently no online runner available that matches the
+required labels." So a pool for Bitbucket never lets its last machine
+online go before another is online. A machine whose step's work is over
+holds the step open until then, which is no time at all unless it is the
+last one online. Such a step shows as running for as long as the next
+machine takes to start, and the step after it then starts at once. This
+takes two machines, so SIZE must be 2 or more. A step still fails if it
+arrives while the pool is stopped, restarts or drains, or when the last
+machine online is lost in the middle of a step.
+
+Before a machine goes, its runner is left with the label linux.arm64 in
+place of its own, so that no step of yours is handed to a runner that is
+about to go. If you also keep Bitbucket's own runners for ARM, give
+their steps one label more than self.hosted and linux.arm64.
+
+Each step costs three requests to Bitbucket. Atlassian allows a user
+1,000 an hour on the paths of a repository, so count on 330 steps an
+hour. When Bitbucket has had too many, the pool leaves it alone for a
+while, as Busy services below says. Atlassian says a workspace on its
+free runners supports up to 100 of them, and each slot holds one, so
+keep the SIZE of all your pools together under that.
+
+If a machine is lost in the middle of a step, as when the step runs
+past JOB_TIMEOUT, Bitbucket shows the step as running until you stop
+its pipeline. If a whole host goes down, its runners stay listed, their
+keys still work, and Bitbucket goes on giving steps to the ones that
+were online. Those steps wait until you stop their pipelines. When the
+pool starts again, each slot deletes the runners with its own name. So
+give each host a name of its own, as two with the same name and pool
+would delete each other's runners. testpilot remove names up to twenty
+of the ones a host has left, and counts the rest.
+
+Steps run right on the machine, so image does nothing, and pipes and
+services do not work. The machines must run Linux. Bitbucket's runner
+names a step's repository once it has cloned it, and knows the step only
+by its ID. So testpilot status and the logs show that ID as the job, and
+leave the repository blank for a step that is not cloned. Testpilot
+cannot see how long a step waited. A runner says nothing when it
+connects, so a machine counts as started half a minute after that, or
+when it takes a step. Bitbucket Data Center has no Pipelines, so there
+is nothing for Testpilot to connect to.
+
+Bitbucket's keys work more than once. A step that gets its machine's
+key out of the runner can take other steps with the same labels until
+the machine is gone. Give repositories that do not trust each other
+separate repositories/WORKSPACE/REPO scopes.
 
 Forgejo
 
@@ -121,11 +230,39 @@ Testpilot runs it with one of these words.
     setup   optional, for testpilot setup my-script my-team. Make the
             connection to the name that follows, and print the settings
             it needs, one NAME=value to a line
+    left    optional, for testpilot remove. Print what the host named
+            TESTPILOT_HOST still has at the service, for a person to
+            read, or nothing
+    online  optional. Succeed if the service fails a job when none of
+            the pool's runners is online, where most keep it waiting
+    pause   optional, for such a service. Keep new jobs from the runner
+            with TESTPILOT_NAME and TESTPILOT_KEY, which goes on with
+            the job it has
 
-It has a minute for start and for stop, half a minute for check and for
-a stop with TESTPILOT_GONE, and no limit for setup. It may print 64 KB,
-and as much again of errors. It should exit with an error if something
-goes wrong. Stopping a runner that is already gone is not an error.
+TESTPILOT_NAME is the host, a dot, and then the pool, the number of the
+slot and six characters of chance with hyphens between, such as
+srv-a.linux-0-k3x9qd. So all but the last part names a slot, which has
+one runner at a time.
+
+It has a minute for each word. For check and for a stop with
+TESTPILOT_GONE that is half a minute, and setup has no limit. It may
+print 64 KB, and as much again of errors. It should exit with an error
+if something goes wrong, or if it does not know the word. Stopping a
+runner that is already gone is not an error.
+
+A pool whose service answers online never lets its last runner online
+go before another is online, so that a job always finds one. For that,
+have the machine print this line when its job's own work is over, and
+keep its runner online and busy until its standard input ends.
+
+    ::testpilot:: LEAVING
+
+Testpilot then pauses the runner and ends the machine's standard input.
+It does so at once if another runner of the pool is online, and
+otherwise when one is, or after BOOT_TIMEOUT. The job shows as running
+for that long. Such a pool needs a SIZE of 2 or more, and a backend
+that passes its standard input on to the machine, as qemu.sh and
+tart.sh do.
 
 Busy services
 

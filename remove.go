@@ -28,7 +28,8 @@ var (
 	isRoot   = func() bool { return os.Geteuid() == 0 }
 )
 
-// A step removes one thing that setup made.
+// A step removes one thing that setup made. One without a name removes
+// nothing, and is not listed.
 type step struct {
 	what string // as the list names it
 	do   func() error
@@ -39,6 +40,7 @@ type removal struct {
 	steps []step
 	busy  int    // jobs that are running
 	page  string // where a person deletes the App on GitHub
+	left  string // what a service script says is still at its service
 }
 
 func (r *removal) add(what string, do func() error) {
@@ -63,7 +65,9 @@ func remove(args []string, in io.Reader, out io.Writer) error {
 	}
 	fmt.Fprint(out, "This takes Testpilot off this host. It removes\n\n")
 	for _, s := range r.steps {
-		fmt.Fprintln(out, "    "+s.what)
+		if s.what != "" {
+			fmt.Fprintln(out, "    "+s.what)
+		}
 	}
 	fmt.Fprintln(out, "\nDocker and QEMU stay, and so do images that are not Testpilot's.")
 	if r.busy > 0 {
@@ -83,8 +87,13 @@ func remove(args []string, in io.Reader, out io.Writer) error {
 	// A step that fails does not stop the ones after it.
 	var errs []error
 	for _, s := range r.steps {
-		fmt.Fprintf(out, "Removing %s.\n", s.what)
+		if s.what != "" {
+			fmt.Fprintf(out, "Removing %s.\n", s.what)
+		}
 		errs = append(errs, s.do())
+	}
+	if r.left != "" {
+		fmt.Fprintf(out, "\n%s\n", r.left)
 	}
 	if r.page != "" {
 		fmt.Fprintf(out, "\nGitHub still lists the App, which only a person can delete. Open\n  %s\nand press Delete GitHub App.\n", r.page)
@@ -122,7 +131,17 @@ func survey() *removal {
 
 	vars, _ := readFiles([]string{filepath.Join(hostEtc, "host.env")})
 	e := env{vars: vars}
-	if g, ok := e.service().(*GitHub); ok && g.InstallID != "" {
+	svc := e.service()
+	// A pool deletes its runners as it stops, but not the ones that an
+	// earlier crash left. A script is asked about those now, while it and
+	// its settings are still here.
+	if s, ok := svc.(*script); ok && e.errs == nil {
+		r.add("", func() error {
+			r.left = s.left(context.Background(), hostName())
+			return nil
+		})
+	}
+	if g, ok := svc.(*GitHub); ok && g.InstallID != "" {
 		r.add("the App's installation on GitHub, for "+g.Target, func() (err error) {
 			if e.errs != nil {
 				return errors.Join(e.errs...)

@@ -3,9 +3,7 @@ package main
 import (
 	"archive/tar"
 	"context"
-	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -49,7 +47,7 @@ func tryCommand(args []string) error {
 	defer cancel()
 	// Any shell can run this, even the one in Windows.
 	line := "cd && mkdir work && cd work && tar -xf - && (" + strings.Join(args[1:], " ") + ")"
-	name := fmt.Sprintf("%s-%s-%d-%s", cfg.Host, cfg.Pool, cfg.Size, strings.ToLower(rand.Text()[:6]))
+	name := runnerName(cfg, cfg.Size)
 	cmd := command(ctx, cfg.Run, "try", line)
 	// The slot after the pool's last is free to use while the pool runs.
 	cmd.Env = backendEnv(cfg, name, "", cfg.Size)
