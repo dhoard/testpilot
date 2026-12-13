@@ -5,9 +5,9 @@
 # FIRST_CPU gives each slot cores of its own, if there are enough.
 # Settings are IMAGE, ARCH (the host's), CPUS (4), FIRST_CPU, MEMORY in MB
 # (8192), BASE_PORT (2200), DISK_IF (virtio), QEMU_BIN, QEMU_ARGS, those in
-# lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP, how many
-# machines with failed jobs to keep, and INSTANT (off), which starts Linux
-# machines by resuming a saved one.
+# lib.sh, SHARE, a folder that jobs on Linux find at /share, KEEP_FAILED, how
+# many machines with failed jobs to keep, and INSTANT (off), which starts
+# Linux machines by resuming a saved one.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -16,7 +16,7 @@ need IMAGE POOL TESTPILOT_NAME TESTPILOT_SLOT
 [ -n "${1:-}" ] || need TESTPILOT_KEY
 key_check
 state=${LOG_DIR:-logs}
-[ "$state" != off ] || KEEP=0 INSTANT=off # they need somewhere to go
+[ "$state" != off ] || KEEP_FAILED=0 INSTANT=off # they need somewhere to go
 [[ $state = /* ]] || state=$PWD/$state
 # A clone finds its disk from the folder it is in, which is not this one.
 [[ $IMAGE = /* ]] || IMAGE=$PWD/$IMAGE
@@ -180,7 +180,7 @@ guest_run || rc=$?
 [ "$rc" = 99 ] || finish "$rc"
 
 # The job failed. Keep its disk, and drop the oldest.
-if [ "${KEEP:-0}" -gt 0 ]; then
+if [ "${KEEP_FAILED:-0}" -gt 0 ]; then
   guest sync </dev/null || true # Windows has no sync
   kill "$qpid"
   wait "$qpid" || true
@@ -191,6 +191,6 @@ if [ "${KEEP:-0}" -gt 0 ]; then
   mv "$work/disk" "$kept/$TESTPILOT_NAME"
   echo "::testpilot:: KEPT=yes"
   # shellcheck disable=SC2012
-  ls -t "$kept" | grep -v '\.base$' | tail -n "+$((KEEP + 1))" | while read -r old; do rm -f "$kept/$old" "$kept/$old.base"; done
+  ls -t "$kept" | grep -v '\.base$' | tail -n "+$((KEEP_FAILED + 1))" | while read -r old; do rm -f "$kept/$old" "$kept/$old.base"; done
 fi
 finish

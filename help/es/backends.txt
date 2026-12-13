@@ -74,7 +74,7 @@ testpilot why muestra qué salió mal en la última tarea que falló. Para
 conservar también las máquinas de esas tareas, indica cuántas en la
 configuración del grupo.
 
-    KEEP=3
+    KEEP_FAILED=3
 
 Después, testpilot open abre una terminal en una copia de una de ellas.
 Cada copia tiene los archivos tal como los dejó la tarea, pero no sus

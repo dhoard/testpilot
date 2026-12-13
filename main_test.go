@@ -1026,7 +1026,12 @@ func TestRenamedCommand(t *testing.T) {
 // new one, by check, config and run alike.
 func TestRenamedSetting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linux.env")
-	for old, now := range renamed {
+	for old, now := range map[string]string{
+		"MEMORY_MB":  "MEMORY",
+		"RUNNER_TTL": "IDLE_TIMEOUT",
+		"DISK":       "IMAGE",
+		"KEEP":       "KEEP_FAILED",
+	} {
 		os.WriteFile(path, []byte("LOG_DIR=off\n"+old+"=1\n"), 0o600)
 		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {
 			if err := cmd([]string{path}); err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), old+" is now "+now) {
@@ -1424,7 +1429,7 @@ func TestDockerSweep(t *testing.T) {
 	// One that testpilot try makes bears neither. A machine that was kept
 	// has the pool's name and no mark, so a container made from it is never
 	// taken for one that was left, be it testpilot open's or a person's own.
-	run([]string{"FAKE_SAYS=Job test completed with result: Failed", "KEEP=1", "TESTPILOT_NAME=srv-a-linux-0-kept00"})
+	run([]string{"FAKE_SAYS=Job test completed with result: Failed", "KEEP_FAILED=1", "TESTPILOT_NAME=srv-a-linux-0-kept00"})
 	run([]string{"TESTPILOT_NAME=srv-a-linux-2-try000"}, "try", "true")
 	run([]string{"FAKE_STAYS=yes", "TESTPILOT_NAME=srv-a-linux-0-kept00"}, "open")
 	host := strings.Fields(live)[0]
@@ -1735,7 +1740,7 @@ case $* in *'exit 0'|*sync) ;; *) ls "$TART_HOME/testpilot/macos" > "$HOME/noted
 	if got := noted(); strings.Contains(got, "try000") {
 		t.Errorf("a machine of testpilot try was noted, %q", got)
 	}
-	run([]string{"TESTPILOT_NAME=srv-a-macos-0-kept01", "RESULT=Failed", "KEEP=3"})
+	run([]string{"TESTPILOT_NAME=srv-a-macos-0-kept01", "RESULT=Failed", "KEEP_FAILED=3"})
 	if out := run([]string{"TESTPILOT_NAME=srv-a-macos-0-new003", "TESTPILOT_SWEEP=yes"}); strings.Contains(out, "removed") || there() != strings.Replace(stay, "kept-srv-a-macos-0-kept00", "kept-srv-a-macos-0-kept00 kept-srv-a-macos-0-kept01", 1) {
 		t.Errorf("a pool that started did not leave a kept machine alone, %s\n%s", out, there())
 	}

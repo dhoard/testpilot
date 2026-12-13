@@ -2,7 +2,7 @@
 # Runs one job in a throwaway Linux container.
 # Settings are IMAGE, CPUS (4), MEMORY in MB (8192), FIRST_CPU (0), NETWORK
 # (testpilot), DOCKER_ARGS, SHARE, a folder that jobs find at /share, and
-# KEEP, how many containers with failed jobs to keep.
+# KEEP_FAILED, how many containers with failed jobs to keep.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 ends=yes
@@ -55,10 +55,10 @@ wait $! || rc=$?
 
 # The job failed. Keep its container as an image, without the key or the
 # mark, and drop the oldest.
-if [ "${KEEP:-0}" -gt 0 ]; then
+if [ "${KEEP_FAILED:-0}" -gt 0 ]; then
   docker commit --change "LABEL testpilot.pool=$POOL" --change 'LABEL testpilot.made=' --change 'ENV TESTPILOT_KEY=' "$TESTPILOT_NAME" "$kept" >/dev/null
   echo "::testpilot:: KEPT=yes"
   docker images --filter "label=testpilot.pool=$POOL" --format '{{.Repository}}:{{.Tag}}' testpilot/kept |
-    tail -n "+$((KEEP + 1))" | while read -r old; do docker rmi "$old" >/dev/null || true; done
+    tail -n "+$((KEEP_FAILED + 1))" | while read -r old; do docker rmi "$old" >/dev/null || true; done
 fi
 finish

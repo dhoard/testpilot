@@ -178,7 +178,7 @@ Then use it in a pool.
 Jobs run right on the machine, without containers. Forgejo's runner
 names a job's repository but not the job, and does not say whether it
 passed. So testpilot status and the logs leave the job and the result
-blank, and KEEP does nothing.
+blank, and KEEP_FAILED does nothing.
 
 If your git service is on your local network, the firewall rules block
 it. Allow it in /opt/testpilot/testpilot.nft, with this line above the
