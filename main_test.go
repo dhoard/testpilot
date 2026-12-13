@@ -683,7 +683,8 @@ func TestRunRecord(t *testing.T) {
 }
 
 // testpilot status names the repository and the job as the records do, from
-// what the runner of each service prints. Forgejo's names no job.
+// what the runner of each service prints. Forgejo's names no job, and
+// Bitbucket's knows a step only by its ID.
 func TestSlotNamesAsRecord(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the guest scripts need bash")
@@ -694,6 +695,11 @@ func TestSlotNamesAsRecord(t *testing.T) {
 		"run.sh":         `echo "Running job: build"; GITHUB_REPOSITORY=acme/api GITHUB_JOB=build "$ACTIONS_RUNNER_HOOK_JOB_STARTED"; sleep 2`,
 		"gitlab-runner":  `echo 'level=info msg="Checking for jobs... received" job=7 repo_url="https://gitlab.example.com/acme/team/api.git" job_name="build all"'`,
 		"forgejo-runner": `echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://forgejo.example.com"'`,
+		"java": `for a; do case $a in *directory.working=*) clone=${a#*=}/u-1/build/.git ;; esac; done
+			mkdir -p "$clone"; printf '[remote "origin"]\n\turl = http://bitbucket.org/acme/api\n' > "$clone/config"
+			echo '[2026-12-11 12:23:00,117] Runner version: 8.0.0'
+			echo '[2026-12-11 12:23:10,637] Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-1}}'
+			echo '[2026-12-11 12:23:12,347] Updating step progress to BUILDING.'`,
 	} {
 		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+prints+"\n"), 0o755)
 	}
@@ -701,6 +707,7 @@ func TestSlotNamesAsRecord(t *testing.T) {
 		{"start-runner", "jit", "acme/api", "build"},
 		{"start-gitlab", "7 tok https://gitlab.example.com", "acme/team/api", "build all"},
 		{"start-forgejo", "7 u-u tok https://forgejo.example.com self-hosted", "acme/api", ""},
+		{"start-bitbucket", "u-1 id-1 sec-1 w-w r-r", "acme/api", "s-1"},
 	} {
 		cmd := exec.Command("bash", filepath.Join(here, c.script))
 		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin,
