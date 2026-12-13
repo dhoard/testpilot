@@ -1361,7 +1361,10 @@ func TestDockerSweep(t *testing.T) {
 // When a pool starts, qemu.sh removes the work folders that an earlier run of
 // the same pool left behind, stops a QEMU of theirs that still runs, and says
 // so. It removes no other folder. Here QEMU only sleeps, qemu-img only makes
-// the file it is asked for, and the guest's runner ends at once.
+// the file it is asked for, and the guest's runner ends at once. The guest
+// answers only once its QEMU has said that it ran, as a real one could not
+// answer before, so a QEMU that a busy computer starts late is not stopped
+// before it says so.
 func TestQemuSweep(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the backends need bash")
@@ -1369,8 +1372,8 @@ func TestQemuSweep(t *testing.T) {
 	bin, tmp := t.TempDir(), t.TempDir()
 	for name, text := range map[string]string{
 		"qemu-img":           `[ "$1 $2 $3 $4 $5 $6 $7" = "create -q -f qcow2 -F qcow2 -b" ] && [ -e "$8" ] && [ $# = 9 ] && : > "$9"`,
-		"qemu-system-x86_64": `echo "$*" >> "$RAN"; exec sleep 30`,
-		"ssh":                `case $* in *'exit 0') ;; *) echo "Job test completed with result: Succeeded" ;; esac`,
+		"qemu-system-x86_64": `echo "$*" >> "$RAN"; : > "$RAN.up"; exec sleep 30`,
+		"ssh":                `case $* in *'exit 0') [ -e "$RAN.up" ] && rm "$RAN.up" ;; *) echo "Job test completed with result: Succeeded" ;; esac`,
 	} {
 		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755)
 	}
@@ -1469,6 +1472,9 @@ func TestQemuSweep(t *testing.T) {
 	run([]string{"TESTPILOT_NAME=srv-a-linux-2-try000"}, "try", "true")
 	started, _ := os.ReadFile(ran)
 	lines := strings.Split(strings.TrimSpace(string(started)), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("QEMU started %d times, not 4\n%s", len(lines), started)
+	}
 	if pool, try := lines[len(lines)-2], lines[len(lines)-1]; !strings.Contains(pool, "file="+filepath.Join(tmp, "testpilot-qemu", "linux", "srv-a-linux-0-new002", "disk")) ||
 		!strings.Contains(try, "file="+filepath.Join(tmp, "testpilot-qemu.")) {
 		t.Errorf("the disks were at\n%s\n%s", pool, try)
