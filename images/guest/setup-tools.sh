@@ -23,13 +23,11 @@ dist=https://nodejs.org/dist/latest-v24.x
 file=$(curl -fsSL "$dist/SHASUMS256.txt" | grep -o "node-.*-linux-$node\.tar\.xz")
 curl -fsSL "$dist/$file" | sudo tar xJ -C /usr/local --strip-components 1
 
-# Google makes Chrome for x64 alone. The command chromium starts it with what
-# a browser needs inside a container, where the container is its sandbox.
-if [ "$node" = x64 ]; then
-  curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-  sudo -E apt-get install -yq --no-install-recommends /tmp/chrome.deb
-  rm /tmp/chrome.deb
-  printf '#!/bin/sh\nexec google-chrome --no-sandbox --disable-dev-shm-usage "$@"\n' | sudo tee /usr/local/bin/chromium >/dev/null
-  sudo chmod 755 /usr/local/bin/chromium
-fi
+# The command chromium starts Chrome with what a browser needs inside a
+# container, where the container is its sandbox.
+curl -fsSL -o /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"
+sudo -E apt-get install -yq --no-install-recommends /tmp/chrome.deb
+rm /tmp/chrome.deb
+printf '#!/bin/sh\nexec google-chrome --no-sandbox --disable-dev-shm-usage "$@"\n' | sudo tee /usr/local/bin/chromium >/dev/null
+sudo chmod 755 /usr/local/bin/chromium
 sudo rm -rf /var/lib/apt/lists/*

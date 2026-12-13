@@ -120,8 +120,8 @@ Para una tele, un reloj o un coche, elige otro sistema de sdkmanager
 
 Navegadores
 
-Las herramientas adicionales incluyen Chrome en máquinas x64. Cada tarea
-recibe uno nuevo, con el nombre chromium.
+Las herramientas adicionales incluyen Chrome, en x64 y en ARM. Cada
+tarea recibe uno nuevo, con el nombre chromium.
 
     - run: chromium --headless --screenshot=page.png https://example.com
 
