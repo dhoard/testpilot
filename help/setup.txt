@@ -219,12 +219,12 @@ Upgrading
 Download the new version as above. Coming from 0.8.0, first change these
 in host.env and in your pool files.
 
-    RUNNER_TTL=30m      becomes IDLE_TIMEOUT=30m
-    DISK=...            becomes IMAGE=...
-    BOOT_TIMEOUT=600    becomes BOOT_TIMEOUT=10m
+    RUNNER_TTL=30m           becomes IDLE_TIMEOUT=30m
+    DISK=...                 becomes IMAGE=...
+    JOB_TIMEOUT=21600000     becomes JOB_TIMEOUT=6h
 
-Every duration needs a unit, unless it is 0. RETRY_DELAY can no longer
-be 0. POOL may hold only letters, digits, hyphens and underscores, and
+A duration with no unit was milliseconds, and is now refused unless it
+is 0. RETRY_DELAY can no longer be 0. POOL may hold only letters, digits, hyphens and underscores, and
 32 of them at most.
 
 On Linux, install the new files, the firewall rules among them. They
