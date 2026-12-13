@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs one job in a throwaway macOS or Linux virtual machine on Apple silicon.
 # Settings are IMAGE, CPUS (4), MEMORY in MB (8192), TART_ARGS, those in lib.sh,
-# SHARE, a folder that jobs find at /Volumes/My Shared Files/share, and KEEP,
-# how many machines with failed jobs to keep.
+# SHARE, a folder that jobs find at /Volumes/My Shared Files/share, and
+# KEEP_FAILED, how many machines with failed jobs to keep.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -71,7 +71,7 @@ guest_run || rc=$?
 [ "$rc" = 99 ] || finish "$rc"
 
 # The job failed. Keep its machine, and drop the oldest.
-if [ "${KEEP:-0}" -gt 0 ]; then
+if [ "${KEEP_FAILED:-0}" -gt 0 ]; then
   guest sync </dev/null
   tart stop "$vm"
   wait "$pid" || true
@@ -79,6 +79,6 @@ if [ "${KEEP:-0}" -gt 0 ]; then
   echo "::testpilot:: KEPT=yes"
   # shellcheck disable=SC2012
   ls -t "${TART_HOME:-$HOME/.tart}/vms" | grep -E "^${kept%-*-*}-[0-9]+-[^-]+$" |
-    tail -n "+$((KEEP + 1))" | while read -r old; do tart delete "$old" || true; done
+    tail -n "+$((KEEP_FAILED + 1))" | while read -r old; do tart delete "$old" || true; done
 fi
 finish

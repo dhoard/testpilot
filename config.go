@@ -69,7 +69,7 @@ var settings = []setting{
 // renamed holds the settings whose names changed before 1.0.0, each with its
 // new name. An old name would otherwise go to the backend unread, and the
 // pool would quietly do without it. The list goes away with 1.0.0.
-var renamed = map[string]string{"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE"}
+var renamed = map[string]string{"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE", "KEEP": "KEEP_FAILED"}
 
 // durations are the settings that take a length of time, each with an
 // example. A bare number says nothing of its unit, so only 0 goes without one.

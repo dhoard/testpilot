@@ -70,7 +70,7 @@ Failed jobs
 testpilot why shows what went wrong in the last job that failed. To keep
 the machines of failed jobs too, say how many in the pool's settings.
 
-    KEEP=3
+    KEEP_FAILED=3
 
 testpilot open then starts a shell in a copy of one. Each copy has the
 files as the job left them, but not its running programs. If it cannot

@@ -86,7 +86,7 @@ jobs:
           # its backend, so one made from it, as testpilot open makes, has
           # the pool's name and no mark.
           printf 'FROM busybox\nCMD ["echo", "Job x completed with result: Failed"]\n' | docker build -q -t failing -
-          KEEP=1 IMAGE=failing DOCKER_ARGS= backends/docker.sh
+          KEEP_FAILED=1 IMAGE=failing DOCKER_ARGS= backends/docker.sh
           docker run --name opened --entrypoint true testpilot/kept:ci-docker-1
           [ "$(docker inspect -f '{{index .Config.Labels "testpilot.pool"}}/{{index .Config.Labels "testpilot.made"}}' opened)" = linux/ ]
 
