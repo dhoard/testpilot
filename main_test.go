@@ -1033,6 +1033,7 @@ func TestRenamedSetting(t *testing.T) {
 		"KEEP":       "KEEP_FAILED",
 		"RUN":        "BACKEND",
 		"INSTANT":    "RESUME",
+		"GITHUB_API": "GITHUB_URL",
 	} {
 		os.WriteFile(path, []byte("LOG_DIR=off\n"+old+"=1\n"), 0o600)
 		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {
@@ -1086,7 +1087,7 @@ func TestWhy(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "app.pem")
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
-	vars := map[string]string{"GITHUB_API": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
+	vars := map[string]string{"GITHUB_URL": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
 		"GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": key, "LOG_DIR": dir}
 
 	os.Mkdir(filepath.Join(dir, "2026-12-09"), 0o700)
@@ -1138,7 +1139,7 @@ func TestWhyHoldsLittle(t *testing.T) {
 	key := filepath.Join(dir, "app.pem")
 	os.WriteFile(key, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
 	os.WriteFile(filepath.Join(dir, "vm.log"), []byte(fake.log), 0o600)
-	vars := map[string]string{"GITHUB_API": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
+	vars := map[string]string{"GITHUB_URL": gh.API, "GITHUB_TARGET": "acme", "GITHUB_APP_ID": "1",
 		"GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": key, "LOG_DIR": dir}
 
 	for _, c := range []struct {

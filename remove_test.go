@@ -84,7 +84,7 @@ func connect(t *testing.T, target string) *fakeGitHub {
 	fake := &fakeGitHub{}
 	gh := newGitHub(t, fake)
 	os.WriteFile("etc/app.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(gh.Key)}), 0o600)
-	os.WriteFile("etc/host.env", []byte("GITHUB_API="+gh.API+"\nGITHUB_TARGET="+target+"\nGITHUB_APP_ID=1\nGITHUB_INSTALLATION_ID=42\nGITHUB_APP_KEY=etc/app.pem\n"), 0o600)
+	os.WriteFile("etc/host.env", []byte("GITHUB_URL="+gh.API+"\nGITHUB_TARGET="+target+"\nGITHUB_APP_ID=1\nGITHUB_INSTALLATION_ID=42\nGITHUB_APP_KEY=etc/app.pem\n"), 0o600)
 	return fake
 }
 
