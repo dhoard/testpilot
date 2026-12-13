@@ -229,16 +229,35 @@ Testpilot runs it with one of these words.
     left    optional, for testpilot remove. Print what the host named
             TESTPILOT_HOST still has at the service, for a person to
             read, or nothing
+    online  optional. Succeed if the service fails a job when none of
+            the pool's runners is online, where most keep it waiting
+    pause   optional, for such a service. Keep new jobs from the runner
+            with TESTPILOT_NAME and TESTPILOT_KEY, which goes on with
+            the job it has
 
 TESTPILOT_NAME is the host, the pool, the number of the slot and six
 characters of chance, with hyphens between. So all but the last part
 names a slot, which has one runner at a time.
 
-It has a minute for start, for stop and for left, half a minute for
-check and for a stop with TESTPILOT_GONE, and no limit for setup. It
-may print 64 KB, and as much again of errors. It should exit with an
-error if something goes wrong, or if it does not know the word.
-Stopping a runner that is already gone is not an error.
+It has a minute for each word. For check and for a stop with
+TESTPILOT_GONE that is half a minute, and setup has no limit. It may
+print 64 KB, and as much again of errors. It should exit with an error
+if something goes wrong, or if it does not know the word. Stopping a
+runner that is already gone is not an error.
+
+A pool whose service answers online never lets its last runner online
+go before another is online, so that a job always finds one. For that,
+have the machine print this line when its job's own work is over, and
+keep its runner online and busy until its standard input ends.
+
+    ::testpilot:: LEAVING
+
+Testpilot then pauses the runner and ends the machine's standard input.
+It does so at once if another runner of the pool is online, and
+otherwise when one is, or after BOOT_TIMEOUT. The job shows as running
+for that long. Such a pool needs a SIZE of 2 or more, and a backend
+that passes its standard input on to the machine, as qemu.sh and
+tart.sh do.
 
 Busy services
 

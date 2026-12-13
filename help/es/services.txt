@@ -242,16 +242,37 @@ lo ejecuta con una de estas palabras.
     left    opcional, para testpilot remove. Imprimir lo que el
             anfitrión llamado TESTPILOT_HOST aún tiene en el servicio,
             para que lo lea una persona, o nada
+    online  opcional. Terminar bien si el servicio da por fallida una
+            tarea cuando ningún runner del grupo está en línea, donde
+            la mayoría la deja esperando
+    pause   opcional, para un servicio así. Apartar las tareas nuevas
+            del runner con TESTPILOT_NAME y TESTPILOT_KEY, que sigue
+            con la que tiene
 
 TESTPILOT_NAME es el anfitrión, el grupo, el número del puesto y seis
 caracteres al azar, con guiones entre ellos. Así que todo menos la
 última parte nombra un puesto, que tiene un solo runner cada vez.
 
-Tiene un minuto para start, para stop y para left, medio minuto para
-check y para un stop con TESTPILOT_GONE, y ningún límite para setup.
-Puede imprimir 64 KB, y otro tanto de errores. Debe salir con un error
-si algo va mal, o si no conoce la palabra.
-Eliminar un runner que ya no existe no es un error.
+Tiene un minuto para cada palabra. Para check y para un stop con
+TESTPILOT_GONE es medio minuto, y setup no tiene límite. Puede imprimir
+64 KB, y otro tanto de errores. Debe salir con un error si algo va mal,
+o si no conoce la palabra. Eliminar un runner que ya no existe no es un
+error.
+
+Un grupo cuyo servicio responde a online nunca deja ir a su último
+runner en línea antes de que haya otro en línea, para que una tarea
+siempre encuentre uno. Para eso, haz que la máquina imprima esta línea
+cuando el trabajo propio de su tarea haya terminado, y que mantenga su
+runner en línea y ocupado hasta que termine su entrada estándar.
+
+    ::testpilot:: LEAVING
+
+Testpilot entonces pone el runner en pausa y cierra la entrada estándar
+de la máquina. Lo hace al instante si otro runner del grupo está en
+línea, y si no cuando lo esté, o al pasar BOOT_TIMEOUT. La tarea se
+muestra en ejecución durante ese tiempo. Un grupo así necesita un SIZE
+de 2 o más, y un backend que pase su entrada estándar a la máquina,
+como hacen qemu.sh y tart.sh.
 
 Servicios ocupados
 

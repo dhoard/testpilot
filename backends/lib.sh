@@ -122,8 +122,9 @@ guest_wait() {
 }
 
 # guest_run runs one job. The runner configuration goes over standard input
-# so that it never shows up in ps.
-guest_run() { printf '%s\n' "$TESTPILOT_KEY" | guest "$GUEST_CMD" | passing; }
+# so that it never shows up in ps. The backend's own standard input follows
+# it, for a guest command that waits for the pool's word, which is its end.
+guest_run() { guest "$GUEST_CMD" < <(printf '%s\n' "$TESTPILOT_KEY"; exec cat) | passing; }
 
 # passing copies a job's output, and fails with 99 if the job did. It takes
 # long lines in pieces, as a job could make one that fills the memory.

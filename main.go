@@ -156,6 +156,12 @@ func check(args []string) error {
 	fmt.Println(found)
 	fmt.Printf("Pool %s will keep %d runners labelled %s, started by %s.\n",
 		cfg.Pool, cfg.Size, strings.Join(cfg.Labels, ","), cfg.Run)
+	if d, ok := svc.(dropper); ok && d.Drops(ctx) {
+		if cfg.Size < 2 {
+			return errLone
+		}
+		fmt.Println("The service fails a job when no runner is online, so the last machine online stays until another is.")
+	}
 	if dir, err := filepath.Abs(cfg.LogDir); err == nil && cfg.LogDir != "" {
 		fmt.Printf("Run logs go to %s.\n", dir)
 	}
@@ -183,7 +189,7 @@ func bootOne(cfg config, svc service) error {
 	defer svc.Stop(context.WithoutCancel(ctx), reg)
 
 	var ready atomic.Bool
-	err = backend(ctx, cfg, name, reg.key, cfg.Size, func(s string) {
+	err = backend(ctx, cfg, name, reg.key, cfg.Size, nil, func(s string) {
 		fmt.Printf("[%s] %s\n", name, s)
 		if strings.Contains(s, "Listening for Jobs") {
 			ready.Store(true)
