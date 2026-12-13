@@ -203,6 +203,7 @@ func showConfig(files []string) error {
 		return err
 	}
 	e := env{vars: vars}
+	e.renames()
 	w := tabwriter.NewWriter(os.Stdout, 0, 4, 3, ' ', 0)
 	for _, s := range settings {
 		if durations[s.key] != "" {

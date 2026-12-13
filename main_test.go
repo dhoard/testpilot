@@ -876,6 +876,20 @@ func TestDurationNeedsUnit(t *testing.T) {
 	}
 }
 
+// A setting renamed before 1.0.0 is refused by its old name, which says the
+// new one, by check, config and run alike.
+func TestRenamedSetting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linux.env")
+	for old, now := range renamed {
+		os.WriteFile(path, []byte("LOG_DIR=off\n"+old+"=1\n"), 0o600)
+		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {
+			if err := cmd([]string{path}); err == nil || !slices.Contains(strings.Split(err.Error(), "\n"), old+" is now "+now) {
+				t.Errorf("testpilot %s with %s gave %v", name, old, err)
+			}
+		}
+	}
+}
+
 func TestLoadReportsEveryProblem(t *testing.T) {
 	_, _, err := load(map[string]string{"SIZE": "0", "RETRY_DELAY": "0", "LOG_DIR": "off"})
 	for _, want := range []string{"POOL is not set", "RUN is not set", "GITHUB_APP_KEY is not set", "SIZE must be at least 1", "RETRY_DELAY must be longer than zero"} {
