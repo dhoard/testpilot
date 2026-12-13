@@ -120,8 +120,9 @@ func (e *env) config() config {
 			cfg.Env = append(cfg.Env, k+"="+v)
 		}
 	}
-	// Backends get the memory in MB, whatever the settings say.
-	cfg.Env = append(cfg.Env, fmt.Sprint("CPUS=", cfg.CPUs), fmt.Sprint("MEMORY=", cfg.Memory>>20))
+	// Backends get MEMORY as the settings say it, and the same in MB as
+	// MEMORY_MB, which is what they use.
+	cfg.Env = append(cfg.Env, fmt.Sprint("CPUS=", cfg.CPUs), fmt.Sprint("MEMORY_MB=", cfg.Memory>>20))
 	// A runner carries only the labels it is given. Workflows ask for
 	// self-hosted, and the host and pool names let a job pick one machine or
 	// pool.

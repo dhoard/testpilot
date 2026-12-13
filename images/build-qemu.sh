@@ -4,8 +4,8 @@
 #
 #   images/build-qemu.sh key image.qcow2 [script]
 #
-# Settings are ARCH (the host's), CPUS (4), MEMORY (4G), DISK_SIZE (40G) and
-# BUILD_PORT (2299).
+# Settings are ARCH (the host's), CPUS (4), MEMORY_MB (4096), DISK_SIZE (40G)
+# and BUILD_PORT (2299).
 set -euo pipefail
 usage="usage: build-qemu.sh key image.qcow2 [script]"
 SSH_KEY=${1:?$usage} image=${2:?$usage} script=${3:-}
@@ -38,7 +38,7 @@ users:
 END
 
 host=127.0.0.1 port=${BUILD_PORT:-2299} GUEST_USER=runner
-"${machine[@]}" -smp "${CPUS:-4}" -m "${MEMORY:-4G}" -display none \
+"${machine[@]}" -smp "${CPUS:-4}" -m "${MEMORY_MB:-4096}M" -display none \
   -drive "file=$work/disk,format=qcow2,if=virtio,cache=unsafe" \
   -drive "driver=vvfat,dir=$work/seed,label=cidata,read-only=on,if=virtio" \
   -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" &
