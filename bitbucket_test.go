@@ -447,6 +447,29 @@ func TestBitbucketCheck(t *testing.T) {
 	}
 }
 
+// Left names the runners of a host, for testpilot remove, and says nothing
+// when there are none.
+func TestBitbucketLeft(t *testing.T) {
+	b := newBitbucket(t, "workspaces/acme")
+	s, ctx := bbScript(t, b), t.Context()
+	if said := s.left(ctx, "srv-a"); said != "" {
+		t.Errorf("with no runners it said %q", said)
+	}
+	b.add("srv-a-linux-0-abc123", "srv-ab-linux-0-abc123", "other", "srv-a-vm-1-def456")
+	want := "Bitbucket still lists these runners with this host's name, and their keys still work.\nDelete them under Runners, in the Pipelines settings of workspaces/acme.\nsrv-a-linux-0-abc123\nsrv-a-vm-1-def456"
+	if said := s.left(ctx, "srv-a"); said != want {
+		t.Errorf("it said\n%s\nwant\n%s", said, want)
+	}
+
+	// It names twenty and counts the rest.
+	for n := range 30 {
+		b.add(fmt.Sprintf("srv-a-big-%d-abc123", n))
+	}
+	if said := s.left(ctx, "srv-a"); strings.Count(said, "\n") != 22 || !strings.HasSuffix(said, "\nand 12 more") {
+		t.Errorf("with 32 runners it said\n%s", said)
+	}
+}
+
 // fakeJava prints what Bitbucket's runner 8.0.0 printed on 2026-12-11, for
 // the part that PLAY names. It notes how it was started, and what it had
 // last printed when it was told to stop. Like the real one, it finishes its

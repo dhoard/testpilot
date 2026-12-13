@@ -104,7 +104,7 @@ type runner struct {
 }
 
 // A script is a service reached by running a program with start, stop,
-// check or setup. See testpilot help services.
+// check, setup or left. See testpilot help services.
 type script struct {
 	path  string
 	env   []string
@@ -137,6 +137,13 @@ func (s *script) Stop(ctx context.Context, r runner) error {
 
 func (s *script) Check(ctx context.Context) (string, error) {
 	return s.run(ctx, "check")
+}
+
+// left asks a script what a host's pools left at the service, in words for a
+// person. A script that does not know the word has nothing to say.
+func (s *script) left(ctx context.Context, host string) string {
+	out, _ := s.run(ctx, "left", "TESTPILOT_HOST="+host)
+	return out
 }
 
 func (s *script) run(ctx context.Context, verb string, vars ...string) (string, error) {
