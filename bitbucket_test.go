@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -12,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // A bitbucket is a fake Bitbucket Cloud for one workspace or repository. It
@@ -440,5 +444,157 @@ func TestBitbucketCheck(t *testing.T) {
 	b.oddly("DELETE", 500, "")
 	if _, err := s.Check(ctx); err == nil {
 		t.Error("check passed though its runner could not be deleted")
+	}
+}
+
+// fakeJava prints what Bitbucket's runner 8.0.0 printed on 2026-12-11, for
+// the part that PLAY names. It notes how it was started, and what it had
+// last printed when it was told to stop. Like the real one, it finishes its
+// step when told, and takes another if it was not.
+const fakeJava = `#!/usr/bin/env bash
+{ printf '%s\n' "$@"; env; } >"$NOTES/started"
+for a; do
+  case $a in
+    @*) cat "${a#@}" >"$NOTES/options" ;;
+    *directory.working=*) clone=${a#*=}/u-1/build/.git ;;
+  esac
+done
+last= told=
+say() { last=$1; echo "[2026-12-11 12:23:00,373] $1"; }
+trap 'echo "$last" >"$NOTES/told"; told=yes; say "Updating runner state to \"OFFLINE\"."' TERM
+[ "$PLAY" != deaf ] || trap '' TERM
+# The real runner goes on after a third of a second. This one waits longer,
+# so that a slow test is not taken for a late signal.
+pause() { for _ in $(seq 100); do [ -n "$told" ] || [ "$PLAY" = deaf ] || sleep 0.05; done; }
+step() {
+  say "Setting runner state to executing step."
+  say "Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-$1}}"
+  [ "$1" = 1 ] || { sleep 0.5; touch "$NOTES/second"; }
+  if [ "$PLAY" != skipped ]; then
+    mkdir -p "$clone"
+    printf '[core]\n\tbare = false\n[remote "origin"]\n\turl = http://bitbucket.org/acme/api\n\tfetch = +refs/heads/main:refs/remotes/origin/main\n' >"$clone/config"
+    say "Updating step progress to BUILDING."
+  fi
+  say "Executing build script in native script."
+  sleep 0.2
+  case $PLAY in
+    skipped) say "Step was already complete skipping." ;;
+    stopped) say "Updating step progress to PARSING_TEST_RESULTS."; pause; say "Tearing down directories."
+      say "Step was completed with result: Result{status=COMPLETED, error=None}." ;;
+    failed) say "Updating step progress to PARSING_TEST_RESULTS."; pause; say "Tearing down directories."
+      say "Completing step with result Result{status=FAILED, error=None}." ;;
+    *) say "Updating step progress to PARSING_TEST_RESULTS."; pause; say "Tearing down directories."
+      say "Completing step with result Result{status=PASSED, error=None}." ;;
+  esac
+  say "Setting runner state to not executing step."
+  pause
+}
+version=8.0.0
+[ "$PLAY" != newer ] || version=9.1.0
+[ "$PLAY" = mute ] || say "Runner version: $version"
+say 'Updating runner status to "ONLINE" and checking for new steps assigned to the runner after 0 seconds and then every 30 seconds.'
+say 'Updating runner state to "ONLINE".'
+case $PLAY in
+  denied) say 'An error occurred whilst updating runner state to "ONLINE".'
+    say 'Updating runner state to "ONLINE".'; say 'An error occurred whilst updating runner state to "ONLINE".'; exit ;;
+  idle) say 'Updating runner state to "ONLINE".'; say 'Updating runner state to "ONLINE".'; exit ;;
+esac
+step 1
+[ -n "$told" ] || step 2
+say "Shutdown completed"
+`
+
+// guest runs start-bitbucket in an image whose java plays a part. It returns
+// what was printed, and reads what the java noted.
+func guest(t *testing.T, play, key string, stdin string) (out string, err error, noted func(string) string) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
+	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
+	cmd := exec.Command("bash", "images/guest/start-bitbucket")
+	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
+	cmd.Stdin = strings.NewReader(stdin)
+	b, err := cmd.CombinedOutput()
+	return string(b), err, func(name string) string {
+		b, err := os.ReadFile(filepath.Join(home, name))
+		if err != nil {
+			return "missing"
+		}
+		return strings.TrimSpace(string(b))
+	}
+}
+
+// The machine's runner is online until its step's own work is over, is told
+// to stop before the step is reported, and takes no second one.
+func TestStartBitbucket(t *testing.T) {
+	const key = "u-1 id-1 sec-1 w-w r-r"
+	out, err, noted := guest(t, "passed", key, "")
+	want := []string{"] Runner version: 8.0.0\nCurrent runner version: '8.0.0'\n", "stepUuid={s-1}}\nListening for Jobs\n::testpilot:: RUN_ID=p-p\n::testpilot:: JOB=s-1\nRunning job: s-1\n",
+		"] Updating step progress to BUILDING.\n::testpilot:: REPOSITORY=acme/api\n", "\nJob completed with result: Succeeded\n", "] Shutdown completed\n"}
+	at := 0
+	for _, w := range want {
+		i := strings.Index(out[at:], w)
+		if i < 0 {
+			t.Fatalf("after %d characters there is no %q in\n%s", at, w, out)
+		}
+		at += i
+	}
+	if told := noted("told"); err != nil || told != "Updating step progress to PARSING_TEST_RESULTS." || strings.Count(out, "Executing step.") != 1 {
+		t.Errorf("it gave %v, and told the runner to stop after %q\n%s", err, told, out)
+	}
+	started := noted("started")
+	for _, option := range []string{"account.uuid={w-w}", "repository.uuid={r-r}", "uuid={u-1}", "oauth.client.id=id-1", "runtime=linux-shell", "shutdown.timeout.seconds=604800"} {
+		if !strings.Contains(started, "\n-Dbitbucket.pipelines.runner."+option+"\n") {
+			t.Errorf("java was started without %s\n%s", option, started)
+		}
+	}
+	if options := noted("options"); options != "-Dbitbucket.pipelines.runner.oauth.client.secret=sec-1" || strings.Contains(started, "sec-1") {
+		t.Errorf("the secret is in java's command line or its environment, or not in its options, which are %q\n%s", options, started)
+	}
+
+	// A workspace's runner has no repository, and a key can come on
+	// standard input.
+	if out, err, noted := guest(t, "passed", "", "u-1 id-1 sec-1 w-w\n"); err != nil || !strings.Contains(noted("started"), "\n-Dbitbucket.pipelines.runner.repository.uuid=\n") {
+		t.Errorf("a workspace's runner gave %v\n%s", err, out)
+	}
+	for play, result := range map[string]string{"failed": "Failed", "stopped": "Canceled"} {
+		if out, err, _ := guest(t, play, key, ""); err != nil || !strings.Contains(out, "\nJob completed with result: "+result+"\n") {
+			t.Errorf("a step that %s gave %v\n%s", play, err, out)
+		}
+	}
+	// A step that was over before it began prints less.
+	if out, err, noted := guest(t, "skipped", key, ""); err != nil || noted("told") != "Setting runner state to not executing step." || strings.Count(out, "Executing step.") != 1 {
+		t.Errorf("a step that was skipped gave %v, and the runner was told to stop after %q\n%s", err, noted("told"), out)
+	}
+}
+
+// A runner that does not stop is ended before its second step can run any
+// command, and that is an error.
+func TestStartBitbucketFailsClosed(t *testing.T) {
+	out, err, noted := guest(t, "deaf", "u-1 id-1 sec-1 w-w r-r", "")
+	time.Sleep(time.Second)
+	if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. It took a second step.\n") || noted("second") != "missing" {
+		t.Errorf("it gave %v\n%s", err, out)
+	}
+	// One whose key Bitbucket refuses is never called ready, and neither is
+	// one that has asked only once.
+	for _, play := range []string{"denied", "idle"} {
+		out, _, _ := guest(t, play, "u-1 id-1 sec-1 w-w r-r", "")
+		if got, want := strings.Count(out, "Listening for Jobs"), map[string]int{"idle": 1}[play]; got != want {
+			t.Errorf("a runner that is %s was called ready %d times, want %d\n%s", play, got, want, out)
+		}
+		if play == "idle" && !strings.Contains(out, "ONLINE\".\n[2026-12-11 12:23:00,373] Updating runner state to \"ONLINE\".\nListening for Jobs\n") {
+			t.Errorf("an idle runner was called ready too soon\n%s", out)
+		}
+	}
+	// Only the version that was proven is run, by what the runner says of
+	// itself.
+	for play, why := range map[string]string{"newer": "It is version 9.1.0, and only 8.0.0 is known to stop after one step.", "mute": "It did not say which version it is."} {
+		out, err, _ := guest(t, play, "u-1 id-1 sec-1 w-w r-r", "")
+		if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. "+why+"\n") || strings.Contains(out, "Listening for Jobs") || strings.Contains(out, "Executing step") {
+			t.Errorf("a runner that is %s gave %v\n%s", play, err, out)
+		}
 	}
 }

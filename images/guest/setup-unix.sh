@@ -27,5 +27,5 @@ printf '%s no\n' PasswordAuthentication KbdInteractiveAuthentication | sudo tee 
 if command -v git >/dev/null; then sudo git config --system checkout.workers 0; fi
 
 sudo mkdir -p /usr/local/bin
-sudo install -m 755 "$here/start-runner" "$here/start-forgejo" "$here/start-gitlab" "$here/testpilot-job-hook.sh" /usr/local/bin/
+sudo install -m 755 "$here/start-runner" "$here/start-bitbucket" "$here/start-forgejo" "$here/start-gitlab" "$here/testpilot-job-hook.sh" /usr/local/bin/
 echo "Done. Shut the guest down and use its disk as the image."
