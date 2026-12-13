@@ -574,9 +574,19 @@ func guest(t *testing.T, play, key string, stdin string) (out string, err error,
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
 	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
-	cmd := exec.Command("bash", "images/guest/start-bitbucket")
+	cmd := exec.CommandContext(t.Context(), "bash", "images/guest/start-bitbucket")
 	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
 	cmd.Stdin = strings.NewReader(stdin)
+	// A java that start-bitbucket ended can leave a command of its own, such
+	// as the mkdir of its clone, still writing in home. So all of them go,
+	// and home is emptied once they have, before the test's own clean-up.
+	ownGroup(cmd)
+	t.Cleanup(func() {
+		killGroup(cmd)
+		for end := time.Now().Add(5 * time.Second); os.RemoveAll(home) != nil && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	b, err := cmd.CombinedOutput()
 	return string(b), err, func(name string) string {
 		b, err := os.ReadFile(filepath.Join(home, name))
