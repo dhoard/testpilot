@@ -48,7 +48,7 @@ var settings = []setting{
 	{"GITHUB_INSTALLATION_ID", "", "ID of the App's installation"},
 	{"GITHUB_APP_KEY", "", "path to the App's private key"},
 	{"GITHUB_RUNNER_GROUP_ID", "1", "runner group that new runners join"},
-	{"GITHUB_API", "https://api.github.com", "API address, for GitHub Enterprise Server"},
+	{"GITHUB_URL", "https://api.github.com", "API address, for GitHub Enterprise Server"},
 	{"GITHUB_SCALE_SET", "off", "on to get jobs through a runner scale set, for a large fleet"},
 	{"POOL", "", "name of this pool, used in runner names"},
 	{"SIZE", "1", "number of runners to keep alive"},
@@ -69,7 +69,10 @@ var settings = []setting{
 // renamed holds the settings whose names changed before 1.0.0, each with its
 // new name. An old name would otherwise go to the backend unread, and the
 // pool would quietly do without it. The list goes away with 1.0.0.
-var renamed = map[string]string{"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE", "KEEP": "KEEP_FAILED", "RUN": "BACKEND", "INSTANT": "RESUME"}
+var renamed = map[string]string{
+	"MEMORY_MB": "MEMORY", "RUNNER_TTL": "IDLE_TIMEOUT", "DISK": "IMAGE", "KEEP": "KEEP_FAILED",
+	"RUN": "BACKEND", "INSTANT": "RESUME", "GITHUB_API": "GITHUB_URL",
+}
 
 // durations are the settings that take a length of time, each with an
 // example. A bare number says nothing of its unit, so only 0 goes without one.
@@ -208,7 +211,7 @@ func (e *env) service(cfg config) service {
 // github builds GitHub from its settings.
 func (e *env) github() *GitHub {
 	gh := &GitHub{
-		API:       strings.TrimRight(e.str("GITHUB_API"), "/"),
+		API:       strings.TrimRight(e.str("GITHUB_URL"), "/"),
 		Target:    e.str("GITHUB_TARGET"),
 		AppID:     e.str("GITHUB_APP_ID"),
 		InstallID: e.str("GITHUB_INSTALLATION_ID"),
