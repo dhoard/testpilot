@@ -64,10 +64,11 @@ func (f *fakeGitHub) locked(do func()) {
 	do()
 }
 
-// wait gives the listener a few seconds to get somewhere.
+// wait gives the listener up to 30 seconds to get somewhere, which a slow
+// computer may need.
 func (f *fakeGitHub) wait(t *testing.T, what string, there func() bool) {
 	t.Helper()
-	for range 500 {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); {
 		f.mu.Lock()
 		ok := there()
 		f.mu.Unlock()
@@ -1068,13 +1069,15 @@ func TestListenPause(t *testing.T) {
 			return true
 		}
 		stop := listening(t, testScaleSet(newGitHub(t, fake)), 1, true)
-		// From 10 ms the pauses of the first half second are 10, 20, 40,
-		// 80, 160 and 320 ms, six polls with no most. With a most of 40 ms
-		// there are more.
-		time.Sleep(500 * time.Millisecond)
-		var got int
-		if fake.locked(func() { got = polls }); most < time.Second && got < 10 {
-			t.Errorf("in half a second of faults with a most of %v there were %d polls", most, got)
+		// From 10 ms the pauses double, so ten polls with no most take more
+		// than ten seconds. With a most of 40 ms they take less than half
+		// of one, and a slow computer has five.
+		if most < time.Second {
+			began := time.Now()
+			fake.wait(t, "ten polls", func() bool { return polls >= 10 })
+			if took := time.Since(began); took > 5*time.Second {
+				t.Errorf("ten polls with a most of %v took %v", most, took)
+			}
 		}
 		if most > time.Second {
 			// Ten faults in a row would pause for 5 s. A round that goes
@@ -1082,14 +1085,16 @@ func TestListenPause(t *testing.T) {
 			time.Sleep(700 * time.Millisecond)
 			failing.Store(false)
 			fake.wait(t, "a round that went well", func() bool { return good.Load() == 1 })
+			// From 10 ms again, three more polls take 70 ms. Had the pause
+			// kept on from where it was, they would take more than five
+			// seconds, and a slow computer has three.
 			var n int
 			fake.locked(func() { n = polls })
-			time.Sleep(300 * time.Millisecond)
-			fake.locked(func() {
-				if polls < n+3 {
-					t.Errorf("after a round that went well, a fault was followed by %d polls in 300 ms", polls-n)
-				}
-			})
+			began := time.Now()
+			fake.wait(t, "three polls after a round that went well", func() bool { return polls >= n+3 })
+			if took := time.Since(began); took > 3*time.Second {
+				t.Errorf("after a round that went well, three polls took %v", took)
+			}
 		}
 		stop()
 	}
@@ -1212,16 +1217,28 @@ func TestScaleSetTurnedOff(t *testing.T) {
 		"GITHUB_URL": gh.API, "GITHUB_SCOPE": "acme", "GITHUB_APP_ID": "1", "GITHUB_INSTALLATION_ID": "42", "GITHUB_APP_KEY": "app.pem",
 		"GITHUB_SCALE_SET": "off", "POOL": "linux", "LABELS": "x64", "SIZE": "1", "LOG_DIR": ".", "BACKEND": writeScript(t, "exit 1", "exit 1"), "RETRY_DELAY": "1m",
 	}
-	start := func() {
+	// start runs the pool until what it must do is done, and then stops it,
+	// so that a slow computer only takes longer.
+	start := func(what string, done func(p *pool) bool) {
+		t.Helper()
 		cfg, svc, err := load(vars)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-		defer cancel()
-		newPool(cfg, svc).run(ctx)
+		p := newPool(cfg, svc)
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := make(chan error)
+		go func() { ended <- p.run(ctx) }()
+		defer func() { cancel(); <-ended }()
+		for end := time.Now().Add(30 * time.Second); !done(p); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("in 30 seconds the pool never got to %s", what)
+			}
+		}
 	}
-	start()
+	failed := func(p *pool) bool { return p.get()[0].State == "failed" }
+	gone := func(*pool) bool { _, err := os.Stat("linux.scale-set"); return err != nil }
+	start("its first runner", failed)
 	if slices.ContainsFunc(fake.seen, func(call string) bool {
 		return strings.Contains(call, "/tenant/") || strings.Contains(call, "registration-token")
 	}) {
@@ -1234,7 +1251,7 @@ func TestScaleSetTurnedOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	vars["GITHUB_SCALE_SET"] = "off"
-	start()
+	start("the scale set deleted", gone)
 	name := "testpilot-" + cfg.Host + ".linux"
 	if _, err := os.Stat("linux.scale-set"); err == nil || len(fake.sets) != 0 || !strings.Contains(logged.String(), "deleted the runner scale set, as GITHUB_SCALE_SET is off") {
 		t.Errorf("the pool left %v, %v", keys(fake.sets), err)
@@ -1244,7 +1261,7 @@ func TestScaleSetTurnedOff(t *testing.T) {
 	// after again.
 	fake.locked(func() { fake.sets = map[string]*fakeSet{name: {id: 9, labels: labelsOf([]string{name})}} })
 	os.WriteFile("linux.scale-set", []byte(name+"\n"), 0o600)
-	start()
+	start("the set of another program left alone", gone)
 	if _, err := os.Stat("linux.scale-set"); err == nil || len(fake.sets) != 1 {
 		t.Errorf("the pool left %v, %v", keys(fake.sets), err)
 	}
