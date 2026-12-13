@@ -1032,6 +1032,7 @@ func TestRenamedSetting(t *testing.T) {
 		"DISK":       "IMAGE",
 		"KEEP":       "KEEP_FAILED",
 		"RUN":        "BACKEND",
+		"INSTANT":    "RESUME",
 	} {
 		os.WriteFile(path, []byte("LOG_DIR=off\n"+old+"=1\n"), 0o600)
 		for name, cmd := range map[string]func([]string) error{"check": check, "config": showConfig, "run": runPool} {

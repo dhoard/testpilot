@@ -97,7 +97,7 @@ Instant start
 On Linux, qemu.sh can start a machine in about two seconds by resuming a
 saved one.
 
-    INSTANT=on
+    RESUME=on
 
 The pool saves a machine in LOG_DIR the first time, and again when IMAGE
 changes. The image must be Linux, of the host's own kind, with python3
