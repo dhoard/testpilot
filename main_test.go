@@ -819,15 +819,115 @@ func TestForgejoHandle(t *testing.T) {
 	here, _ := filepath.Abs("images/guest")
 	os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o755)
 	for key, want := range map[string]string{
-		"7 u-u tok https://f.example.com self-hosted":                "--label self-hosted:host",
-		"7 u-u tok https://f.example.com self-hosted handle=h-1 arm": "--label self-hosted:host --label arm:host --handle h-1",
-		"7 u-u tok https://f.example.com self-hosted handle=":        "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted":                    "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted handle=h-1 arm":     "--label self-hosted:host --label arm:host --handle h-1",
+		"7 u-u tok https://f.example.com self-hosted handle=":            "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted handle=h-1 later=x": "--label self-hosted:host --handle h-1",
 	} {
 		cmd := exec.Command("bash", filepath.Join(here, "start-forgejo"))
 		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "TESTPILOT_KEY="+key)
 		out, _ := cmd.CombinedOutput()
 		if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 			t.Errorf("for %q the runner was started with\n%s", key, out)
+		}
+	}
+}
+
+// A later service may add a word to the end of the line it gives a guest.
+// The guests of today pass it over, and their runner starts as before.
+func TestGuestKeyLineGrows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	bin := t.TempDir()
+	for name, prints := range map[string]string{
+		"gitlab-runner": `sed -n 's/^ *url/url/p' config.toml`,
+		"java":          `for a; do case $a in *repository.uuid=*) echo "$a" ;; esac; done`,
+	} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+prints+"\n"), 0o755)
+	}
+	for _, c := range []struct{ script, key, want string }{
+		{"start-gitlab", "7 tok https://gitlab.example.com later=x", `url = "https://gitlab.example.com"`},
+		{"start-bitbucket", "u-1 id-1 sec-1 w-w r-r later=x", "-Dbitbucket.pipelines.runner.repository.uuid={r-r}"},
+		{"start-bitbucket", "u-1 id-1 sec-1 w-w later=x more=y", "-Dbitbucket.pipelines.runner.repository.uuid="},
+	} {
+		cmd := exec.Command("bash", filepath.Join(here, c.script))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin, "TESTPILOT_KEY="+c.key)
+		out, _ := cmd.CombinedOutput()
+		if !slices.Contains(strings.Split(string(out), "\n"), c.want) {
+			t.Errorf("for %q %s started its runner with\n%s", c.key, c.script, out)
+		}
+	}
+}
+
+// A step on Bitbucket runs as the same user as the runner's java, which is
+// given the runner's secret. Java keeps no file of its options that the step
+// could read, and lets no tool such as jcmd attach to it and ask.
+func TestBitbucketJavaShut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "java"), []byte("#!/bin/sh\nfor a; do echo \"$a\"; done\n"), 0o755)
+	cmd := exec.Command("bash", filepath.Join(here, "start-bitbucket"))
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin, "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r")
+	out, _ := cmd.CombinedOutput()
+	args := strings.Split(string(out), "\n")
+	if !slices.Contains(args, "-XX:-UsePerfData") || !slices.Contains(args, "-XX:+DisableAttachMechanism") || strings.Contains(string(out), "sec-1") {
+		t.Errorf("java was started with\n%s", out)
+	}
+}
+
+// A Forgejo runner declares itself before it takes a job, and a slow or busy
+// Forgejo may fail that step for a moment. The guest tries it three times in
+// all, five seconds apart, and does not try again when Forgejo refused it.
+func TestForgejoDeclaresAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	slow := `deadline_exceeded: Post \"https://f.example.com/api/actions/runner.v1.RunnerService/Declare\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`
+	for _, c := range []struct {
+		name, fails     string
+		failures, tries int
+		ok              bool
+		pauses          string
+	}{
+		{"slow twice", slow, 2, 3, true, "5 5 "},
+		{"refused", "unauthenticated: unregistered runner", 9, 1, false, ""},
+		{"away", "unavailable: 503 Service Unavailable", 9, 3, false, "5 5 "},
+	} {
+		bin := t.TempDir()
+		// The runner fails to declare itself as many times as it is told,
+		// as Forgejo's runner prints it and with its status, and then
+		// declares itself and takes a job.
+		runner := fmt.Sprintf(`echo x >> "$BIN/tries"; n=$(wc -l < "$BIN/tries")
+			if [ "$n" -le %d ]; then
+				echo "time=\"2026-12-14T10:00:00Z\" level=error msg=\"fail to invoke Declare\" error=\"%s (try $n)\""
+				echo "Error: %s (try $n)"; exit 1
+			fi
+			echo 'level=info msg="runner: r, with version: v13.3.0, with labels: [self-hosted], ephemeral: true, declared successfully"'
+			echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://f.example.com"'`, c.failures, c.fails, c.fails)
+		os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\n"+runner+"\n"), 0o755)
+		os.WriteFile(filepath.Join(bin, "sleep"), []byte("#!/bin/sh\nprintf '%s ' \"$*\" >> \"$BIN/pauses\"\n"), 0o755)
+		cmd := exec.Command("bash", filepath.Join(here, "start-forgejo"))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin,
+			"TESTPILOT_KEY=7 u-u tok https://f.example.com self-hosted")
+		out, err := cmd.CombinedOutput()
+		tries, _ := os.ReadFile(filepath.Join(bin, "tries"))
+		pauses, _ := os.ReadFile(filepath.Join(bin, "pauses"))
+		if n := strings.Count(string(tries), "x"); n != c.tries || (err == nil) != c.ok || string(pauses) != c.pauses {
+			t.Errorf("%s: %d tries, paused %q, ended with %v\n%s", c.name, n, pauses, err, out)
+		}
+		if c.ok && (!strings.Contains(string(out), "Listening for Jobs\n") || !strings.Contains(string(out), "::testpilot:: REPOSITORY=acme/api\n")) {
+			t.Errorf("%s: the job was not taken\n%s", c.name, out)
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		last := fmt.Sprintf("Error: %s (try %d)", strings.ReplaceAll(c.fails, `\"`, `"`), c.tries)
+		if !c.ok && lines[len(lines)-1] != last {
+			t.Errorf("%s: it did not end with the last error\n%s", c.name, out)
 		}
 	}
 }

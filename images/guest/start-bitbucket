@@ -16,17 +16,23 @@ fi
 key=${TESTPILOT_KEY:-}
 [ -n "$key" ] || read -r key
 unset TESTPILOT_KEY
-read -r runner id secret account repo <<<"$key"
+# A runner of a whole workspace has no repository. A later word of the line,
+# which a later service may add as NAME=VALUE, is passed over.
+read -r runner id secret account repo _ <<<"$key"
+case $repo in *=*) repo= ;; esac
 
 cd "${RUNNER_DIR:-$HOME/bitbucket-runner/bin}"
 work=$(mktemp -d)
 
 # A step can read the runner's environment and its command line, so the
-# secret reaches java as an option in a file that is on no disk. A runner
-# that is told to stop waits thirty seconds for its step, and sending what
-# the step made can take longer, so it is given a week.
+# secret reaches java as an option in a file that is on no disk. Java would
+# still show its options to the same user, in its hsperfdata file and to
+# jcmd, so it keeps both shut. A runner that is told to stop waits thirty
+# seconds for its step, and sending what the step made can take longer, so
+# it is given a week.
 exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$secret") \
   -XX:+IgnoreUnrecognizedVMOptions -XX:UseAVX=2 \
+  -XX:-UsePerfData -XX:+DisableAttachMechanism \
   -Dbitbucket.pipelines.runner.environment=PRODUCTION \
   -Dbitbucket.pipelines.runner.runtime=linux-shell \
   -Dbitbucket.pipelines.runner.account.uuid="{$account}" \
