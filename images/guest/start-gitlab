@@ -2,6 +2,10 @@
 # Runs exactly one GitLab job, with the line services/gitlab.sh made, from
 # TESTPILOT_KEY or standard input.
 set -euo pipefail
+# The service that watches the machine may end while a job runs, as a
+# restart ends it. Then say prints nothing more, and the job goes on.
+trap '' PIPE
+say() { printf '%s\n' "$*" 2>/dev/null || exec >/dev/null 2>&1; }
 
 # A command given to ssh on macOS gets a bare environment, with no Homebrew
 # and nothing that a person's logins set. A job gets that of a login.
@@ -28,16 +32,16 @@ END
 # The run log looks for the lines that GitHub's runner prints.
 gitlab-runner --log-format text run-single --config config.toml --runner testpilot --max-builds 1 2>&1 |
   while IFS= read -r line; do
-    echo "$line"
+    say "$line"
     case $line in
-      *'msg="Starting runner for '*) echo "Listening for Jobs" ;;
+      *'msg="Starting runner for '*) say "Listening for Jobs" ;;
       *'msg="Checking for jobs... received"'*)
         repo=${line#*repo_url=\"$url/}
         job=$(sed -E 's/.* job_name=("([^"]*)"|([^ ]*)).*/\2\3/' <<<"$line")
-        echo "::testpilot:: REPOSITORY=${repo%%.git\"*}"
-        echo "::testpilot:: JOB=$job"
-        echo "Running job: $job" ;;
-      *'msg="Job succeeded"'*) echo "Job completed with result: Succeeded" ;;
-      *'msg="Job failed'*) echo "Job completed with result: Failed" ;;
+        say "::testpilot:: REPOSITORY=${repo%%.git\"*}"
+        say "::testpilot:: JOB=$job"
+        say "Running job: $job" ;;
+      *'msg="Job succeeded"'*) say "Job completed with result: Succeeded" ;;
+      *'msg="Job failed'*) say "Job completed with result: Failed" ;;
     esac
   done

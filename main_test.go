@@ -2718,3 +2718,46 @@ func TestHelpLineEndings(t *testing.T) {
 		}
 	}
 }
+
+// The service that watches a machine may end while its job runs, as a restart
+// ends it, and what the guest prints then goes nowhere. Each guest script
+// keeps its runner going until the job is over, and the machine leaves after
+// it, as before.
+func TestGuestOutlivesItsWatcher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	for script, key := range map[string]string{
+		"start-gitlab": "7 tok https://gitlab.example.com", "start-forgejo": "7 u-u tok https://forgejo.example.com self-hosted",
+	} {
+		bin := t.TempDir()
+		// The runner prints, waits until the watcher is gone, prints more
+		// as a job does, and notes that its job is over only if all of it
+		// was read, as a runner whose output breaks goes no further.
+		runner := `echo first; while [ ! -e "$BIN/gone" ]; do sleep 0.05; done; seq 100000 && touch "$BIN/done"`
+		for _, name := range []string{"gitlab-runner", "forgejo-runner"} {
+			os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+runner+"\n"), 0o755)
+		}
+		cmd := exec.Command("bash", filepath.Join(here, script))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin, "TESTPILOT_KEY="+key)
+		out, _ := cmd.StdoutPipe()
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		line, err := bufio.NewReader(out).ReadString('\n')
+		out.Close()
+		os.WriteFile(filepath.Join(bin, "gone"), nil, 0o600)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			cmd.Process.Kill()
+			t.Fatalf("%s did not end", script)
+		}
+		if _, missing := os.Stat(filepath.Join(bin, "done")); line != "first\n" || err != nil || missing != nil {
+			t.Errorf("%s printed %q, %v, and its runner's job was cut short: %v", script, line, err, missing)
+		}
+	}
+}
