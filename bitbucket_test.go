@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -705,5 +706,51 @@ func TestStartBitbucketFailsClosed(t *testing.T) {
 		if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. "+why+"\n") || strings.Contains(out, "Listening for Jobs") || strings.Contains(out, "Executing step") {
 			t.Errorf("a runner that is %s gave %v\n%s", play, err, out)
 		}
+	}
+}
+
+// The service that holds the machine may end while its step runs, as a
+// restart ends it, and then what start-bitbucket prints goes nowhere and its
+// standard input ends. The runner finishes its step all the same, is told to
+// stop once the step's own work is over, and the machine leaves.
+func TestStartBitbucketOutlivesItsWatcher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
+	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
+	cmd := exec.CommandContext(t.Context(), "bash", "images/guest/start-bitbucket")
+	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=passed", "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r"}
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	ownGroup(cmd)
+	t.Cleanup(func() { killGroup(cmd) })
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// The watcher goes once the machine is online, before its step.
+	r := bufio.NewReader(out)
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal("it never said it was online")
+		}
+		if line == "Listening for Jobs\n" {
+			break
+		}
+	}
+	out.Close()
+	in.Close()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("start-bitbucket did not end")
+	}
+	b, _ := os.ReadFile(filepath.Join(home, "told"))
+	if told := strings.TrimSpace(string(b)); told != "Updating step progress to PARSING_TEST_RESULTS." {
+		t.Errorf("the runner was told to stop after %q, so its step was cut short", told)
 	}
 }
