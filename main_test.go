@@ -861,6 +861,25 @@ func TestGuestKeyLineGrows(t *testing.T) {
 	}
 }
 
+// A step on Bitbucket runs as the same user as the runner's java, which is
+// given the runner's secret. Java keeps no file of its options that the step
+// could read, and lets no tool such as jcmd attach to it and ask.
+func TestBitbucketJavaShut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "java"), []byte("#!/bin/sh\nfor a; do echo \"$a\"; done\n"), 0o755)
+	cmd := exec.Command("bash", filepath.Join(here, "start-bitbucket"))
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin, "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r")
+	out, _ := cmd.CombinedOutput()
+	args := strings.Split(string(out), "\n")
+	if !slices.Contains(args, "-XX:-UsePerfData") || !slices.Contains(args, "-XX:+DisableAttachMechanism") || strings.Contains(string(out), "sec-1") {
+		t.Errorf("java was started with\n%s", out)
+	}
+}
+
 // A Forgejo runner declares itself before it takes a job, and a slow or busy
 // Forgejo may fail that step for a moment. The guest tries it three times in
 // all, five seconds apart, and does not try again when Forgejo refused it.
