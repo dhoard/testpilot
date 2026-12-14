@@ -2,6 +2,10 @@
 # Runs exactly one Bitbucket step, with the line services/bitbucket.sh made,
 # from TESTPILOT_KEY or standard input.
 set -euo pipefail
+# The service that watches the machine may end while a job runs, as a
+# restart ends it. Then say prints nothing more, and the job goes on.
+trap '' PIPE
+say() { printf '%s\n' "$*" 2>/dev/null || exec >/dev/null 2>&1; }
 
 # A command given to ssh on macOS gets a bare environment, with no Homebrew
 # and nothing that a person's logins set. A job gets that of a login.
@@ -36,14 +40,14 @@ java=$!
 
 # end stops the runner at once, and the machine with it, before a step in it
 # can run a command.
-end() { kill -9 "$java" || true; echo "start-bitbucket ended the runner. $*"; exit 1; }
+end() { kill -9 "$java" || true; say "start-bitbucket ended the runner. $*"; exit 1; }
 sure() { [ -n "$known" ] || end "It did not say which version it is."; }
-online() { [ -n "$ready" ] || echo "Listening for Jobs"; ready=yes; }
+online() { [ -n "$ready" ] || say "Listening for Jobs"; ready=yes; }
 
 known= asked= ready= step= told=
 # The run log looks for the lines that GitHub's runner prints.
 while IFS= read -r line <&3; do
-  echo "$line"
+  say "$line"
   case $line in
     # Bitbucket has no runner that takes one step only, so this one is
     # stopped by what it prints, in the words of version 8.0.0. Another may
@@ -51,7 +55,7 @@ while IFS= read -r line <&3; do
     *'] Runner version: '*)
       [ "${line##*: }" = 8.0.0 ] || end "It is version ${line##*: }, and only 8.0.0 is known to stop after one step."
       known=yes
-      echo "Current runner version: '8.0.0'" ;;
+      say "Current runner version: '8.0.0'" ;;
     # The runner says this before it asks, every thirty seconds, and says
     # nothing when Bitbucket agrees. So the next time, with no error since,
     # is the proof that it is online.
@@ -62,10 +66,10 @@ while IFS= read -r line <&3; do
       [ -z "$step" ] || end "It took a second step."
       online
       step=yes
-      sed -E 's/.*pipelineUuid=\{(.*)\}, stepUuid=\{(.*)\}\}/::testpilot:: RUN_ID=\1\n::testpilot:: JOB=\2\nRunning job: \2/' <<<"$line" ;;
+      say "$(sed -E 's/.*pipelineUuid=\{(.*)\}, stepUuid=\{(.*)\}\}/::testpilot:: RUN_ID=\1\n::testpilot:: JOB=\2\nRunning job: \2/' <<<"$line")" ;;
     # The runner prints IDs and no names. Its clone knows the repository's.
     *'] Updating step progress to BUILDING.')
-      echo "::testpilot:: REPOSITORY=$(sed -n 's|^\turl = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config 2>/dev/null)" ;;
+      say "::testpilot:: REPOSITORY=$(sed -n 's|^\turl = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config 2>/dev/null)" ;;
     # The step's own work is over. A runner that is told to stop goes offline
     # at once, finishes its step and exits. Bitbucket fails the steps that
     # wait when none is online, so this one is halted first, which keeps it
@@ -74,7 +78,7 @@ while IFS= read -r line <&3; do
     *'] Updating step progress to PARSING_TEST_RESULTS.')
       if [ -z "$told" ]; then
         kill -STOP "$java" || true
-        echo "::testpilot:: LEAVING"
+        say "::testpilot:: LEAVING"
         cat >/dev/null || true
         kill "$java" || true
         kill -CONT "$java" || true
@@ -84,8 +88,8 @@ while IFS= read -r line <&3; do
     *'] Tearing down directories.'|*'] Setting runner state to not executing step.')
       [ -n "$told" ] || kill "$java" || true
       told=yes ;;
-    *'] Completing step with result Result{status=PASSED,'*) echo "Job completed with result: Succeeded" ;;
-    *'] Completing step with result '*) echo "Job completed with result: Failed" ;;
-    *'] Step was completed with result: '*) echo "Job completed with result: Canceled" ;;
+    *'] Completing step with result Result{status=PASSED,'*) say "Job completed with result: Succeeded" ;;
+    *'] Completing step with result '*) say "Job completed with result: Failed" ;;
+    *'] Step was completed with result: '*) say "Job completed with result: Canceled" ;;
   esac
 done
