@@ -18,12 +18,14 @@ key=${TESTPILOT_KEY:-}
 unset TESTPILOT_KEY
 read -r _ uuid token url labels <<<"$key"
 
-# A word handle=H names the one job that the runner takes. Every other word
+# A word handle=H names the one job that the runner takes. Another word
+# NAME=VALUE, which a later service may add, is passed over. Every other word
 # is a label.
 args=() handle=()
 for label in $labels; do
   case $label in
     handle=*) [ -z "${label#handle=}" ] || handle=(--handle "${label#handle=}") ;;
+    *=*) ;;
     *) args+=(--label "$label:host") ;;
   esac
 done

@@ -819,15 +819,44 @@ func TestForgejoHandle(t *testing.T) {
 	here, _ := filepath.Abs("images/guest")
 	os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o755)
 	for key, want := range map[string]string{
-		"7 u-u tok https://f.example.com self-hosted":                "--label self-hosted:host",
-		"7 u-u tok https://f.example.com self-hosted handle=h-1 arm": "--label self-hosted:host --label arm:host --handle h-1",
-		"7 u-u tok https://f.example.com self-hosted handle=":        "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted":                    "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted handle=h-1 arm":     "--label self-hosted:host --label arm:host --handle h-1",
+		"7 u-u tok https://f.example.com self-hosted handle=":            "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted handle=h-1 later=x": "--label self-hosted:host --handle h-1",
 	} {
 		cmd := exec.Command("bash", filepath.Join(here, "start-forgejo"))
 		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "TESTPILOT_KEY="+key)
 		out, _ := cmd.CombinedOutput()
 		if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
 			t.Errorf("for %q the runner was started with\n%s", key, out)
+		}
+	}
+}
+
+// A later service may add a word to the end of the line it gives a guest.
+// The guests of today pass it over, and their runner starts as before.
+func TestGuestKeyLineGrows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	bin := t.TempDir()
+	for name, prints := range map[string]string{
+		"gitlab-runner": `sed -n 's/^ *url/url/p' config.toml`,
+		"java":          `for a; do case $a in *repository.uuid=*) echo "$a" ;; esac; done`,
+	} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+prints+"\n"), 0o755)
+	}
+	for _, c := range []struct{ script, key, want string }{
+		{"start-gitlab", "7 tok https://gitlab.example.com later=x", `url = "https://gitlab.example.com"`},
+		{"start-bitbucket", "u-1 id-1 sec-1 w-w r-r later=x", "-Dbitbucket.pipelines.runner.repository.uuid={r-r}"},
+		{"start-bitbucket", "u-1 id-1 sec-1 w-w later=x more=y", "-Dbitbucket.pipelines.runner.repository.uuid="},
+	} {
+		cmd := exec.Command("bash", filepath.Join(here, c.script))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin, "TESTPILOT_KEY="+c.key)
+		out, _ := cmd.CombinedOutput()
+		if !slices.Contains(strings.Split(string(out), "\n"), c.want) {
+			t.Errorf("for %q %s started its runner with\n%s", c.key, c.script, out)
 		}
 	}
 }

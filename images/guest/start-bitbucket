@@ -16,7 +16,10 @@ fi
 key=${TESTPILOT_KEY:-}
 [ -n "$key" ] || read -r key
 unset TESTPILOT_KEY
-read -r runner id secret account repo <<<"$key"
+# A runner of a whole workspace has no repository. A later word of the line,
+# which a later service may add as NAME=VALUE, is passed over.
+read -r runner id secret account repo _ <<<"$key"
+case $repo in *=*) repo= ;; esac
 
 cd "${RUNNER_DIR:-$HOME/bitbucket-runner/bin}"
 work=$(mktemp -d)
