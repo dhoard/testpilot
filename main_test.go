@@ -2449,7 +2449,7 @@ func TestCloud(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	if err := cloud([]string{"status"}); err == nil || !strings.Contains(err.Error(), "not on this computer") {
+	if err := cloud([]string{"status"}); err == nil || !strings.Contains(err.Error(), "not on this computer") || !strings.Contains(err.Error(), "cloud.testpilot.ci") {
 		t.Errorf("without the program it said %v", err)
 	}
 	said := filepath.Join(dir, "said")
