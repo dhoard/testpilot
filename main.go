@@ -369,7 +369,7 @@ func helpMark(english []byte) string {
 func cloud(args []string) error {
 	path, err := exec.LookPath("testpilot-cloud")
 	if err != nil {
-		return fmt.Errorf("testpilot cloud needs Testpilot Cloud, which is not on this computer")
+		return fmt.Errorf("testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci")
 	}
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
