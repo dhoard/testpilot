@@ -14,13 +14,20 @@ key=${TESTPILOT_KEY:-}
 unset TESTPILOT_KEY
 read -r _ uuid token url labels <<<"$key"
 
-args=()
-for label in $labels; do args+=(--label "$label:host"); done
+# A word handle=H names the one job that the runner takes. Every other word
+# is a label.
+args=() handle=()
+for label in $labels; do
+  case $label in
+    handle=*) [ -z "${label#handle=}" ] || handle=(--handle "${label#handle=}") ;;
+    *) args+=(--label "$label:host") ;;
+  esac
+done
 cd "$(mktemp -d)"
 (umask 077; echo "$token" > token)
 
 # The run log looks for the lines that GitHub's runner prints.
-forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" "${args[@]}" 2>&1 |
+forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" "${args[@]}" "${handle[@]}" 2>&1 |
   while IFS= read -r line; do
     echo "$line"
     case $line in

@@ -808,6 +808,30 @@ func TestGuestLoginEnvironment(t *testing.T) {
 	}
 }
 
+// A Forgejo runner is given the job it is for when its line names one, and
+// any other word of the line is a label, as before, so that a service and a
+// guest of different versions work together.
+func TestForgejoHandle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	bin := t.TempDir()
+	here, _ := filepath.Abs("images/guest")
+	os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\necho \"$@\"\n"), 0o755)
+	for key, want := range map[string]string{
+		"7 u-u tok https://f.example.com self-hosted":                "--label self-hosted:host",
+		"7 u-u tok https://f.example.com self-hosted handle=h-1 arm": "--label self-hosted:host --label arm:host --handle h-1",
+		"7 u-u tok https://f.example.com self-hosted handle=":        "--label self-hosted:host",
+	} {
+		cmd := exec.Command("bash", filepath.Join(here, "start-forgejo"))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "TESTPILOT_KEY="+key)
+		out, _ := cmd.CombinedOutput()
+		if !strings.HasSuffix(strings.TrimSpace(string(out)), want) {
+			t.Errorf("for %q the runner was started with\n%s", key, out)
+		}
+	}
+}
+
 // testpilot status names the repository and the job as the records do, from
 // what the runner of each service prints. Forgejo's names no job, and
 // Bitbucket's knows a step only by its ID.
