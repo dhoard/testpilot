@@ -30,15 +30,28 @@ done
 cd "$(mktemp -d)"
 (umask 077; echo "$token" > token)
 
-# The run log looks for the lines that GitHub's runner prints.
-forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" "${args[@]}" "${handle[@]}" 2>&1 |
-  while IFS= read -r line; do
-    say "$line"
-    case $line in
-      *"declared successfully"*) say "Listening for Jobs" ;;
-      *"msg=\"task "*" repo is "*)
-        repo=${line#*repo is }
-        say "::testpilot:: REPOSITORY=${repo%% *}"
-        say "Running job: ${repo%% *}" ;;
-    esac
-  done
+# The runner declares itself to Forgejo before it takes a job, and fails if
+# Forgejo is slow or away for a moment. Then it is started again, three times
+# in all and five seconds apart, but not when Forgejo refused it. The run log
+# looks for the lines that GitHub's runner prints.
+for try in 1 2 3; do
+  rm -f again
+  status=0
+  forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" "${args[@]}" "${handle[@]}" 2>&1 |
+    while IFS= read -r line; do
+      say "$line"
+      case $line in
+        *"declared successfully"*) say "Listening for Jobs" ;;
+        *"fail to invoke Declare"*)
+          code=${line#*error=\"}
+          case ${code%%:*} in deadline_exceeded|unavailable|unknown|internal) : > again ;; esac ;;
+        *"msg=\"task "*" repo is "*)
+          repo=${line#*repo is }
+          say "::testpilot:: REPOSITORY=${repo%% *}"
+          say "Running job: ${repo%% *}" ;;
+      esac
+    done || status=$?
+  [ -e again ] && [ "$try" -lt 3 ] || exit "$status"
+  say "The runner could not declare itself to Forgejo, so it starts again in 5 seconds"
+  sleep 5
+done

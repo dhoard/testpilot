@@ -832,6 +832,58 @@ func TestForgejoHandle(t *testing.T) {
 	}
 }
 
+// A Forgejo runner declares itself before it takes a job, and a slow or busy
+// Forgejo may fail that step for a moment. The guest tries it three times in
+// all, five seconds apart, and does not try again when Forgejo refused it.
+func TestForgejoDeclaresAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	slow := `deadline_exceeded: Post \"https://f.example.com/api/actions/runner.v1.RunnerService/Declare\": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`
+	for _, c := range []struct {
+		name, fails     string
+		failures, tries int
+		ok              bool
+		pauses          string
+	}{
+		{"slow twice", slow, 2, 3, true, "5 5 "},
+		{"refused", "unauthenticated: unregistered runner", 9, 1, false, ""},
+		{"away", "unavailable: 503 Service Unavailable", 9, 3, false, "5 5 "},
+	} {
+		bin := t.TempDir()
+		// The runner fails to declare itself as many times as it is told,
+		// as Forgejo's runner prints it and with its status, and then
+		// declares itself and takes a job.
+		runner := fmt.Sprintf(`echo x >> "$BIN/tries"; n=$(wc -l < "$BIN/tries")
+			if [ "$n" -le %d ]; then
+				echo "time=\"2026-12-14T10:00:00Z\" level=error msg=\"fail to invoke Declare\" error=\"%s (try $n)\""
+				echo "Error: %s (try $n)"; exit 1
+			fi
+			echo 'level=info msg="runner: r, with version: v13.3.0, with labels: [self-hosted], ephemeral: true, declared successfully"'
+			echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://f.example.com"'`, c.failures, c.fails, c.fails)
+		os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\n"+runner+"\n"), 0o755)
+		os.WriteFile(filepath.Join(bin, "sleep"), []byte("#!/bin/sh\nprintf '%s ' \"$*\" >> \"$BIN/pauses\"\n"), 0o755)
+		cmd := exec.Command("bash", filepath.Join(here, "start-forgejo"))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin,
+			"TESTPILOT_KEY=7 u-u tok https://f.example.com self-hosted")
+		out, err := cmd.CombinedOutput()
+		tries, _ := os.ReadFile(filepath.Join(bin, "tries"))
+		pauses, _ := os.ReadFile(filepath.Join(bin, "pauses"))
+		if n := strings.Count(string(tries), "x"); n != c.tries || (err == nil) != c.ok || string(pauses) != c.pauses {
+			t.Errorf("%s: %d tries, paused %q, ended with %v\n%s", c.name, n, pauses, err, out)
+		}
+		if c.ok && (!strings.Contains(string(out), "Listening for Jobs\n") || !strings.Contains(string(out), "::testpilot:: REPOSITORY=acme/api\n")) {
+			t.Errorf("%s: the job was not taken\n%s", c.name, out)
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		last := fmt.Sprintf("Error: %s (try %d)", strings.ReplaceAll(c.fails, `\"`, `"`), c.tries)
+		if !c.ok && lines[len(lines)-1] != last {
+			t.Errorf("%s: it did not end with the last error\n%s", c.name, out)
+		}
+	}
+}
+
 // testpilot status names the repository and the job as the records do, from
 // what the runner of each service prints. Forgejo's names no job, and
 // Bitbucket's knows a step only by its ID.
