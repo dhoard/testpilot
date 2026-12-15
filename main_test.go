@@ -3065,7 +3065,9 @@ func TestGuestFetchQuick(t *testing.T) {
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
 	began := time.Now()
 	out, err := cmd.CombinedOutput()
-	if took := time.Since(began); err != nil || string(out) != strings.Repeat("whole\n", 5) || took > 2*time.Second {
+	// A watcher that waited out its sleep made five take over 5 seconds. A
+	// busy machine has taken near 2 for them, so 4 tells the two apart.
+	if took := time.Since(began); err != nil || string(out) != strings.Repeat("whole\n", 5) || took > 4*time.Second {
 		t.Errorf("five quick fetches took %s and gave %v, %q", took, err, out)
 	}
 }
