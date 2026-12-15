@@ -23,7 +23,7 @@ if [ "${1:-}" = open ]; then
   exec docker run --rm -it "${args[@]}" ${DOCKER_ARGS:-} --entrypoint bash "$kept"
 fi
 
-trap 'ended=$?; docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true; owned' EXIT
+trap 'ended=$?; trap "" TERM INT; docker rm -f "$TESTPILOT_NAME" >/dev/null 2>&1 || true; owned' EXIT
 trap 'exit 143' TERM INT
 
 # testpilot try runs a command in a new container.

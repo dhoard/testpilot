@@ -56,7 +56,7 @@ else
   work=$(mktemp -d "${TMPDIR:-/tmp}/testpilot-qemu.XXXXXX")
 fi
 qpid=
-trap 'ended=$?; [ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
+trap 'ended=$?; trap "" TERM INT; [ -z "$qpid" ] || kill "$qpid" 2>/dev/null || true; wait || true; rm -rf "$work"; owned' EXIT
 trap 'exit 143' TERM INT
 
 clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
@@ -158,7 +158,9 @@ if [ "${RESUME:-off}" = on ]; then
   spread
   # It answers within a second or so.
   patience=1 guest_wait "$qpid" || { rm -f "$saved/like"; exit 1; }
-  echo "$(date +%s.%N) $(head -c 32 /dev/urandom | base64)" | guest "$wake"
+  now=$(date +%s.%N)
+  seed=$(head -c 32 /dev/urandom | base64)
+  echo "$now $seed" | guest "$wake"
 else
   clone "$IMAGE" "$work/disk"
   boot "$work/disk" &
