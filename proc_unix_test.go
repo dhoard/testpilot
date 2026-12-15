@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,28 @@ import (
 	"testing"
 	"time"
 )
+
+// A backend that lost the signal that told it to stop, as bash can, is told
+// again, and stops within seconds, where it would have waited out WaitDelay.
+func TestOwnGroupAsksAgain(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	// The first TERM is passed over, as if it were lost, and the next is heard.
+	cmd := exec.CommandContext(ctx, "bash", "-c", `heard=0; trap 'heard=$((heard + 1))' TERM; echo up; while [ "$heard" -lt 2 ]; do sleep 0.05; done`)
+	ownGroup(cmd)
+	cmd.WaitDelay = time.Minute
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	out.Read(make([]byte, 3))
+	began := time.Now()
+	cancel()
+	cmd.Wait()
+	if took := time.Since(began); took > 10*time.Second {
+		t.Errorf("it stopped %s after it was told", took)
+	}
+}
 
 // A stop that comes again while tart.sh cleans up, as one does when it is
 // asked twice, does not end that halfway: the VM is still deleted.
