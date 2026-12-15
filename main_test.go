@@ -3072,7 +3072,9 @@ func TestGuestFetchQuick(t *testing.T) {
 
 // What no other try can mend ends a fetch at once with its one line: an
 // address that is not there or cannot be read, a full disk, a file over the
-// most. A server that is busy for now is asked again.
+// most. A server that is busy for now is asked again. macOS's curl 8.7 ends
+// an HTTP error over HTTP/2 with 56 and not 22, as at github.com, and says
+// the same.
 func TestGuestFetchEndsAtOnce(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -3084,14 +3086,17 @@ while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
 echo "$1" >> "$DIR/asked"
 case ${1##*/} in
 gone) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+gone2) echo "curl: (56) The requested URL returned error: 404" >&2; exit 56 ;;
 bad) echo "curl: (3) URL using bad/illegal format or missing URL" >&2; exit 3 ;;
 full) echo "curl: (23) Failure writing output to destination" >&2; exit 23 ;;
 huge) echo "curl: (63) Exceeded the maximum allowed file size (2000000000)" >&2; exit 63 ;;
 busy) [ -e "$DIR/busy" ] || { touch "$DIR/busy"; echo "curl: (22) The requested URL returned error: 503" >&2; exit 22; }
   echo whole > "$out" ;;
+busy2) [ -e "$DIR/busy2" ] || { touch "$DIR/busy2"; echo "curl: (56) The requested URL returned error: 503" >&2; exit 56; }
+  echo whole > "$out" ;;
 esac
 `), 0o755)
-	for name, asks := range map[string]int{"gone": 1, "bad": 1, "full": 1, "huge": 1, "busy": 2} {
+	for name, asks := range map[string]int{"gone": 1, "gone2": 1, "bad": 1, "full": 1, "huge": 1, "busy": 2, "busy2": 2} {
 		os.Remove(filepath.Join(dir, "asked"))
 		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/"+name)
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=180")
@@ -3099,7 +3104,7 @@ esac
 		out, err := cmd.CombinedOutput()
 		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
 		n, took := len(strings.Fields(string(asked))), time.Since(began)
-		if name == "busy" {
+		if strings.HasPrefix(name, "busy") {
 			if err != nil || string(out) != "whole\n" || n != asks {
 				t.Errorf("a busy server gave %v, %q after %d asks", err, out, n)
 			}
@@ -3388,7 +3393,7 @@ func TestGuestWindowsDownload(t *testing.T) {
 		"--ssl-revoke-best-effort",
 		"--stderr `\"$err`\"",
 		"if ($try -ge $Urls.Count -and ($code -in 2, 3, 23, 63)) { break }",
-		`if ($try -ge $Urls.Count -and $code -eq 22 -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }`,
+		`if ($try -ge $Urls.Count -and ($code -eq 22 -or "$last" -match 'returned error: ') -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }`,
 		"if (-not $Checked -or $limit -gt $left) { $limit = [int][Math]::Ceiling([double]$left) }",
 		"if ($now -lt $was) { $was = 0 }",
 		"if ($Urls.Count -gt 1 -and $limit -gt $share) { $limit = $share }",

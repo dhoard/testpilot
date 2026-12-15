@@ -87,7 +87,7 @@ function download([string]$File, [string[]]$Urls, [switch]$Checked) {
     # server's other than that it is busy or failing for now. Each address is
     # asked once first, as another may have what one does not.
     if ($try -ge $Urls.Count -and ($code -in 2, 3, 23, 63)) { break }
-    if ($try -ge $Urls.Count -and $code -eq 22 -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }
+    if ($try -ge $Urls.Count -and ($code -eq 22 -or "$last" -match 'returned error: ') -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }
     # Two tries in a row that went on from the middle and gained nothing are
     # followed by one from nothing, whatever the server said, as a server
     # that cannot go on, or has no more after a part that is whole, may

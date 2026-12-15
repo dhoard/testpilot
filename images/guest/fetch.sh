@@ -136,7 +136,12 @@
     # asked once first, as another may have what one does not.
     [ "$try" -lt "${#urls[@]}" ] || case $rc in
     2 | 3 | 23 | 63) break ;;
-    22) grep -Eq 'error: (408|416|429|5[0-9][0-9])' "$err" || break ;;
+    # An HTTP error ends curl with 22, or over HTTP/2 with 56 in some, as
+    # macOS's 8.7 at github.com, which say the status all the same.
+    *)
+      if { [ "$rc" = 22 ] || grep -q 'returned error: ' "$err"; } &&
+        ! grep -Eq 'error: (408|416|429|5[0-9][0-9])' "$err"; then break; fi
+      ;;
     esac
     # Two tries in a row that went on from the middle and gained nothing are
     # followed by one from nothing, whatever the server said, as a server
