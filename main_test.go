@@ -3679,3 +3679,47 @@ esac
 		t.Errorf("with the first address dripping it gave %v after %q, %q", err, strings.Fields(string(asked)), out)
 	}
 }
+
+// tart.sh hands the runner's key to the guest's runner on standard input
+// alone. tart, ssh and all else it starts on the Mac have no TESTPILOT_KEY,
+// where any program of the same user could read it.
+func TestTartKeepsTheKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, home := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(bin, "tart"), []byte(`#!/usr/bin/env bash
+env > "$TART_HOME/env-tart-$1"
+mkdir -p "$TART_HOME/vms"
+cd "$TART_HOME/vms"
+case $1 in
+  clone) mkdir "$3" ;;
+  run) vm=${*: -1}; echo $$ > "$vm/runs"; exec sleep 30 ;;
+  ip) [ -e "$2/runs" ] || exit 1; echo 127.0.0.1 ;;
+  stop) kill "$(cat "$2/runs")" 2>/dev/null || true; rm -f "$2/runs" ;;
+  delete) rm -rf "$2" ;;
+esac
+`), 0o755)
+	os.WriteFile(filepath.Join(bin, "ssh"), []byte(`#!/bin/sh
+env > "$TART_HOME/env-ssh-$$"
+case $* in *'exit 0'|*sync) ;; *) head -1 > "$TART_HOME/given"; echo "Job test completed with result: Succeeded" ;; esac
+`), 0o755)
+	key := filepath.Join(bin, "key")
+	os.WriteFile(key, nil, 0o600)
+	cmd := exec.Command("bash", "backends/tart.sh")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HOME="+home, "TART_HOME="+home,
+		"IMAGE=image", "SSH_KEY="+key, "POOL=macos", "TESTPILOT_NAME=tp-1", "TESTPILOT_KEY=the key")
+	out, err := cmd.CombinedOutput()
+	if given, _ := os.ReadFile(filepath.Join(home, "given")); err != nil || string(given) != "the key\n" {
+		t.Fatalf("tart.sh gave the guest %q, and %v, %s", given, err, out)
+	}
+	envs, _ := filepath.Glob(filepath.Join(home, "env-*"))
+	if len(envs) < 4 {
+		t.Fatalf("tart.sh started only %q", envs)
+	}
+	for _, name := range envs {
+		if b, _ := os.ReadFile(name); strings.Contains(string(b), "TESTPILOT_KEY") {
+			t.Errorf("%s was given TESTPILOT_KEY", filepath.Base(name))
+		}
+	}
+}
