@@ -11,6 +11,9 @@ ends=yes
 need IMAGE TESTPILOT_NAME
 [ -n "${1:-}" ] || need POOL TESTPILOT_KEY
 key_check
+# The key goes to the guest on standard input alone, and to nothing that
+# runs on the Mac, where any program of the same user could read it.
+export -n TESTPILOT_KEY 2>/dev/null || true
 
 vm=$TESTPILOT_NAME kept=kept-$TESTPILOT_NAME
 # testpilot open wants a shell in a copy of a machine that was kept.

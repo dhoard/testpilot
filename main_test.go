@@ -3065,14 +3065,18 @@ func TestGuestFetchQuick(t *testing.T) {
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
 	began := time.Now()
 	out, err := cmd.CombinedOutput()
-	if took := time.Since(began); err != nil || string(out) != strings.Repeat("whole\n", 5) || took > 2*time.Second {
+	// A watcher that waited out its sleep made five take over 5 seconds. A
+	// busy machine has taken near 2 for them, so 4 tells the two apart.
+	if took := time.Since(began); err != nil || string(out) != strings.Repeat("whole\n", 5) || took > 4*time.Second {
 		t.Errorf("five quick fetches took %s and gave %v, %q", took, err, out)
 	}
 }
 
 // What no other try can mend ends a fetch at once with its one line: an
 // address that is not there or cannot be read, a full disk, a file over the
-// most. A server that is busy for now is asked again.
+// most. A server that is busy for now is asked again. macOS's curl 8.7 ends
+// an HTTP error over HTTP/2 with 56 and not 22, as at github.com, and says
+// the same.
 func TestGuestFetchEndsAtOnce(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -3084,14 +3088,17 @@ while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
 echo "$1" >> "$DIR/asked"
 case ${1##*/} in
 gone) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+gone2) echo "curl: (56) The requested URL returned error: 404" >&2; exit 56 ;;
 bad) echo "curl: (3) URL using bad/illegal format or missing URL" >&2; exit 3 ;;
 full) echo "curl: (23) Failure writing output to destination" >&2; exit 23 ;;
 huge) echo "curl: (63) Exceeded the maximum allowed file size (2000000000)" >&2; exit 63 ;;
 busy) [ -e "$DIR/busy" ] || { touch "$DIR/busy"; echo "curl: (22) The requested URL returned error: 503" >&2; exit 22; }
   echo whole > "$out" ;;
+busy2) [ -e "$DIR/busy2" ] || { touch "$DIR/busy2"; echo "curl: (56) The requested URL returned error: 503" >&2; exit 56; }
+  echo whole > "$out" ;;
 esac
 `), 0o755)
-	for name, asks := range map[string]int{"gone": 1, "bad": 1, "full": 1, "huge": 1, "busy": 2} {
+	for name, asks := range map[string]int{"gone": 1, "gone2": 1, "bad": 1, "full": 1, "huge": 1, "busy": 2, "busy2": 2} {
 		os.Remove(filepath.Join(dir, "asked"))
 		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/"+name)
 		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DIR="+dir, "FETCH_MOST=180")
@@ -3099,7 +3106,7 @@ esac
 		out, err := cmd.CombinedOutput()
 		asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
 		n, took := len(strings.Fields(string(asked))), time.Since(began)
-		if name == "busy" {
+		if strings.HasPrefix(name, "busy") {
 			if err != nil || string(out) != "whole\n" || n != asks {
 				t.Errorf("a busy server gave %v, %q after %d asks", err, out, n)
 			}
@@ -3388,7 +3395,7 @@ func TestGuestWindowsDownload(t *testing.T) {
 		"--ssl-revoke-best-effort",
 		"--stderr `\"$err`\"",
 		"if ($try -ge $Urls.Count -and ($code -in 2, 3, 23, 63)) { break }",
-		`if ($try -ge $Urls.Count -and $code -eq 22 -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }`,
+		`if ($try -ge $Urls.Count -and ($code -eq 22 -or "$last" -match 'returned error: ') -and "$last" -notmatch 'error: (408|416|429|5\d\d)') { break }`,
 		"if (-not $Checked -or $limit -gt $left) { $limit = [int][Math]::Ceiling([double]$left) }",
 		"if ($now -lt $was) { $was = 0 }",
 		"if ($Urls.Count -gt 1 -and $limit -gt $share) { $limit = $share }",
@@ -3677,5 +3684,63 @@ esac
 	asked, _ := os.ReadFile(filepath.Join(dir, "asked"))
 	if err != nil || !strings.HasSuffix(string(out), "whole\n") {
 		t.Errorf("with the first address dripping it gave %v after %q, %q", err, strings.Fields(string(asked)), out)
+	}
+}
+
+// tart.sh hands the runner's key to the guest's runner on standard input
+// alone. tart, ssh and all else it starts on the Mac have no TESTPILOT_KEY,
+// where any program of the same user could read it.
+func TestTartKeepsTheKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, home := t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(bin, "tart"), []byte(`#!/usr/bin/env bash
+env > "$TART_HOME/env-tart-$1"
+mkdir -p "$TART_HOME/vms"
+cd "$TART_HOME/vms"
+case $1 in
+  clone) mkdir "$3" ;;
+  run) vm=${*: -1}; echo $$ > "$vm/runs"; exec sleep 30 ;;
+  ip) [ -e "$2/runs" ] || exit 1; echo 127.0.0.1 ;;
+  stop) kill "$(cat "$2/runs")" 2>/dev/null || true; rm -f "$2/runs" ;;
+  delete) rm -rf "$2" ;;
+esac
+`), 0o755)
+	os.WriteFile(filepath.Join(bin, "ssh"), []byte(`#!/bin/sh
+env > "$TART_HOME/env-ssh-$$"
+case $* in *'exit 0'|*sync) ;; *) head -1 > "$TART_HOME/given"; echo "Job test completed with result: Succeeded" ;; esac
+`), 0o755)
+	key := filepath.Join(bin, "key")
+	os.WriteFile(key, nil, 0o600)
+	cmd := exec.Command("bash", "backends/tart.sh")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HOME="+home, "TART_HOME="+home,
+		"IMAGE=image", "SSH_KEY="+key, "POOL=macos", "TESTPILOT_NAME=tp-1", "TESTPILOT_KEY=the key")
+	out, err := cmd.CombinedOutput()
+	if given, _ := os.ReadFile(filepath.Join(home, "given")); err != nil || string(given) != "the key\n" {
+		t.Fatalf("tart.sh gave the guest %q, and %v, %s", given, err, out)
+	}
+	envs, _ := filepath.Glob(filepath.Join(home, "env-*"))
+	if len(envs) < 4 {
+		t.Fatalf("tart.sh started only %q", envs)
+	}
+	for _, name := range envs {
+		if b, _ := os.ReadFile(name); strings.Contains(string(b), "TESTPILOT_KEY") {
+			t.Errorf("%s was given TESTPILOT_KEY", filepath.Base(name))
+		}
+	}
+}
+
+// The guest's start scripts run on macOS too, whose bash 3.2 takes an empty
+// array for one not set, so an array that may be empty is given as
+// ${a[@]+"${a[@]}"}.
+func TestGuestStartScriptsOldBash(t *testing.T) {
+	bare := regexp.MustCompile(`(^|[^+])"\$\{\w+\[@\]\}"`)
+	names, _ := filepath.Glob("images/guest/start-*")
+	for _, name := range names {
+		b, _ := os.ReadFile(name)
+		if m := bare.Find(b); m != nil {
+			t.Errorf("%s has %s", name, m)
+		}
 	}
 }
