@@ -20,14 +20,15 @@ go build -o testpilot .
 ./testpilot help setup
 ```
 
-Each release is built from its tag and signed by GitHub's release workflow, once its author, Alex Gaetano Padula, approves it there. Check one with [release/key.gpg](release/key.gpg), whose fingerprint is 56449EC587288155E9334E5B9C2F1D25C8B2BA06, as also shown on [testpilot.ci](https://testpilot.ci), in the folder holding the download.
+Each release is built from its tag and signed at GitHub. Check one in the folder holding the download.
 
 ```sh
-gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 56449EC587288155E9334E5B9C2F1D25C8B2BA06
+gpg --verify checksums.txt.asc checksums.txt
 sha256sum -c --ignore-missing checksums.txt
 ```
 
-`testpilot help setup` says more, for Mac, Windows and hosts with no internet. Anyone can check that a release is what its tag builds with `release/check.sh v1.0.0`.
+The key is also [release/key.gpg](release/key.gpg). `testpilot help setup` says more, for Mac, Windows and hosts with no internet. Anyone can check that a release is what its tag builds with `release/check.sh v1.0.0`.
 
 Once it is set up, people and AI agents can test their work before they push it.
 
