@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // hostMemory returns how much memory the host has, and how much is free, in
@@ -45,10 +46,25 @@ func findProgram(path string) error {
 }
 
 // ownGroup runs a script in a process group of its own, so that stopping
-// it stops everything it started. It gets SIGTERM first, to clean up.
+// it stops everything it started. It gets SIGTERM first, to clean up. Bash
+// can lose such a signal, as 5.2 did where it came during a statement with
+// several $(...), and a backend that did would be killed outright after
+// WaitDelay, with nothing cleaned up. So it is told again every second
+// while any of the group is there, for 2 minutes at most.
 func ownGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.Cancel = func() error {
+		group := -cmd.Process.Pid
+		go func() {
+			for range 120 {
+				time.Sleep(time.Second)
+				if syscall.Kill(group, syscall.SIGTERM) != nil {
+					return
+				}
+			}
+		}()
+		return syscall.Kill(group, syscall.SIGTERM)
+	}
 }
 
 // killGroup kills whatever the backend left running.

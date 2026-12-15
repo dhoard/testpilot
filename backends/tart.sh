@@ -40,7 +40,7 @@ if [ -z "${1:-}" ]; then
   mark > "$note"
 fi
 
-trap 'ended=$?; tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; [ -z "$note" ] || rm -f "$note"; owned' EXIT
+trap 'ended=$?; trap "" TERM INT; tart stop "$vm" >/dev/null 2>&1 || true; tart delete "$vm" >/dev/null 2>&1 || true; [ -z "$note" ] || rm -f "$note"; owned' EXIT
 trap 'exit 143' TERM INT
 
 tart clone "$IMAGE" "$vm"

@@ -12,7 +12,11 @@ GUEST_CMD="${GUEST_CMD:-/usr/local/bin/start-runner}"
 # exits with 125, as docker run does, so that nobody takes its failure for a
 # failed test. It empties own once the status is the machine's to give.
 # An EXIT trap of its own begins with ended=$? and ends with owned, which
-# exits with that status.
+# exits with that status. Next after ended=$? it ignores TERM and INT, so
+# that a stop that comes while it cleans up cannot end that halfway and
+# leave a machine behind, nor what it starts. Where a trap must be heard, a
+# statement has one $(...) at most, as bash 5.2 lost a signal that came
+# during one with several.
 #
 # macOS's bash 3.2 ends a script that meets an unset variable under set -e,
 # while an EXIT trap is set, with 0, and tells the trap 0 as well. So a
@@ -86,7 +90,12 @@ born() {
   fi
 }
 this_host() { hostname | cut -d. -f1 | tr '[:upper:]' '[:lower:]'; }
-mark() { echo "$(this_host) ${1:-$$} $(born "${1:-$$}")"; }
+mark() {
+  local host when
+  host=$(this_host)
+  when=$(born "${1:-$$}")
+  echo "$host ${1:-$$} $when"
+}
 marked() { read -r mark_host mark_pid mark_born <<<"$1"; [ -n "$mark_born" ] && [ "$mark_host" = "$(this_host)" ]; }
 runs() { marked "$1" && [ "$(born "$mark_pid")" = "$mark_born" ]; }
 left() { marked "$1" && [ "$(born "$mark_pid")" != "$mark_born" ]; }
