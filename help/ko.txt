@@ -89,7 +89,7 @@ testpilot help setup은 내려받기, 설치, 첫 작업 실행
 주십시오. 프로그램의 일부 메시지와 블로그 글은 영어로만
 제공됩니다.
 
-== f1a8fe05 setup
+== d1ce4553 setup
 설치는 네 단계이며, 아래에 시스템별로 있습니다.
 
     1. Testpilot을 내려받아 설치합니다.
@@ -194,8 +194,8 @@ Linux 버전은 Windows 11의 WSL2에서도 실행됩니다.
 
 내려받은 파일 확인
 
-모든 릴리스는 태그에서 빌드되며, 작성자인 Alex Gaetano
-Padula가 승인하면 GitHub의 릴리스 워크플로가 서명합니다.
+모든 릴리스는 태그에서 빌드되며, 작성자가 승인하면
+GitHub의 릴리스 워크플로가 서명합니다.
 서명은 그의 것입니다. checksums.txt에는 모든 압축 파일에
 대한 그의 GPG 서명이 있습니다. Windows 프로그램에는 그의
 Authenticode 서명이, macOS 프로그램에는 그의 Developer ID
@@ -206,16 +206,21 @@ Linux에서 확인하려면 압축 파일을 파일로 내려받고,
 두 개를 실행합니다.
 
     base=https://github.com/testpilot-ci/testpilot/releases/latest/download
-    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
+    curl -fsSLO https://testpilot.ci/key.gpg
     gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
     sha256sum -c --ignore-missing checksums.txt
 
 gpgv는 Good signature라고 말해야 하고, 그것이 가리키는
-키의 지문은 아래와 같아야 합니다. testpilot.ci에도
+키의 지문은 아래와 같아야 합니다. GitHub에 있는
+Testpilot의 README와 testpilot.ci의 문서 페이지에도
 같은 지문이 있습니다. 릴리스를 바꿀 수 있는 사람은
 key.gpg도 바꿀 수 있기 때문입니다.
 
     56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+같은 키가 Testpilot 저장소의 release/key.gpg이며,
+keyserver.ubuntu.com에서도 이 지문으로 받을 수 있습니다.
 
 그다음 위에서 내려받은 파일 대신 tar xzf로 압축을
 풉니다.

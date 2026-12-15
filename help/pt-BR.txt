@@ -87,7 +87,7 @@ Esta tradução é nossa e não foi revisada por um falante nativo. Se
 encontrar um erro, avise-nos em product@testpilot.ci. Algumas mensagens
 dos programas e os artigos do blog estão só em inglês.
 
-== f1a8fe05 setup
+== d1ce4553 setup
 A instalação tem quatro etapas, que estão abaixo para cada sistema.
 
     1. Baixe e instale o Testpilot.
@@ -191,26 +191,31 @@ A versão para Linux também roda no WSL2 do Windows 11.
 Verificar um download
 
 Cada versão é compilada a partir da sua tag e assinada pelo workflow de
-versões do GitHub, depois que o seu autor, Alex Gaetano Padula, a
-aprova lá. As assinaturas são dele. O checksums.txt traz a assinatura
-GPG dele sobre cada arquivo compactado, os programas do Windows trazem
-a assinatura Authenticode dele, e os do macOS trazem a assinatura
-Developer ID dele e a notarização da Apple.
+versões do GitHub, depois que o seu autor a aprova lá. As assinaturas
+são dele. O checksums.txt traz a assinatura GPG dele sobre cada arquivo
+compactado, os programas do Windows trazem a assinatura Authenticode
+dele, e os do macOS trazem a assinatura Developer ID dele e a
+notarização da Apple.
 
 Para verificar uma no Linux, baixe o arquivo compactado como arquivo,
 com os checksums, a assinatura deles e a chave, e rode dois comandos
 onde eles estão.
 
     base=https://github.com/testpilot-ci/testpilot/releases/latest/download
-    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
+    curl -fsSLO https://testpilot.ci/key.gpg
     gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
     sha256sum -c --ignore-missing checksums.txt
 
 O gpgv deve dizer Good signature, e a chave que ele nomeia deve ter
-esta impressão digital, também mostrada em testpilot.ci, porque quem
-pudesse alterar uma versão poderia alterar o key.gpg também.
+esta impressão digital, também mostrada no README do Testpilot no
+GitHub e na página de documentação do testpilot.ci, porque quem pudesse
+alterar uma versão poderia alterar o key.gpg também.
 
     56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+A mesma chave é o release/key.gpg no repositório do Testpilot, e o
+keyserver.ubuntu.com a tem por essa impressão digital.
 
 Depois, descompacte o arquivo com tar xzf no lugar do download acima.
 

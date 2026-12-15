@@ -87,7 +87,7 @@ testpilot help setup で、ダウンロード、インストール、最初の�
 受けていません。誤りを見つけたら product@testpilot.ci までお知らせ
 ください。プログラムの一部のメッセージとブログの記事は英語のみです。
 
-== f1a8fe05 setup
+== d1ce4553 setup
 セットアップは 4 つのステップで進めます。手順は、システムごとに
 以下に示します。
 
@@ -192,8 +192,8 @@ Linux 版は、Windows 11 の WSL2 でも動きます。
 
 ダウンロードの確認
 
-各リリースはタグからビルドされ、作者の Alex Gaetano Padula が承認
-すると、GitHub のリリースワークフローが署名します。署名は作者のもの
+各リリースはタグからビルドされ、作者が承認すると、GitHub のリリース
+ワークフローが署名します。署名は作者のもの
 です。checksums.txt には、すべてのアーカイブに対する作者の GPG 署名
 があります。Windows のプログラムには作者の Authenticode 署名、macOS
 のプログラムには作者の Developer ID 署名と Apple の公証があります。
@@ -203,15 +203,20 @@ Linux で確認するには、アーカイブをファイルとしてダウン�
 実行します。
 
     base=https://github.com/testpilot-ci/testpilot/releases/latest/download
-    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc https://raw.githubusercontent.com/testpilot-ci/testpilot/main/release/key.gpg
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
+    curl -fsSLO https://testpilot.ci/key.gpg
     gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
     sha256sum -c --ignore-missing checksums.txt
 
 gpgv は Good signature と表示する必要があります。また、表示される鍵は
-次のフィンガープリントでなければなりません。testpilot.ci にも同じもの
-が載っています。リリースを変更できる人は key.gpg も変更できるためです。
+次のフィンガープリントでなければなりません。GitHub にある Testpilot の
+README と testpilot.ci のドキュメントページにも同じものが載っています。
+リリースを変更できる人は key.gpg も変更できるためです。
 
     56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+同じ鍵が Testpilot のリポジトリの release/key.gpg にあり、
+keyserver.ubuntu.com でもこのフィンガープリントで取得できます。
 
 そのあと、上のダウンロードの代わりに tar xzf でアーカイブを展開します。
 
