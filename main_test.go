@@ -3728,3 +3728,17 @@ case $* in *'exit 0'|*sync) ;; *) head -1 > "$TART_HOME/given"; echo "Job test c
 		}
 	}
 }
+
+// The guest's start scripts run on macOS too, whose bash 3.2 takes an empty
+// array for one not set, so an array that may be empty is given as
+// ${a[@]+"${a[@]}"}.
+func TestGuestStartScriptsOldBash(t *testing.T) {
+	bare := regexp.MustCompile(`(^|[^+])"\$\{\w+\[@\]\}"`)
+	names, _ := filepath.Glob("images/guest/start-*")
+	for _, name := range names {
+		b, _ := os.ReadFile(name)
+		if m := bare.Find(b); m != nil {
+			t.Errorf("%s has %s", name, m)
+		}
+	}
+}

@@ -21,6 +21,7 @@ read -r _ uuid token url labels <<<"$key"
 # A word handle=H names the one job that the runner takes. Another word
 # NAME=VALUE, which a later service may add, is passed over. Every other word
 # is a label.
+# Bash 3.2, which macOS has, takes an empty array for one not set.
 args=() handle=()
 for label in $labels; do
   case $label in
@@ -39,7 +40,7 @@ cd "$(mktemp -d)"
 for try in 1 2 3; do
   rm -f again
   status=0
-  forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" "${args[@]}" "${handle[@]}" 2>&1 |
+  forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" ${args[@]+"${args[@]}"} ${handle[@]+"${handle[@]}"} 2>&1 |
     while IFS= read -r line; do
       say "$line"
       case $line in
