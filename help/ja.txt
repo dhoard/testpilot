@@ -3,43 +3,42 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== cf83e0f6 testpilot
-CI は、コードをプッシュするたびにそのコードをテストします。
-Testpilot は、その作業をお手持ちのコンピューターで行います。
-GitHub や GitLab など、すでにお使いの CI のためのものです。
+== 67426881 testpilot
+Testpilotは、お手持ちのコンピューターでCIのジョブを実行します。
+GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに新しいマシンを用意
+します。
 
 なぜ使うのか
 
-CI サービスは、マシンを分単位で貸し出します。お手持ちのマシンには
-その請求がなく、より速くなることもあり、誰も貸し出さない OS も
-動かせます。
+ホスト型のCIは分単位で課金されます。お手持ちのマシンならその請求はなく、
+速いことも多く、どこも貸し出していないシステムも動かせます。
 
-ただ、1台のマシンを共有するジョブは互いに邪魔をします。1つが
-ファイルを残すと、次のジョブが失敗します。そこで Testpilot は、
-ジョブごとに新しいマシンを用意し、終わったら削除します。
+ただ、1台のマシンを共有するジョブは互いに邪魔をします。1つがファイルを残す
+と、次のジョブが失敗します。そこでジョブごとに新しいマシンを用意し、
+終わったら削除します。
 
 しくみ
 
-    1. Testpilot がお使いのコンピューターで新しいマシンを起動します。
-    2. 中のランナーが、CI からのジョブを待ちます。
-    3. ジョブが実行され、結果はいつもどおり CI に表示されます。
-    4. Testpilot がマシンを削除し、次のマシンを起動します。
+    1. Testpilotがお使いのコンピューターで新しいマシンを起動します。
+    2. 中のランナーが、CIからのジョブを待ちます。
+    3. ジョブが実行され、結果はいつもどおりCIに表示されます。
+    4. Testpilotがマシンを削除し、次のマシンを起動します。
 
 覚えておく言葉
 
-    job        ジョブ。テストの実行など、CI が行う作業
+    job        ジョブ。テストの実行など、CIが行う作業
     runner     ランナー。1つのジョブを実行するプログラム
     machine    マシン。ジョブが動くコンテナーか仮想マシン
     image      イメージ。すべてのマシンの複製元になるテンプレート
     host       ホスト。マシンが動くお使いのコンピューター
-    pool       プール。同じランナーの集まり。Linux 用に 4 つなど
+    pool       プール。同じランナーの集まり。Linux用に4つなど
     backend    バックエンド。マシンを作るスクリプト
-    service    サービス。ジョブの送り元。GitHub や GitLab など
+    service    サービス。ジョブの送り元。GitHubやGitLabなど
 
 はじめに
 
-testpilot help setup で、ダウンロード、インストール、最初のジョブの
-実行までの手順を確認できます。
+まずは testpilot help setup をご覧ください。ダウンロードから最初のジョブまで
+を説明しています。
 
 コマンド
 
@@ -47,62 +46,61 @@ testpilot help setup で、ダウンロード、インストール、最初の�
     testpilot run file...            プールを起動する
     testpilot try file command       専用のマシンでコマンドを実行する
     testpilot check file...          設定と接続を確認する
-    testpilot check --boot file...   マシンを 1 台起動して確認する
+    testpilot check --boot file...   マシンも1台起動して確認する
     testpilot config [file...]       すべての設定を表示する
     testpilot status [--json] [file...]   各ランナーの状況を表示する
     testpilot drain file...          実行中のジョブを終えてから停止する
-    testpilot history [n] [file...]  直近 n 件、または 20 件の実行を表示する
+    testpilot history [n] [file...]  直近 n 件（既定は20件）の実行を表示
     testpilot why [runner] [file...]   直近のジョブが失敗した理由を表示する
-    testpilot open [runner] file...    保存されたマシンの中を調べる
-    testpilot remove                 このホストから Testpilot を削除する
-    testpilot cloud ...              Testpilot Cloud を実行する (導入済みの場合)
+    testpilot open [runner] file...    残したマシンの中を調べる
+    testpilot remove                 このホストからTestpilotを削除する
+    testpilot cloud ...              導入済みならTestpilot Cloudを実行する
     testpilot help topic             トピックの説明を読む
 
 設定
 
-プールの設定は 2 つのファイルから読み込まれます。host.env はホスト
-全体用で、もう 1 つはそのプール用です。
+各プールは2つのファイルを読みます。host.env にはホスト全体で共通のものを、
+プール専用のファイルにはそれ以外を書きます。
 
     cd /etc/testpilot
     testpilot check host.env pools/linux.env
     testpilot run host.env pools/linux.env
 
-各行は NAME=value の形です。両方のファイルに同じ設定がある場合は、
-後のファイルが優先されます。シェルの変数は読み込まれません。
+各行は NAME=value の形です。両方のファイルに同じ名前があると、
+後に指定したファイルが優先されます。シェルの変数は無視されます。
 
 トピックは次のとおりです
 
-    setup      Testpilot をインストールして最初のジョブを実行する
+    setup      Testpilotをインストールして最初のジョブを実行する
     backends   ジョブを動かす場所を選ぶ
-    services   Bitbucket、GitLab、Forgejo、自前の Git サービスを使う
-    images     マシンを準備し、スマートフォンでテストする
+    services   Bitbucket、GitLab、Forgejo、自前のGitサービスを使う
+    images     マシンを準備し、スマートフォンでもテストする
     labels     プールが受け取るジョブを選ぶ
     logs       何が実行されたかを見る
     security   マシンを安全に保つしくみ
-    agents     AI エージェントに自分の作業をテストさせる
+    agents     AIエージェントに自分の作業をテストさせる
     badge      テストの結果を見せる
-    cloud      Testpilot Cloud で、ご自身のクラウドアカウントでジョブを実行する
+    cloud      Testpilot Cloudで、ご自身のクラウドアカウントで実行する
     config     すべての設定
 
-この翻訳は私たちが行ったもので、ネイティブスピーカーによる確認は
-受けていません。誤りを見つけたら product@testpilot.ci までお知らせ
-ください。プログラムの一部のメッセージとブログの記事は英語のみです。
+この翻訳は私たちが行ったもので、ネイティブスピーカーによる確認は受けていませ
+ん。誤りを見つけたら product@testpilot.ci までお知らせください。
+プログラムの一部のメッセージとブログの記事は英語のみです。
 
-== d1ce4553 setup
-セットアップは 4 つのステップで進めます。手順は、システムごとに
-以下に示します。
+== b84747dd setup
+最初のジョブまでは、4つのステップです。
 
-    1. Testpilot をダウンロードしてインストールします。
+    1. Testpilotをダウンロードしてインストールします。
     2. イメージを作ります。すべてのマシンの複製元になるテンプレートです。
-    3. GitHub に接続します。
+    3. GitHubに接続します。
     4. プールを起動します。同じランナーの集まりです。
 
-GitHub の代わりに Bitbucket、GitLab、Forgejo、または自前の Git
-サービスを使う場合は、testpilot help services を見てください。
+別のGitサービスを使う場合は、ステップ1のあと testpilot help
+services をご覧ください。
 
 Linux
 
-Testpilot をダウンロードします。Ubuntu と Debian の場合です。
+UbuntuまたはDebianで、Testpilotをダウンロードします。
 
     sudo apt-get update
     sudo apt-get install -y docker.io
@@ -118,26 +116,24 @@ Testpilot をダウンロードします。Ubuntu と Debian の場合です。
     sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
 
-ジョブの起動元になるイメージを作り、それを使うプールを追加します。
+イメージを作り、それを使うプールを追加します。
 
     sudo docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
     sudo docker network create -o com.docker.network.bridge.name=tp0 testpilot
     sudo cp deploy/pools/linux.env /etc/testpilot/pools/
 
-組織の名前を指定して GitHub に接続し、プールを起動します。
+組織の名前を指定してGitHubに接続し、プールを起動します。
 
     cd /etc/testpilot
     sudo testpilot setup github my-org
     sudo chown testpilot host.env app.pem
     sudo systemctl enable --now testpilot@linux
 
-ARM ホストでは、amd64 の代わりに arm64 と書き、プールの x64 の代わり
-にも同様にします。
+ARMでは、ダウンロードの amd64 とプールの x64 を arm64 に置き換えます。
 
 Mac
 
-Testpilot をダウンロードします。Homebrew と、Apple silicon 搭載の Mac
-が必要です。
+Apple siliconとHomebrewのあるMacで、Testpilotをダウンロードします。
 
     brew install openai/tools/tart openai/tools/softnet qemu
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-darwin-arm64.tar.gz | tar xz
@@ -153,27 +149,25 @@ Testpilot をダウンロードします。Homebrew と、Apple silicon 搭載�
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
-ジョブの起動元になるイメージを作り、それを使うプールを追加します。
-イメージは大きなダウンロードになります。
+イメージを作り、それを使うプールを追加します。イメージのダウンロードは大きめ
+です。
 
     images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos
     cp deploy/pools/macos.env /usr/local/etc/testpilot/pools/
 
-組織の名前を指定して GitHub に接続します。そのあとプールを起動し、
-Mac をスリープさせないようにします。
+GitHubに接続してプールを起動し、Macがスリープしないようにします。
 
     cd /usr/local/etc/testpilot
     testpilot setup github my-org
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
 
-ログアウトするとランナーは止まります。システム設定で自動ログインを
-オンにしてください。
+ログアウトするとランナーが止まるので、自動ログインをオンにしてください。
 
 Windows
 
-Hyper-V をオンにします。管理者として PowerShell を開き、Testpilot を
-ダウンロードします。
+Hyper-Vをオンにし、管理者として開いたPowerShellでTestpilotをダウンロードし
+ます。
 
     curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
     tar -xf testpilot-windows-amd64.zip
@@ -182,128 +176,42 @@ Hyper-V をオンにします。管理者として PowerShell を開き、Testpi
     mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
-testpilot help images の説明に従ってイメージを作り、プールの IMAGE
-にそれを設定します。そのあと、組織の名前を指定して GitHub に接続し、
-PC の起動時にプールが始まるようにします。
+testpilot help images のとおりにイメージを作り、プールの IMAGE に設定し
+ます。GitHubに接続し、PCの起動時にプールが始まるようにします。
 
     .\testpilot.exe setup github my-org
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
-Linux 版は、Windows 11 の WSL2 でも動きます。
+Linux版は、Windows 11のWSL2でも動きます。
 
-ダウンロードの確認
+GitHubに接続する
 
-各リリースはタグからビルドされ、作者が承認すると、GitHub のリリース
-ワークフローが署名します。署名は作者のもの
-です。checksums.txt には、すべてのアーカイブに対する作者の GPG 署名
-があります。Windows のプログラムには作者の Authenticode 署名、macOS
-のプログラムには作者の Developer ID 署名と Apple の公証があります。
+testpilot setup github は、ボタンが1つだけのページを開きます。押すと、
+GitHubがご自身だけが所有するAppを作ります。次のページでそのAppをインストール
+すると、今いるフォルダに host.env と app.pem ができます。
 
-Linux で確認するには、アーカイブをファイルとしてダウンロードします。
-チェックサム、その署名、鍵も一緒に取得し、同じ場所で 2 つのコマンドを
-実行します。
-
-    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
-    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
-    curl -fsSLO https://testpilot.ci/key.gpg
-    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
-    sha256sum -c --ignore-missing checksums.txt
-
-gpgv は Good signature と表示する必要があります。また、表示される鍵は
-次のフィンガープリントでなければなりません。GitHub にある Testpilot の
-README と testpilot.ci のドキュメントページにも同じものが載っています。
-リリースを変更できる人は key.gpg も変更できるためです。
-
-    56449EC587288155E9334E5B9C2F1D25C8B2BA06
-
-同じ鍵が Testpilot のリポジトリの release/key.gpg にあり、
-keyserver.ubuntu.com でもこのフィンガープリントで取得できます。
-
-そのあと、上のダウンロードの代わりに tar xzf でアーカイブを展開します。
-
-Mac では、先に brew install gnupg を実行し、sha256sum の代わりに次の
-コマンドでアーカイブを確認します。
-
-    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
-
-Mac は警告なしでプログラムを開きます。単体のプログラムには Apple の
-チケットを付けられないため、Mac は初めて実行するときに Apple にオン
-ラインで問い合わせます。署名を見るには、展開したフォルダーで次を実行
-します。
-
-    codesign -dv --verbose=2 testpilot
-    codesign -vvvv -R=notarized --check-notarization testpilot
-
-1 つ目は、次の Authority の行を表示する必要があります。Team ID の
-3T946GNZF6 で、作者の証明書と、似た名前の別の証明書を見分けられます。
-2 つ目は、explicit requirement satisfied で終わる必要があります。
-
-    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
-
-Windows では、testpilot.exe のプロパティの「デジタル署名」に署名が
-表示されます。PowerShell でも確認できます。Valid と表示され、署名者が
-CN=Alex Gaetano Padula である必要があります。
-
-    $s = Get-AuthenticodeSignature .\testpilot.exe
-    $s.Status; $s.SignerCertificate.Subject
-
-新しいプログラムは、十分な人数が実行するまで、Windows が警告を出す
-ことがあります。Microsoft は、署名したばかりのすべてのプログラムに
-ついてそう説明しています。Windows には gpgv がないため、上のように
-Linux か Mac のコンピューターで zip を checksums.txt と照合してください。
-Get-FileHash でわかるのは、ファイルが GitHub が配布しているものと同じ
-ことだけで、誰が作ったかはわかりません。
-
-インターネットに接続できないホストでは、接続できるコンピューターで
-4 つのファイルをダウンロードして確認します。そのあとホストにコピーし、
-展開する前にそこで同じ 2 つのコマンドを実行します。
-
-リリースがそのタグからビルドしたものと同じかどうかは、誰でも確認でき
-ます。Linux か Mac で、gh、gpgv、zip、Go がある Testpilot のチェック
-アウトで行います。
-
-    release/check.sh v1.0.0
-
-これはタグをビルドし、すべてのファイルを比較します。Linux のプログラム
-は、バイト単位で同一でなければなりません。Windows と macOS のプログ
-ラムは、そのビルドに署名を加えたものです。署名により、ファイルの末尾
-と、それを指すヘッダーのいくつかの欄が変わります。そのためスクリプト
-は、コピーから署名を外して残りを比較します。最後に、各システムで何を
-証明できたかを表示します。署名が誰のものかはわからないので、それは
-上のコマンドで確認してください。
-
-GitHub に接続する
-
-testpilot setup github は、ボタンが 1 つあるページを開きます。それを
-押すと、GitHub があなただけが所有する App を作ります。Testpilot は
-これで接続します。続くページで App をインストールすると、今いる
-フォルダーに host.env と app.pem ができます。
-
-個人アカウントでは、my-org の代わりに owner/repo を使います。ブラウザー
-のないホストでは、ブラウザーのあるコンピューターから、先に次を実行
-して接続します。
+個人アカウントでは、my-org の代わりに owner/repo を使います。
+ブラウザのないホストでは、ブラウザのあるコンピューターから次のトンネルを開き
+ます。
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
-ホストが複数ある場合は、host.env を各ホストにコピーし、パスが違う
-ときは変更します。各ホストには専用の app.pem を用意します。これは
-GitHub の App の設定の Private keys で作ります。
+ホストを増やすときは、host.env を各ホストにコピーし、違うパスを直します。
+各ホストには、Appの設定のPrivate keysで作った専用の app.pem を置きます。
 
-GitHub Enterprise Server では、App を自分で作り、
-deploy/host.env.example に記入します。組織の Self-hosted runners に
-対する読み取りと書き込み、またはリポジトリの Administration、および
-Actions の読み取りの権限が必要です。
+GitHub Enterprise Serverでは、Appを自分で作り、deploy/host.env.example に記
+入します。組織ならSelf-hosted runnersの読み取りと書き込み、
+リポジトリならAdministration、それにActionsの読み取りの権限が必要です。
 
 公開リポジトリ
 
-公開リポジトリは、GitHub がランナーに回しません。誰でも、実行される
-コード付きのプルリクエストを開けるためです。許可するには、GitHub で
-2 つの手順を行います。
+誰でも実行されるコード付きのプルリクエストを開けるので、GitHubは公開リポジト
+リのジョブをお使いのランナーに回しません。許可するには、次の両方を行います。
 
-    1. リポジトリの Settings の Actions、General で、すべての外部
-       コントリビューターに承認を必須にします。
-    2. 組織の Settings の Actions、Runner groups で Default を開き
-       ます。リポジトリを追加し、公開リポジトリを許可します。
+    1. リポジトリのSettingsのActions、Generalで、すべての外部コントリビュー
+       ターに承認を必須にします。
+    2. 組織のSettingsのActions、Runner groupsでDefaultを開きます。
+       リポジトリを追加し、公開リポジトリを許可します。
 
 最初のジョブ
 
@@ -311,46 +219,42 @@ Actions の読み取りの権限が必要です。
 
     sudo -u testpilot testpilot check --boot host.env pools/linux.env
 
-そのあと、ジョブを送ります。
+そのあと、ジョブを送ります。runs-on には、ランナーが持つべきラベルを書き
+ます。
 
     runs-on: [self-hosted, linux, x64]
 
-runs-on はワークフローファイルに書き、ランナーが持つべきラベルを指定
-します。プールは小さく始まるので、より多くのジョブを同時に実行するに
-は、プールのファイルの SIZE を増やします。
+同時に実行するジョブを増やすには、プールの SIZE を上げます。
 
 アップグレード
 
-上のように新しいバージョンをダウンロードします。0.9.0 からの場合は、
-先に host.env とプールのファイルで次を変更します。古い名前が残って
-いるファイルは、新しい名前とともに拒否され、何も起動しません。
+0.9.0からの場合は、先に host.env とプールのファイルで次の名前を変えます。
+古い名前のあるファイルは新しい名前を示して拒否され、何も起動しません。
 
-    GITHUB_TARGET=my-org     becomes GITHUB_SCOPE=my-org
-    GITHUB_API=...           becomes GITHUB_URL=...
-    RUN=...                  becomes BACKEND=...
-    KEEP=3                   becomes KEEP_FAILED=3
-    INSTANT=on               becomes RESUME=on
+    GITHUB_TARGET=my-org     GITHUB_SCOPE=my-org に変更
+    GITHUB_API=...           GITHUB_URL=... に変更
+    RUN=...                  BACKEND=... に変更
+    KEEP=3                   KEEP_FAILED=3 に変更
+    INSTANT=on               RESUME=on に変更
 
-testpilot runs は、今は testpilot history です。自前のバックエンドには、
-メモリを MB で表した MEMORY_MB と、設定に書いたままの MEMORY (8GB
-など) が渡されます。images/build-qemu.sh も同じで、MEMORY_MB=4096 の
-ように渡されます。
+testpilot runs は testpilot history になりました。自前のバックエンドには、
+メモリがMB単位の MEMORY_MB と、8GB のように書いたままの MEMORY で渡され
+ます。images/build-qemu.sh にも、MEMORY_MB=4096 のように渡されます。
 
-0.8.0 からの場合は、次も変更します。
+0.8.0からの場合は、次も変えます。
 
-    RUNNER_TTL=30m           becomes IDLE_TIMEOUT=30m
-    DISK=...                 becomes IMAGE=...
-    JOB_TIMEOUT=21600000     becomes JOB_TIMEOUT=6h
+    RUNNER_TTL=30m           IDLE_TIMEOUT=30m に変更
+    DISK=...                 IMAGE=... に変更
+    JOB_TIMEOUT=21600000     JOB_TIMEOUT=6h に変更
 
-単位のない時間はミリ秒でしたが、今は 0 以外は拒否されます。
-RETRY_DELAY は 0 にできなくなりました。POOL に使えるのは、英字、数字、
-ハイフン、アンダースコアだけで、32 文字までです。
+単位のない時間はミリ秒でしたが、今は0以外は拒否されます。RETRY_DELAY は0にで
+きなくなりました。POOL に使えるのは英字、数字、ハイフン、アンダースコアだけ
+で、32文字までです。
 
-Linux では、新しいファイルをインストールします。ファイアウォールの
-ルールも含まれます。ルールは、ループバックだけでなく、ホストが持つ
-すべてのアドレスからジョブを遠ざけるようになりました。そのあと、各
-プールをドレインします。プールは実行中のジョブを終え、新しい
-バージョンで再び起動し、新しいルールを読み込みます。
+そのあと、新しいバージョンをダウンロードします。Linuxでは、
+インストールしてから各プールをドレインします。プールは実行中のジョブを終え、
+新しいバージョンで再起動します。新しいファイアウォールのルールは、
+ループバックだけでなく、ホストのすべてのアドレスからジョブを遠ざけます。
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
@@ -358,19 +262,18 @@ Linux では、新しいファイルをインストールします。ファイ�
     sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
 
-Mac でも同じです。フォルダーは、上の Mac の手順のものを使います。
+Macでも同じ手順で、Macのフォルダを使います。
 
     sudo install -m 755 testpilot /usr/local/bin/
     cp -r backends services /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
-そのあと、上のように macOS のイメージをもう一度作ります。ジョブは、
-ログイン時の環境で始まるようになり、Homebrew が見つかります。
+そのあとmacOSのイメージを作り直します。ジョブがログイン時の環境で始まり、
+Homebrewが見つかるようになります。
 
-Windows では、プログラムは実行中に置き換えられません。そこで、新しい
-バージョンは移動せずに展開し、プールをドレインして、古いファイルの
-上に新しいファイルをコピーし、プールのタスクをもう一度開始します。
-管理者として PowerShell で行います。
+Windowsでは、実行中のプログラムは置き換えられないので、新しいバージョンはそ
+の場で展開します。管理者として開いたPowerShellで、ドレインし、コピーして、
+タスクを再び実行します。
 
     Push-Location C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -378,19 +281,18 @@ Windows では、プログラムは実行中に置き換えられません。そ
     Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
     schtasks /run /tn testpilot-windows-hyperv
 
-リリースノートに書いてあれば、イメージを作り直してください。
+リリースノートに指示があれば、イメージを作り直してください。
 
-Testpilot を削除する
+Testpilotを削除する
 
-Linux では、1 つのコマンドで、上の手順でインストールしたものを削除
-します。GitHub のアカウントから App と、このホストのプールのランナー
-スケールセットも削除します。見つけたものを一覧し、先に確認します。
-Docker、QEMU、自作のイメージは残ります。
+Linuxでは、次のコマンドがセットアップでインストールしたものと、
+このホストのランナースケールセットを削除し、GitHubのアカウントからAppを外し
+ます。削除するものを一覧し、先に確認します。Docker、QEMU、
+自作のイメージは残ります。
 
     sudo testpilot remove
 
-Mac では、プールを止め、上の手順で作ったものを削除します。Tart、
-softnet、QEMU は残ります。
+Macでは、次を実行します。Tart、softnet、QEMUは残ります。
 
     launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
     rm ~/Library/LaunchAgents/testpilot.macos.plist
@@ -401,9 +303,8 @@ softnet、QEMU は残ります。
     sudo chown "$USER" "$(realpath "$(which softnet)")"
     sudo pmset -c sleep 1 disablesleep 0
 
-Windows では、管理者として PowerShell で、プールに実行中のジョブを
-終えさせます。そのあと、タスクとフォルダーを削除します。Hyper-V は
-残ります。
+Windowsでは、管理者として開いたPowerShellで次を実行します。
+Hyper-Vは残ります。
 
     cd C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -411,27 +312,89 @@ Windows では、管理者として PowerShell で、プールに実行中のジ
     cd \
     Remove-Item -Recurse -Force C:\testpilot
 
-Mac と Windows では、GitHub の App は自分で削除します。これで
-アカウントからも外れます。組織の Settings (個人アカウントでは自分の
-Settings) で、Developer settings、GitHub Apps の順に開きます。App の
-横の Edit を押し、Advanced を開いて、Delete GitHub App を押します。
-Linux では、testpilot remove がそのページのアドレスを表示します。
+どのシステムでも、最後にGitHubでAppそのものを削除します。組織のSettingsか個
+人のSettingsでDeveloper settings、GitHub Appsを開き、Appの横のEdit、
+Advanced、Delete GitHub Appの順に進みます。Linuxでは、testpilot
+remove がそのアドレスを表示します。
 
-== 62c29f55 backends
-バックエンドは、ジョブごとにマシンを作り、終わったら削除するスクリ
-プトです。各プールは、BACKEND でその 1 つを指定します。
+ダウンロードの確認
 
-    docker.sh    Linux 上の Linux コンテナー。数秒で準備できます
-    qemu.sh      Linux と Mac 上の、Linux と Windows のマシン
-    hyperv.ps1   Windows 上の、Linux と Windows のマシン
-    tart.sh      Mac 上の、macOS と Linux のマシン
+各リリースは、GitHubのリリースワークフローがタグからビルドし、
+作者が承認するとそこで署名します。checksums.txt には作者のGPG署名、
+WindowsのプログラムにはAuthenticode署名、macOSのプログラムにはDeveloper
+ID署名とAppleの公証が付いています。
 
-コンテナーが最も速く起動します。仮想マシンはソフトウェアで作った
-1 台のコンピューターで、Windows や macOS が必要なジョブ、またはコン
-テナーでは足りないジョブに使います。
+Linuxでは、ダウンロードして確認します。
 
-各スクリプトの冒頭に、その設定が書かれています。プールを別のシステム
-に移すには、BACKEND とそのイメージを変えて、再起動します。
+    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
+    curl -fsSLO https://testpilot.ci/key.gpg
+    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+
+gpgv がGood signatureと表示し、フィンガープリントが次のものであることを確か
+めます。リリースを変えられる人は key.gpg も変えられるので、
+GitHubにあるTestpilotのREADMEか testpilot.ci と照らし合わせてください。
+リポジトリの release/key.gpg と keyserver.ubuntu.com にも同じキーがあり
+ます。
+
+    56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+そのあと tar xzf で展開します。インターネットのないホストでは、
+つながるコンピューターから4つのファイルを持ち込み、同じ2つのコマンドを実行し
+ます。
+
+Macでは brew install gnupg を実行し、sha256sum の代わりに次を使います。
+
+    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
+
+Macは一度だけAppleにオンラインで確認したあと、警告なしでプログラムを開き
+ます。署名を見るには、展開したフォルダで次を実行します。
+
+    codesign -dv --verbose=2 testpilot
+    codesign -vvvv -R=notarized --check-notarization testpilot
+
+1つ目は次の行を表示する必要があります。そのTeam IDで、作者の証明書とよく似た
+偽物を見分けられます。2つ目は explicit requirement satisfied で終わる必要が
+あります。
+
+    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
+
+Windowsでは、testpilot.exe のプロパティの「デジタル署名」かPowerShellで、
+Validと、CN=Alex Gaetano Padula による署名が表示される必要があります。
+
+    $s = Get-AuthenticodeSignature .\testpilot.exe
+    $s.Status; $s.SignerCertificate.Subject
+
+新しく署名されたプログラムには、十分な人が実行するまでWindowsが警告を出すこ
+とがあります。Windowsには gpgv がないので、zip はLinuxかMacで
+checksums.txt と照合してください。Get-FileHashでわかるのは、
+ファイルがGitHubの配布しているものと同じことだけです。
+
+リリースがそのタグからビルドしたものと同じか確かめるには、gh、gpgv、zip、
+Goのあるチェックアウトで、LinuxかMacで次を実行します。
+
+    release/check.sh v1.0.0
+
+Linuxのプログラムは、バイト単位で一致する必要があります。WindowsとmacOSのプ
+ログラムは、スクリプトが署名を外すと一致します。スクリプトはシステムごとに何
+を証明したかを表示しますが、署名が誰のものかは示しません。
+それは上のコマンドで確かめます。
+
+== 1e42a211 backends
+バックエンドは、ジョブごとにマシンを作り、終わったら削除するスクリプトです。
+各プールは、BACKEND でその1つを指定します。
+
+    docker.sh    Linux上のLinuxコンテナー。数秒で準備できます
+    qemu.sh      LinuxとMac上の、LinuxとWindowsのマシン
+    hyperv.ps1   Windows上の、LinuxとWindowsのマシン
+    tart.sh      Mac上の、macOSとLinuxのマシン
+
+コンテナーが最も速く起動します。WindowsやmacOSが必要なジョブ、
+またはコンテナーでは足りないジョブには、仮想マシンを選びます。
+
+各スクリプトの冒頭に、その設定が書かれています。プールを別のシステムに移すに
+は、BACKEND とイメージを変えて、プールを再起動します。
 
 ホストを共有する
 
@@ -441,51 +404,47 @@ Linux では、testpilot remove がそのページのアドレスを表示しま
     CPUS=2
     MEMORY=4GB
 
-このプールは 16 GB のメモリを使えます。Testpilot は、ホストを使い切
-るおそれのあるプールを起動せず、ホスト自身のために 10 分の 1 を残し
-ます。すべてのプールに同じ LOG_DIR を指定してください。プール同士は
-それで互いを見つけます。
+このプールは16 GBを使えます。Testpilotは、ホストのメモリを使い切るおそれのあ
+るプールを起動せず、ホストのために10分の1を残します。プール同士は
+LOG_DIR で互いを見つけるので、すべてのプールに同じ LOG_DIR を指定してくださ
+い。
 
-Docker はコンテナーのメモリとプロセスを制限しますが、ディスクは制限
-しません。そのため、コンテナー内のジョブがホストの Docker ストレージ
-をいっぱいにすることがあります。仮想マシンのディスクは、イメージの
-大きさで止まります。
+Dockerはコンテナーのメモリとプロセスを制限しますが、ディスクは制限しません。
+そのため、ジョブがホストのDockerストレージをいっぱいにすることがあります。
+仮想マシンのディスクは、イメージの大きさで止まります。
 
-次の 2 つの設定も、プール同士が干渉しないようにします。
+次の2つの設定も、プール同士が干渉しないようにします。
 
     BASE_PORT   qemu.sh 用。プールが使う最初のネットワークポート
-    FIRST_CPU   Linux 用。プールが使うコアの最初の番号
+    FIRST_CPU   Linux用。プールが使うコアの最初の番号
 
-プールは、マシンごとに 1 つと、もう 1 つのポートを、BASE_PORT から
-順に使います。qemu.sh は、使用中のポートではマシンを起動しません。
-Linux では、ファイアウォールが Testpilot にマシンへの接続を許すのは
-2200 から 2999 のポートだけです。すべてのプールをその範囲に収めて
-ください。
+プールは BASE_PORT から順に、マシンごとに1つと、さらに1つのポートを使い
+ます。qemu.sh は、使用中のポートではマシンを起動しません。
+Linuxのファイアウォールは、Testpilotからマシンへの接続を2200から2999のポート
+でしか許さないので、すべてのプールをその範囲に収めてください。
+isolcpus でコアを確保しているホストでは、必ず FIRST_CPU を設定してください。
+設定しないと、各仮想マシンが1つのコアしか使えません。
 
-isolcpus でコアを確保しているホストでは、必ず FIRST_CPU を設定して
-ください。設定しないと、各仮想マシンが 1 つのコアしか使いません。
-
-Apple は、1 台の Mac で同時に動かせる macOS マシンを 2 台までと定め
-ています。macOS のジョブはログイン時の環境で始まるので、Homebrew
-や、イメージがログイン用に設定したものが見つかります。
+Appleは、1台のMacで同時に動かせるmacOSマシンを2台までとしています。
+macOSのジョブはログイン時の環境で始まるので、Homebrewや、イメージがログイン
+用に設定したものが見つかります。
 
 ファイルを共有する
 
-ジョブは、ホスト上のフォルダーに、互いのためのファイルを残せます。
-フォルダーを作り、プールに指定します。
+ジョブは、ホスト上のフォルダを通じて互いにファイルを残せます。
+フォルダを作り、プールに指定します。
 
     sudo install -d -m 1777 /srv/share
 
     SHARE=/srv/share
 
-Linux のジョブは /share で、macOS のジョブは /Volumes/My Shared
-Files/share で見つけます。ネットワークドライブやオブジェクト
-ストアなど、ホストにマウントした外部のストレージも使えます。
+Linuxのジョブは /share で、macOSのジョブは /Volumes/My Shared
+Files/share で見つけます。ネットワークドライブやオブジェクトストアなど、
+ホストにマウントしたストレージなら何でも使えます。
 
-プール内のどのジョブもこれらのファイルを変更できます。共有するのは、
-信頼できるジョブの間だけにしてください。Docker のプールと仮想マシン
-のプールには、別々のフォルダーを使います。古いファイルは cron で
-消します。
+プール内のどのジョブもこれらのファイルを変更できるので、共有は信頼できるジョ
+ブの間だけにしてください。Dockerのプールと仮想マシンのプールには別々のフォル
+ダを使い、古いファイルは cron で消します。
 
     0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
 
@@ -496,105 +455,103 @@ testpilot why は、最後に失敗したジョブで何が起きたかを表示
 
     KEEP_FAILED=3
 
-そのあと testpilot open が、残したマシンのコピーでシェルを起動します。
-各コピーには、ジョブが残したままのファイルがありますが、実行中の
-プログラムはありません。シェルを起動できないときは、testpilot try
-と同じく 125 で終了します。
+testpilot open は、残したマシンのコピーでシェルを開きます。
+ファイルはジョブが残したままですが、実行中だったプログラムはありません。
+シェルを開けないときは、testpilot try と同じく125で終了します。
 
     testpilot why host.env pools/linux.env
     testpilot open host.env pools/linux.env
 
-これらは Testpilot 専用のユーザーで実行します。残されたマシンには、
-ジョブのシークレットが入っていることがあり、新しいマシンに置き換わる
-まで、ディスク容量を使います。qemu.sh では、新しい IMAGE にすると古い
-ものは使えなくなります。hyperv.ps1 は何も残しません。Mac は、実行中
-のマシンが 2 台未満のときだけ、macOS マシンを開けます。
+これらはTestpilot専用のユーザーで実行します。残したマシンにはジョブのシーク
+レットが入っていることがあり、新しいものに置き換わるまでディスクを使います。
+qemu.sh では、IMAGE を新しくすると、以前に残したマシンは使えなくなります。
+hyperv.ps1 は何も残しません。MacでmacOSマシンを開けるのは、
+実行中のマシンが2台未満のときだけです。
 
 残されたもの
 
-強制停止されたプールは、たとえばホストが停電したときなどに、マシンと
-そのディスクを残します。プールは次に起動するときにそれらを削除し、
-そのことを表示します。削除するのは自分で作ったものだけで、testpilot
-try や open のマシン、残すことにしたマシンは削除しません。hyperv.ps1
-は、各枠の次のランナーが起動するときに、それを行います。
+停電などで強制的に止まったプールは、マシンとディスクを残します。
+次に起動するときにそれらを削除し、そのことを表示します。削除するのは自分で
+作ったものだけで、testpilot try や open のマシン、残すことにしたマシンは削除
+しません。hyperv.ps1 は、各枠の次のランナーが起動するときに片付けます。
 
 すぐに起動する
 
-Linux では、qemu.sh が、保存したマシンを再開することで、約 2 秒で
-マシンを起動できます。
+Linuxでは、qemu.sh が保存したマシンを再開して、約2秒でマシンを起動できます。
 
     RESUME=on
 
-プールは、初回と IMAGE が変わったときに、LOG_DIR にマシンを保存し
-ます。イメージは、ホスト自身と同じ種類の Linux で、python3 と sudo を
-使えるユーザーが必要です。build-qemu.sh で作ったものは満たしています。
+プールは、初回と IMAGE が変わったときに、LOG_DIR にマシンを保存します。
+イメージは、ホストと同じ種類のプロセッサ向けのLinuxで、python3 と
+sudo を使えるユーザーが必要です。build-qemu.sh で作ったものは、
+その条件を満たしています。
 
-Arm マシン
+Armマシン
 
-qemu.sh を使うと、ホストは別の種類のマシンも動かせますが、遅くなり
-ます。ARCH を指定してイメージを作り、プールにも同じ ARCH を設定
-します。
+qemu.sh は、ホストとは別の種類のマシンも動かせますが、遅くなります。
+ARCH を指定してイメージを作り、プールにも同じ ARCH を設定します。
 
     ARCH=arm64 images/build-qemu.sh vm_key arm64.qcow2
 
 その他のシステム
 
-GitHub のランナーは、Linux、Windows、macOS で動きます。FreeBSD など
-それ以外でテストするには、testpilot try を使います。testpilot help
-agents を見てください。
+GitHubのランナーはLinux、Windows、macOSで動きます。FreeBSDなど、
+それ以外のシステムでテストするには testpilot try を使います。
+testpilot help agents をご覧ください。
 
 自前のバックエンド
 
-バックエンドはどんなプログラムでもかまいません。Testpilot は、設定
-に加えて、次の変数を渡して起動します。
+バックエンドはどんなプログラムでもかまいません。Testpilotは、
+設定に加えて次の変数を渡して起動します。
 
     TESTPILOT_NAME   マシンの名前
-    TESTPILOT_KEY    ランナーに必要な、1 回限りのキー
-    TESTPILOT_SLOT   プール内の枠の番号。0 から数えます
-    MEMORY_MB        MEMORY のメモリ量を MB で表したもの
+    TESTPILOT_KEY    ランナーに必要な1回限りのキー
+    TESTPILOT_SLOT   プール内の枠の番号。0から数えます
+    MEMORY_MB        MEMORY のメモリ量をMBで表したもの
     TESTPILOT_SWEEP  プールの起動後、最初のマシンに設定されます。
-                     これは、プールの前回の実行が残したものを
-                     削除するときです
+                     プールの前回の実行が残したものを削除する
+                     タイミングです
 
-ランナーは、プログラムが終了すると完了です。GitHub のランナーと同じ
-ように、Listening for Jobs を表示するまでの時間は BOOT_TIMEOUT です。
-ジョブが JOB_TIMEOUT を超えると、プログラムに停止が求められ、片付け
-に 2 分あります。Windows では、すぐに強制終了されます。
+プログラムが終了すると、ランナーは完了です。GitHubのランナーと同じく、
+BOOT_TIMEOUT 以内にListening for Jobsを表示する必要があります。
+JOB_TIMEOUT を過ぎると停止を求められ、片付けの時間は2分です。Windowsでは、
+すぐに強制終了されます。
 
 使ったイメージを記録するには、次のような行を表示します。
 
     ::testpilot:: IMAGE_ID=sha256:1234
 
-失敗したジョブのマシンを残すには、次の行を表示します。そのあと
-シェルが必要になったとき、Testpilot は open という語と同じ
-TESTPILOT_NAME を付けて、バックエンドを実行します。
+失敗したジョブのマシンを残すには、次を表示します。あとでシェルを開くとき、
+Testpilotは open という語と同じ TESTPILOT_NAME を付けて、バックエンドを実行
+します。
 
     ::testpilot:: KEPT=yes
 
-testpilot try では、try という語とコマンドを付けて実行されます。その
-コマンドを新しいマシンのシェルで実行し、標準入力を渡し、コマンドと
-同じ終了コードで終了する必要があります。try でも open でも、マシン
-が起動しないときは 125 で終了してください。そうすれば、その失敗が
-コマンドの失敗と間違えられません。
+testpilot try では、try という語とコマンドを付けて実行されます。
+そのコマンドを新しいマシンのシェルで実行し、標準入力を渡し、
+コマンドと同じ終了コードで終了してください。try でも open でも、
+マシンが起動しないときは125で終了します。そうすれば、その失敗がコマンドの失
+敗と間違えられません。
 
-== 579c0466 services
-サービスは、ジョブの送り元です。GitHub 以外では、testpilot help setup
-の手順で Testpilot をインストールし、GitHub に接続する代わりに、
-SERVICE にこれらのスクリプトのどれかを指定します。
+== 6ff326de services
+サービスは、ジョブの送り元です。GitHubは組み込まれています。
+それ以外のサービスでは、testpilot help setup のとおりにTestpilotをインストー
+ルし、GitHubへの接続は飛ばして、SERVICE に次のスクリプトのどれかを指定し
+ます。
 
     bitbucket.sh   Bitbucket Cloud
-    forgejo.sh     Forgejo 15 以降。Codeberg など
-    gitlab.sh      gitlab.com または自前のサーバーの GitLab
-    http.sh        小さな Web API を持つ任意のサービス
+    forgejo.sh     Forgejo 15以降。Codebergなど
+    gitlab.sh      gitlab.com または自前のサーバーのGitLab
+    http.sh        小さなWeb APIを持つ任意のサービス
 
-SERVICE_ で始まる設定は、ジョブには見えません。
+ホストには curl と、http.sh 以外では jq が必要です。SERVICE_ で始まる設定
+は、ジョブからは見えません。
 
 GitLab
 
-GitLab で、create_runner と manage_runner のスコープを持つアクセス
-トークンを作ります。持ち主は、そのグループまたはプロジェクトの
-オーナーでなければなりません。そのあと、GitHub の設定の代わりに、
-host.env に次を書きます。
+create_runner と manage_runner のスコープを持つGitLabのアクセストークンを、
+グループまたはプロジェクトのオーナーの名義で作ります。GitHubの設定の代わり
+に、host.env に次を書きます。
 
     SERVICE=/opt/testpilot/services/gitlab.sh
     SERVICE_URL=https://gitlab.com
@@ -602,57 +559,54 @@ host.env に次を書きます。
     SERVICE_SCOPE=groups/1234
 
 SERVICE_SCOPE には、groups/ID、projects/ID、またはサーバー全体を表す
-instance を指定できます。instance には管理者が必要です。ホストには
-curl と jq が必要です。
-
-GitLab のランナーを入れたイメージを作ります。
+instance を指定できます。instance には管理者が必要です。GitLabのランナーを入
+れたイメージを作り、プールで使います。
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
 
-Forgejo の節にあるとおり、gitlab.qcow2 と
-GUEST_CMD=/usr/local/bin/start-gitlab をプールで使います。ジョブは tags
-でプールを指定し、tags のないジョブは対象になりません。
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/gitlab.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=/usr/local/bin/start-gitlab
+    BASE_PORT=2700
+
+ジョブは tags でプールを指定します。tags のないジョブは対象になりません。
 
     test:
       tags: [self-hosted, linux]
       script: make test
 
-ジョブはマシン上でそのまま実行されるので、ワークフローの image と
-services は何もしません。Testpilot は、ジョブが待った時間を知る
-ことができません。
+ジョブはマシン上でそのまま実行されるので、ジョブの image と
+services は何もしません。Testpilotには、ジョブが待った時間はわかりません。
 
-GitLab のキーは、何度でも使えます。マシンのキーを読んだジョブは、
-終了するまで、同じ tags の他のジョブを受け取れます。互いに信頼
-しないプロジェクトには、別々の projects/ID スコープを使ってください。
+GitLabのランナーのキーは何度でも使えるので、キーを読んだジョブは、
+終わるまで同じ tags の別のジョブを受け取れます。互いに信頼しないプロジェクト
+には、別々の projects/ID スコープを使ってください。
 
 Bitbucket
 
-各リポジトリの設定で Pipelines をオンにします。Bitbucket は、先に
-アカウントで 2 段階認証を求めます。そのあと、Atlassian アカウントの
-Security で、アプリ Bitbucket 用に、スコープ付きの API トークンを
-作ります。スコープは read:runner:bitbucket と write:runner:bitbucket
-が必要です。ワークスペースには read:workspace:bitbucket、リポジトリ
-には read:repository:bitbucket も必要です。testpilot check は、
-ワークスペースまたはリポジトリを読み、ランナーを作って削除し、
-Bitbucket が拒否したときは、その内容を伝えます。トークンの持ち主は、
-そのワークスペースまたはリポジトリの管理者でなければなりません。
-トークンは指定した日付に期限切れになり、その後はプールにランナーが
-届きません。そのあと、GitHub の設定の代わりに、host.env に次を書き
-ます。
+    1. 各リポジトリの設定でPipelinesをオンにします。Bitbucketは、
+       その前にアカウントの2段階認証を求めます。
+    2. AtlassianアカウントのSecurityで、アプリBitbucket用に、
+       スコープ付きのAPIトークンを作ります。スコープは read:runner:bitbucket
+       と write:runner:bitbucket に加え、ワークスペースなら
+       read:workspace:bitbucket、リポジトリなら read:repository:bitbucket
+       です。
+    3. GitHubの設定の代わりに、host.env に次を書きます。
 
     SERVICE=/opt/testpilot/services/bitbucket.sh
     SERVICE_TOKEN=ATATT0123456789abcdef
     SERVICE_SCOPE=workspaces/my-team
 
-SERVICE_SCOPE には、workspaces/NAME または
-repositories/WORKSPACE/REPO を指定できます。ホストには curl と jq が
-必要です。
+SERVICE_SCOPE には、workspaces/NAME または repositories/WORKSPACE/REPO を指
+定できます。トークンの持ち主は、そこで管理者である必要があります。
+トークンの期限が切れると、プールにランナーが届かなくなります。
+testpilot check はランナーを作って削除し、Bitbucketが拒否した内容を表示し
+ます。
 
-Bitbucket のランナーを入れたイメージを作ります。
+Bitbucketのランナーを入れたイメージを作り、プールで使います。
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
-
-そのあと、プールで使います。
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
@@ -669,98 +623,92 @@ Bitbucket のランナーを入れたイメージを作ります。
         script:
           - make test
 
-Bitbucket のラベルに使えるのは、小文字、数字、ドットだけです。そのため
-My_Pool は my.pool になり、他の文字だけが違う名前は 1 つのラベルに
-なります。self.hosted は Bitbucket が自分で付けます。linux、macos、
-windows、bitbucket、atlassian で始まるラベルは、Bitbucket が自分用に
-確保しています。Testpilot はそれらを、プールやホストの名前も含めて
-外すので、ステップはそれらを指定できません。代わりに、すべてのマシン
-に linux.shell があります。これは、Docker なしの Linux ランナーを表す
-Bitbucket のラベルです。Bitbucket が受け付ける自前のラベルは 10 個で、
-ラベルとランナーの名前は 50 文字までです。ランナーの名前は、ホスト、
-プール、枠、そのあとの 6 文字でできています。超えるプールは起動せず、
-理由を表示します。
+Bitbucketのラベル
 
-Bitbucket には、1 つのステップだけを受け取るランナーがありません。
-そのため、マシンのランナーは、ステップ自身の作業が終わったときに
-停止を指示され、他のステップは受け取りません。これは、ランナーの
-バージョン 8.0.0 の動作に基づいています。イメージにはこのバージョン
-が入ります。他のバージョンだと名乗るランナーや、それでも 2 つ目の
-ステップを受け取るランナーがあると、マシンはそれを終了させ、
-Testpilot はそのマシンを失敗として報告します。
+ラベルに使えるのは小文字、数字、ドットだけなので、My_Pool は
+my.pool になり、それ以外の文字だけが違う名前は1つになります。
+self.hosted はBitbucketが付け、linux、macos、windows、bitbucket、
+atlassian で始まるラベルはBitbucketが予約しています。Testpilotはそれらを、
+プールやホストの名前であっても外します。代わりに、すべてのマシンに
+linux.shell が付きます。
 
-Bitbucket は、ラベルが一致するオンラインのマシンがないと、ステップを
-すぐに失敗させ、"Currently no online runner available that matches the
-required labels." と表示します。そのため、Bitbucket 用のプールは、
-別のマシンがオンラインになるまで、最後のオンラインのマシンを手放し
-ません。ステップの作業が終わったマシンは、それまでステップを開いた
-ままにします。最後のオンラインのマシンでなければ、待ち時間はほとんど
-ありません。そのようなステップは、次のマシンが起動するまでの間、
-実行中と表示され、その次のステップがすぐに始まります。これには 2 台
-のマシンが必要なので、SIZE は 2 以上にします。プールが停止、再起動、
-ドレインしているときにステップが届いた場合や、ステップの途中で最後の
-オンラインのマシンが失われた場合は、ステップは失敗します。
+1つのランナーに付けられる自前のラベルは10個です。ラベルとランナーの名前は50
+文字までで、ランナーの名前はホスト、プール、枠と、さらに6文字でできてい
+ます。超えるプールは起動せず、理由を表示します。
 
-マシンが去る前に、そのランナーには、元のラベルの代わりに
-linux.arm64 というラベルが付けられます。去ろうとしているランナーに、
-ステップが渡されないようにするためです。Bitbucket 自身の ARM
-用ランナーも使っている場合は、そのステップに、self.hosted と
-linux.arm64 に加えて、ラベルをもう 1 つ付けてください。
+Bitbucketのステップの渡し方
 
-各ステップは、Bitbucket へ 3 回のリクエストを使います。Atlassian は、
-リポジトリのパスに対して、ユーザーごとに 1 時間 1,000 回まで許可して
-いるので、1 時間に 330 ステップを目安にしてください。Bitbucket から
-多すぎると言われたときは、下の「混み合ったサービス」にあるとおり、
-プールはしばらく Bitbucket に何も送りません。Atlassian によると、
-無料のランナーでは、ワークスペースごとに最大 100 個まで使えます。
-各枠が 1 つを使うので、すべてのプールの SIZE の合計をそれ未満に
+Bitbucketには1つのステップだけを受け取るランナーがないので、各ランナーは、
+ステップの作業が終わると停止するよう指示されます。これはランナー8.0.0の動作
+に基づいており、イメージにはこのバージョンが入ります。別のバージョンのラン
+ナーや、2つ目のステップを受け取ったランナーは終了させられ、
+そのマシンは失敗として報告されます。
+
+ラベルが合うオンラインのランナーがないと、Bitbucketはステップをすぐに失敗さ
+せ、"Currently no online runner available that matches the required
+labels."と表示します。そのため、最後のオンラインのマシンは、
+別のマシンが来るまで待ってから去ります。その間ステップは実行中と表示され、
+次のステップはすぐに始まります。これには2以上の SIZE が必要です。
+プールが停止、再起動、ドレインしている間にステップが来た場合や、
+ステップの途中で最後のオンラインのマシンが失われた場合は、
+ステップは失敗します。
+
+去るランナーのラベルは linux.arm64 になり、ステップを受け取らなくなります。
+Bitbucket自身のARMランナーも使う場合は、そのステップに別のラベルを付けてくだ
+さい。
+
+Bitbucketの上限
+
+1つのステップは3回のリクエストを使います。Atlassianは、リポジトリのパスに対
+してユーザーごとに1時間1,000回まで許可しているので、1時間に約330ステップ
+です。それを超えると、「混み合ったサービス」で説明するとおり、
+プールはしばらく待ちます。1つのワークスペースで使えるAtlassianの無料ランナー
+は100個までで、枠ごとに1つ使うので、すべてのプールの SIZE の合計を100未満に
 してください。
 
-ステップの途中でマシンが失われると、たとえばステップが JOB_TIMEOUT を
-超えたとき、パイプラインを止めるまで、Bitbucket はそのステップを実行
-中と表示します。ホスト全体が落ちた場合は、そのランナーは一覧に残り、
-キーもまだ使え、Bitbucket はオンラインだったランナーにステップを渡し
-続けます。それらのステップは、パイプラインを止めるまで待ちます。
-プールが再び起動すると、各枠が、自分の名前のランナーを削除します。
-そのため、各ホストには固有の名前を付けてください。ホスト名とプールが
-同じ 2 つのホストは、互いのランナーを削除してしまいます。testpilot
-remove は、ホストに残ったランナーの名前を 20 個まで挙げ、残りは数だけ
-表示します。
+Bitbucketのマシンが失われたとき
 
-ステップはマシン上でそのまま実行されるので、image は何もせず、
-pipes と services は動きません。マシンは Linux でなければなりません。
-Bitbucket のランナーは、ステップのリポジトリをクローンしてから、その
-名前を知り、それまでは ID だけでステップを識別します。そのため
-testpilot status とログは、その ID をジョブとして表示し、クローン
-されていないステップではリポジトリを空にします。Testpilot は、ステップ
-が待った時間を知ることができません。ランナーは接続したときに何も
-伝えないので、マシンは、その 30 秒後、またはステップを受け取った
-ときに、起動したと数えます。Bitbucket Data Center には Pipelines が
-ないので、Testpilot が接続する先はありません。
+JOB_TIMEOUT を過ぎたときなど、マシンが失われたステップは、
+パイプラインを止めるまで実行中と表示されます。
 
-Bitbucket のキーは、何度でも使えます。ランナーからマシンのキーを取り
-出したステップは、マシンがなくなるまで、同じラベルの他のステップを
-受け取れます。互いに信頼しないリポジトリには、別々の
-repositories/WORKSPACE/REPO スコープを使ってください。
+ホストが落ちると、そのランナーはキーが使えるまま一覧に残り、
+そこに送られたステップはパイプラインを止めるまで待ちます。
+再起動すると各枠は自分の名前のランナーを削除するので、ホストにはそれぞれ固有
+の名前を付けてください。そうしないと、同じプールを持つ2つのホストが互いのラ
+ンナーを削除してしまいます。testpilot remove は、ホストが残したランナーを20
+個まで名前で挙げ、残りは数を示します。
+
+Bitbucketで使えないもの
+
+ステップはマシン上でそのまま実行されるので、ステップの image は何もせず、
+pipes と services は使えません。マシンはLinuxである必要があります。
+Bitbucket Data CenterにはPipelinesがないので、対応していません。
+
+testpilot status とログは、ステップのIDをジョブとして表示し、
+リポジトリはクローンされてから表示します。Testpilotには、ステップが待った時
+間はわかりません。マシンは、接続から30秒後、またはステップを受け取ったときに
+起動したと数えます。
+
+Bitbucketのランナーのキーは何度でも使えるので、キーを得たステップは、
+マシンがなくなるまで同じラベルの別のステップを受け取れます。
+互いに信頼しないリポジトリには、別々の repositories/WORKSPACE/REPO
+スコープを使ってください。
 
 Forgejo
 
-Forgejo でアクセストークンを作ります。そのあと、GitHub の設定の代わり
-に、host.env に次を書きます。
+Forgejoでアクセストークンを作り、GitHubの設定の代わりに host.env に次を書き
+ます。
 
     SERVICE=/opt/testpilot/services/forgejo.sh
     SERVICE_URL=https://codeberg.org
     SERVICE_TOKEN=0123456789abcdef
     SERVICE_SCOPE=orgs/my-org
 
-SERVICE_SCOPE には、orgs/NAME、repos/OWNER/REPO、user、またはサーバー
-全体を表す admin を指定できます。ホストには curl と jq が必要です。
-
-Forgejo のランナーを入れたイメージを作ります。
+SERVICE_SCOPE には、orgs/NAME、repos/OWNER/REPO、user、またはサーバー全体を
+表す admin を指定できます。Forgejoのランナーを入れたイメージを作り、
+プールで使います。
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
-
-そのあと、プールで使います。
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
@@ -768,196 +716,159 @@ Forgejo のランナーを入れたイメージを作ります。
     GUEST_CMD=/usr/local/bin/start-forgejo
     BASE_PORT=2500
 
-ジョブは、コンテナーを使わず、マシン上でそのまま実行されます。
-Forgejo のランナーは、ジョブのリポジトリの名前は伝えますが、ジョブの
-名前は伝えず、成功したかどうかも伝えません。そのため testpilot status
-とログは、ジョブと結果を空にし、KEEP_FAILED は何もしません。
+ジョブはコンテナーを使わず、マシン上でそのまま実行されます。
+Forgejoはジョブの名前も成否も伝えないので、testpilot status とログではそれら
+が空欄になり、KEEP_FAILED は何もしません。
 
-Git サービスがローカルネットワークにある場合は、ファイアウォールの
-ルールがそれを遮断します。/opt/testpilot/testpilot.nft で許可して
-ください。forward と output のチェーンにある、private4 を破棄する
-ルールの上に、次の行を置きます。
+ローカルネットワーク上のサービス
+
+ファイアウォールはジョブをローカルネットワークから遠ざけるので、
+そこにあるGitサービスも遮断されます。/opt/testpilot/testpilot.nft で許可して
+ください。forward と output のチェーンで private4 を破棄するルールの上に、
+次のような行を置きます。
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 
 自前のサービス
 
-自前のサービスは、SERVICE_URL で 3 つのリクエストに応答します。各
-リクエストは、SERVICE_TOKEN を bearer トークンとして運びます。
+http.sh は、SERVICE_TOKEN を bearer トークンとして、SERVICE_URL に次のリクエ
+ストを送ります。
 
     GET /runners           成功であれば何でも返す
     POST /runners          フォームのフィールド name と labels から
-                           ランナーを作り、そのキーを 1 行で返す
-    DELETE /runners/NAME   ランナーを削除する。すでにない場合は 404、
-                           使用中の場合は 409 を返す
+                           ランナーを作り、そのキーを1行で返す
+    DELETE /runners/NAME   ランナーを削除する。すでにない場合は404、
+                           使用中の場合は409を返す
 
-リクエストが多すぎるサービスは 429 を返し、Retry-After に待つ秒数を
-入れられます。Testpilot は、そのサービスに何も送らなくなります。
-
-マシンは、このキーで 1 つのジョブを取得します。ジョブがキーを読める
-ので、各キーは 1 回しか使えないようにしてください。
-
-イメージには、このキーを理解するランナーが必要です。Testpilot が
-様子を追えるように、次の行を表示させてください。
+Retry-Afterに秒数を入れて429を返すと、Testpilotはその間待ちます。
+ジョブはキーを読めるので、1つのキーで取得できるジョブは1つだけにしてくださ
+い。イメージには、このキーを理解して次の行を表示するランナーが必要です。
 
     Listening for Jobs
     Running job: test
     Job test completed with result: Succeeded
 
-testpilot status とログでジョブに名前を付けるには、次も表示させます。
+testpilot status とログでジョブに名前を付けるには、次も表示します。
 
     ::testpilot:: REPOSITORY=my-org/app
     ::testpilot:: JOB=test
 
 自前のスクリプト
 
-別の方法で接続するには、SERVICE に自前のプログラムを指定します。
-Testpilot は、次の語のどれかを付けて、それを実行します。
+SERVICE には、自前のプログラムも指定できます。Testpilotは、
+次の語のどれかを付けてそれを実行します。
 
-    start   TESTPILOT_LABELS のラベルで、TESTPILOT_NAME という名前の
-            ランナーを作り、そのキーを 1 行で表示する
+    start   TESTPILOT_LABELS のラベルで TESTPILOT_NAME という名前の
+            ランナーを作り、そのキーを1行で表示する
     stop    TESTPILOT_NAME と TESTPILOT_KEY のランナーを削除する。
-            使用中なら失敗する。ただし TESTPILOT_GONE が、そのマシンは
+            使用中なら失敗する。ただし TESTPILOT_GONE が、マシンは
             もう動いていないと伝えている場合は除く
     check   接続を確かめ、わかったことを表示する
     setup   省略可。testpilot setup my-script my-team 用。続く名前
-            への接続を作り、必要な設定を、1 行に 1 つの NAME=value の
-            形で表示する
+            への接続を作り、必要な設定を1行に1つずつ NAME=value
+            の形で表示する
     left    省略可。testpilot remove 用。TESTPILOT_HOST という名前の
-            ホストが、サービスにまだ持っているものを、人が読める形で
-            表示する。何もなければ何も表示しない
-    online  省略可。プールのランナーが 1 つもオンラインでないときに
-            ジョブを失敗させるサービスで、成功を返す。多くのサービス
+            ホストがサービスにまだ持っているものを、人が読める形で
+            表示する。なければ何も表示しない
+    online  省略可。プールのランナーが1つもオンラインでないときに
+            ジョブを失敗させるサービスなら成功する。多くのサービス
             はジョブを待たせる
     pause   省略可。そのようなサービス用。TESTPILOT_NAME と
-            TESTPILOT_KEY のランナーが新しいジョブを受け取らない
-            ようにする。そのランナーは、受けたジョブを続ける
+            TESTPILOT_KEY のランナーに新しいジョブが渡らないように
+            する。ランナーは受け取ったジョブを続ける
 
-TESTPILOT_NAME は、ホスト、ドット、そのあとにプール、枠の番号、
-ハイフンで区切った 6 文字のランダムな文字列が続く形で、
-srv-a.linux-0-k3x9qd のようになります。最後の部分以外が枠を表し、
-1 つの枠には、同時に 1 つのランナーがいます。
+TESTPILOT_NAME は、ホスト、ドット、プール、枠と6文字のランダムな文字でできて
+おり、srv-a.linux-0-k3x9qd のようになります。最後の部分を除いたものが枠を表
+し、1つの枠には同時に1つのランナーしかいません。
 
-各語に使える時間は 1 分です。check と、TESTPILOT_GONE 付きの stop は
-30 秒で、setup には制限がありません。出力は 64 KB まで、エラーも
-同じ量まで表示できます。問題が起きたとき、または知らない語のときは、
-エラーで終了してください。すでにないランナーの停止は、エラーでは
-ありません。
+各語の制限時間は1分です。check と、TESTPILOT_GONE 付きの stop は30秒で、
+setup には制限がありません。出力は64 KBまで、エラーも同じ量までです。
+失敗したときや知らない語のときは、エラーで終了してください。
+すでにないランナーの停止はエラーではありません。
 
-online に応答するサービスのプールは、別のランナーがオンラインになる
-まで、最後のオンラインのランナーを手放しません。ジョブが必ず 1 つ
-見つけられるようにするためです。そのために、マシンは、ジョブ自身の
-作業が終わったときに次の行を表示し、標準入力が終わるまで、ランナーを
-オンラインかつ使用中に保ちます。
+online が成功するサービスでは、プールは別のランナーがオンラインになるまで、
+最後のオンラインのランナーを残します。マシンは、ジョブの作業が終わるとこの行
+を表示し、標準入力が終わるまでランナーをオンラインかつ使用中に保ちます。
 
     ::testpilot:: LEAVING
 
-すると Testpilot は、ランナーを一時停止し、マシンの標準入力を終了
-します。プールの別のランナーがオンラインなら、すぐに行います。そう
-でなければ、オンラインになったとき、または BOOT_TIMEOUT のあとに
-行います。その間、ジョブは実行中と表示されます。このようなプール
-には、2 以上の SIZE と、標準入力をマシンに渡すバックエンドが必要
-です。qemu.sh と tart.sh はそうなっています。
+別のランナーがオンラインになるか BOOT_TIMEOUT が過ぎると、
+Testpilotはランナーを一時停止し、その入力を終わらせます。それまでジョブは実
+行中と表示されます。これには2以上の SIZE と、qemu.sh や tart.sh のように標準
+入力をマシンに渡すバックエンドが必要です。
 
 混み合ったサービス
 
-プールがサービスに同時に行う呼び出しは、保持するランナーの数に
-かかわらず、最大 8 回です。残りは順番を待ちます。これは GitHub にも、
-すべてのスクリプトにも当てはまり、スクリプトの時間は順番が来たとき
-から数えます。
+プールがサービスに同時に行う呼び出しは、最大8つです。残りは順番を待ち、
+スクリプトの制限時間は順番が来たときから数えます。
 
-サービスは、呼び出しが多すぎると伝えられます。GitHub は 403 か 429 の
-応答で伝え、services のスクリプトは、サービスが 429 を返したときに
-伝えます。すると Testpilot は、指定された時刻まで、何も送りません。
-指定がなければ 1 分で、連続するたびに 2 倍になり、最大 1 時間です。
-新しいランナーは待ち、testpilot status はそれらを待機中と表示します。
-実行中のジョブは続きます。他のコマンドは、サービスが求める待ち時間を
-伝えて、終了します。
+サービスから呼び出しが多すぎると断られた場合、Testpilotは指定された時間、
+指定がなければ1分、そのサービスに何も送りません。続けて断られるたびに時間は2
+倍になり、最大1時間です。GitHubは403か429で、services のスクリプトはサービス
+が429を返したときに、それを伝えます。実行中のジョブは続き、
+新しいランナーは testpilot status で待機中と表示され、ほかのコマンドは待ち時
+間を伝えて終了します。各プールは、これを自分で学びます。
 
-各プールは、断られた 1 回の呼び出しから、これを自分で学びます。
-
-自前のスクリプトも、同じように伝えられます。失敗させ、エラーの中に
-次の行を表示します。等号のあとには、待つ秒数を書くか、何も書きません。
+自前のスクリプトで待ち時間を求めるには、エラーの中に次の行を含めて失敗し
+ます。等号のあとには秒数を書くか、何も書きません。
 
     ::testpilot:: WAIT=30
 
-services のスクリプトは lib.sh を共有していて、それはスクリプトと
-同じフォルダーになければなりません。
+services のスクリプトには、同じフォルダに lib.sh が必要です。
 
-GitHub の大規模なフリート
+GitHubの大規模なフリート
 
-Testpilot は、ジョブごとに GitHub の API を 2 回呼び出します。1 つは
-そのランナーを求め、もう 1 つはジョブが待った時間を尋ねます。GitHub
-は、App に少なくとも 1 時間 5,000 回の呼び出しを許し、短時間に多く
-行う App には、混み合ったサービスの説明のとおり、待つように伝えます。
-
-それ以上が必要なフリートは、GitHub 自身の Actions Runner Controller
-と同じように、ランナースケールセット経由でジョブを受け取れます。
-プールのファイルで、またはすべてのプールに対して host.env で、オンに
-します。
+ジョブ1つにつきGitHubのAPIを2回呼び出し、GitHubはAppに1時間に少なくとも5,000
+回を許しています。もっと大きなフリートは、GitHubのActions Runner
+Controllerと同じく、ランナースケールセットを通じてジョブを受け取れます。
+プールのファイルで、またはすべてのプールに対して host.env でオンにします。
+これはGitHubでのみ動きます。
 
     GITHUB_SCALE_SET=on
 
-プールは、以前と同じ数のマシンを待機させます。今度は、8 回の呼び出し
-とは別に、GitHub への接続を 1 つ開いたままにします。その接続で
-GitHub は、マシンの数だけジョブをプールに提示し、各ジョブの開始と
-終了を伝えます。ドレインするプールは、それ以上受け取りません。
-準備できたマシンがないプールは、できるまで接続を手放し、待っていた
-ジョブが GitHub から提示されるようにします。そのためジョブについて
-何も問い合わせず、API の呼び出しは 1 時間に多くても数回です。各
-ランナーには、Actions を動かすサービスへの呼び出しが、依然として 1 回
-かかります。これは GitHub でのみ動きます。
+プールは同じ数のマシンを待機させ、8つの呼び出しとは別に、GitHubへの接続を1つ
+保ちます。GitHubはその接続で、マシンが空くたびにジョブを提示します。
+APIの呼び出しは1時間に数回になりますが、各ランナーにはActionsのサービスへの
+呼び出しが1回かかります。ドレイン中のプールはジョブを受け取らず、
+準備できたマシンがないプールは接続を手放すので、待っていたジョブは改めて提示
+されます。
 
-GitHub では、プールは、ホストとプールの名前をドットでつないだ名前の
-ランナースケールセットになります。たとえば testpilot-srv-a.linux です。
-ラベルは、プールのラベルとその名前なので、ワークフローはそのままで
-よく、ジョブはプールを名前で指定することもできます。
+スケールセットには、testpilot-srv-a.linux のように、ホストとプールから名前が
+付きます。プールのラベルにその名前を加えたラベルを持つので、
+ワークフローは変更不要で、ジョブは名前で指定することもできます。
 
     runs-on: [self-hosted, linux, x64]
     runs-on: testpilot-srv-a.linux
 
-プールがこれをオンまたはオフにしている間に待っているジョブは、プール
-が戻ったときに受け取られます。スケールセットのあるプールと、ない
-プールが、同じラベルを持つ場合は、2 つのプールと同じようにジョブを
-分け合います。testpilot check は、まず試験用のスケールセットを作って
-削除し、App に許可があることを確かめます。そして、プールのスケール
-セットのラベル、またはプールの起動後に持つことになるラベルを表示
-します。
+プールがこれをオンまたはオフにしている間に待っていたジョブは、
+プールが戻ると受け取られます。スケールセットのあるプールとないプールは、
+同じラベルなら、ほかの2つのプールと同じようにジョブを分け合います。
+testpilot check は試験用のスケールセットを作って削除し、Appに権限があること
+を確かめて、そのラベルを表示します。GitHub Enterprise Serverでは、
+フィーチャーフラグ DistributedTask.AllowRunnerScaleSetCustomLabels がオンで
+ないとプールはスケールセットを作らず、testpilot check がそう伝えます。
 
-GitHub Enterprise Server は、フィーチャーフラグ
-DistributedTask.AllowRunnerScaleSetCustomLabels がオンのときだけ、
-スケールセットのラベルを保持します。オフの場合、プールはスケール
-セットを作らず、testpilot check がそう伝えます。
+停止したプールはスケールセットを残すので、ジョブはそれを待てます。
+GITHUB_SCALE_SET をオフにして起動すると削除され、Linuxでは testpilot
+remove でも削除されます。別のプログラムが作ったスケールセットは、
+同じ名前でも触れません。ホストは最初のドットまでの名前で区別されるので、
+ci1.east と ci1.west はスケールセットを共有してしまいます。
+ホストにはそれぞれ固有の名前を付けてください。
 
-停止したプールは、ジョブがそれを待てるように、GitHub にスケール
-セットを残します。GITHUB_SCALE_SET をオフにして起動したプールは、
-自分で作ったものを削除し、Linux では testpilot remove も削除します。
-別のプログラムが作ったスケールセットは、同じ名前でも触れません。
-ホストは、最初のドットまでの名前で識別されるので、各ホストに固有の
-名前を付けてください。ci1.east と ci1.west のような 2 つのホストは、
-同じ名前のプールごとに 1 つのスケールセットを取り合います。
+GitHubは、1つのスケールセットを待ち受けるプログラムを1つに限ります。
+プールは、クラッシュのあとで閉じられるように、その接続を LOG_DIR の
+linux.session のようなファイルに記録し、スケールセットを linux.scale-set に
+記録します。LOG_DIR=off では、強制終了されたプールはGitHubが古い接続を切るま
+でジョブを受け取れず、設定をオフにしてもスケールセットが残ります。
 
-GitHub は、1 つのスケールセットを 1 つのプログラムだけが待ち受ける
-ことを許します。プールは、その接続を LOG_DIR の linux.session の
-ようなファイルに記録します。強制終了されたプールが、再起動したとき
-に古い接続を閉じられるようにするためです。スケールセットは
-linux.scale-set に記録します。LOG_DIR=off では記録できません。その
-場合、マシンは起動しますが、GitHub が古い接続を自分で切るまで、
-ジョブを受け取りません。また、設定をオフにしたプールは、スケール
-セットを残します。
+== 8abcd072 images
+すべてのジョブはイメージのコピーから始まるので、イメージ自体は変わりません。
+GitHubは古いランナーにジョブを送らなくなるので、月に1回ほど、
+Dockerなら --no-cache を付けて作り直してください。イメージのランナーが古い
+と、Testpilotが警告します。次のコマンドは、ダウンロードしたフォルダで実行し
+ます。
 
-== 200614af images
-イメージは、すべてのジョブの起動元です。ジョブにはそのコピーが渡さ
-れるので、イメージ自体は変わりません。
-
-イメージは、月に 1 回ほど作り直してください。Docker を使う場合は
---no-cache を付けます。GitHub は古いランナーにジョブを送らなくなり、
-イメージに古いランナーがあると、Testpilot は警告をログに記録します。
-
-次のコマンドは、testpilot help setup のとおり、ダウンロードした
-フォルダーで実行します。
-
-Linux コンテナー
+Linuxコンテナー
 
     docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
     docker network create -o com.docker.network.bridge.name=tp0 testpilot
@@ -966,15 +877,14 @@ Linux コンテナー
 
     docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
 
-これは、GitHub のランナー向けに書かれたジョブが期待するツール、たとえば
-Maven、Node、ブラウザーなどを追加します。上のイメージのあとにビルド
-し、IMAGE にその名前を設定します。Linux マシンでは、下のコマンドの
-末尾に images/guest/setup-tools.sh を加えます。
+GitHubのランナー向けのジョブが前提とするもの、たとえばMaven、Node、
+ブラウザを追加します。上のイメージのあとにビルドし、IMAGE に設定します。
+Linuxマシンでは、下の build-qemu.sh のコマンドに images/guest/setup-tools.sh
+を加えます。
 
-Linux マシン
+Linuxマシン
 
-Linux のホストで、ダウンロードしたフォルダーから実行します。イメージ
-を作り、それを使うプールを起動します。
+Linuxのホストで、イメージを作り、それを使うプールを起動します。
 
     sudo apt-get install -y qemu-system-x86 qemu-utils
     sudo mkdir -p /var/lib/testpilot/images
@@ -983,24 +893,22 @@ Linux のホストで、ダウンロードしたフォルダーから実行し�
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
 
-自分のイメージを使うには、build-qemu.sh に別のファイルを指定し、
+別のイメージにするには、build-qemu.sh に別のファイルを指定し、
 IMAGE にそれを設定します。
 
-macOS マシン
+macOSマシン
 
-testpilot help setup の Mac の手順で、プールが読む場所にキーを置いて、
-このイメージを作ります。
+testpilot help setup のMacの手順で、このイメージを作ります。
+build-qemu.sh も build-tart.sh も、キーがなければ作ります。
+ジョブに必要なものを入れるには、どちらかのコマンドの末尾に自分のスクリプトを
+加えます。作り直すときは、もう一度実行します。
 
-build-qemu.sh も build-tart.sh も、キーがなければ作ります。ジョブに必要なものをインストール
-するには、コマンドの末尾に自分のスクリプトを加えます。作り直すときは
-いつでももう一度実行できます。
+Windowsマシン
 
-Windows マシン
-
-    1. virtio ドライバーを接続した qcow2 ディスクに、Windows をインス
-       トールします。
-    2. images/guest をその中にコピーします。管理者として PowerShell で、
-       -PublicKey の後ろに公開鍵を付けて setup-windows.ps1 を実行します。
+    1. virtio ドライバーを接続した qcow2 ディスクに、Windowsをインストールし
+       ます。
+    2. images/guest をその中にコピーします。管理者として開いたPowerShellで、
+       -PublicKey のあとに公開キーを付けて setup-windows.ps1 を実行します。
     3. ジョブに必要なものをインストールし、シャットダウンします。
     4. IMAGE にそのファイルを設定します。
 
@@ -1008,33 +916,33 @@ Windows マシン
 
     ssh-keygen -t ed25519 -N '' -f vm_key
 
-その他の Linux システム
+その他のLinuxシステム
 
-    1. qcow2 ディスクにシステムをインストールします。パスワードなしで
-       sudo を使える、runner という名前のユーザーを作ります。
-    2. images/guest をその中にコピーし、公開鍵を付けて setup-unix.sh を
-       実行します。
+    1. qcow2 ディスクにシステムをインストールし、パスワードなしで
+       sudo を使える runner という名前のユーザーを作ります。
+    2. images/guest をその中にコピーし、公開キーを付けて setup-unix.sh を実
+       行します。
     3. シャットダウンし、IMAGE にそのファイルを設定します。
 
 Hyper-V
 
-Hyper-V は、.vhdx として保存した同じディスクを使えます。Linux には、
-Hyper-V 統合サービスも必要です。
+Hyper-Vは、.vhdx として保存した同じディスクを使えます。Linuxのディスクには、
+Hyper-V統合サービスも必要です。
 
-Apple のデバイス
+Appleのデバイス
 
-macOS のイメージには、iPhone、iPad、Apple Watch、Apple TV、Vision Pro
-のシミュレーターが付いています。ジョブでそのどれかを指定します。
+macOSのイメージには、iPhone、iPad、Apple Watch、Apple TV、
+Vision Proのシミュレーターが入っています。ジョブでそのどれかを指定します。
 
     - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
 
-使えるものはすべて、次で一覧できます。
+使えるものは、次ですべて一覧できます。
 
     xcrun simctl list devices available
 
 Android
 
-Android には、入れ子の仮想化に対応した Linux のホストが必要です。
+Androidには、入れ子の仮想化に対応したLinuxのホストが必要です。
 次を android.sh として保存します。
 
     #!/bin/bash
@@ -1053,12 +961,10 @@ Android には、入れ子の仮想化に対応した Linux のホストが必�
     done
     echo no | latest/bin/avdmanager create avd -n phone -k "$system"
 
-sdkmanager --licenses の行は、あなたに代わって Android SDK の Google の
-ライセンスに同意します。SDK はそれがないとインストールできないので、
-先に sdkmanager --licenses だけを実行して読んでください。
-
-上の Linux マシンと同じキーでイメージを作り、qemu.sh のプールで
-IMAGE にそれを設定します。
+sdkmanager --licenses の行は、SDKに必要なGoogleのSDKライセンスに、
+ご自身の名前で同意します。先に sdkmanager --licenses だけを実行して、
+内容を読んでください。イメージを作り、qemu.sh のプールの IMAGE に設定し
+ます。
 
     sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/android.qcow2 android.sh
 
@@ -1068,22 +974,22 @@ IMAGE にそれを設定します。
         ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot >emulator.log 2>&1 &
         until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 
-テレビ、ウォッチ、車載には、sdkmanager --list から別のシステムを選び
+テレビ、ウォッチ、車載向けなら、sdkmanager --list から別のシステムを選び
 ます。
 
-ブラウザー
+ブラウザ
 
-追加のツールには、x64 でも ARM でも Chrome が付いています。ジョブごと
-に新しいものが渡され、名前は chromium です。
+追加のツールのイメージには、x64 とARM用のChromeが chromium という名前で入っ
+ており、ジョブごとに新しい状態で使えます。
 
     - run: chromium --headless --screenshot=page.png https://example.com
 
-Playwright と Puppeteer も、/usr/local/bin/chromium で使えます。
+PlaywrightとPuppeteerは、/usr/local/bin/chromium でそれを見つけます。
 
 ジョブを速くする
 
-プロジェクトのツールとライブラリは、そのイメージに入れます。次は
-Rust の例です。
+プロジェクトのツールとライブラリをイメージに入れておきます。
+次はRustの例です。
 
     FROM testpilot/runner-linux
     ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
@@ -1093,222 +999,214 @@ Rust の例です。
     RUN cd /home/runner/project && cargo test --locked --no-run
     RUN rm -rf /home/runner/project
 
-ジョブと同じ cargo コマンドを使うと、すべてがすでにビルドされた状態で
-見つかります。そのうえで IMAGE に新しい名前を設定し、cron で毎晩
-作り直します。
+ジョブと同じ cargo コマンドを使うと、ジョブはすべてビルド済みの状態で始まり
+ます。IMAGE を新しい名前にし、cron で毎晩作り直します。
 
     0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
 
-ビルドは main ブランチからだけにしてください。イメージの中身は、すべての
-ジョブに届くからです。
+イメージの中身はすべてのジョブに届くので、ビルドは main ブランチからだけにし
+てください。
 
 チェックアウトを速くする
 
-プロジェクトのクローンも、actions/checkout が見つける場所に、イメージ
-に入れます。すると各ジョブは、それ以降に変わった分だけを取得します。
+actions/checkout が探す場所にクローンをイメージに入れておくと、
+ジョブは変わった分だけを取得します。
 
     FROM testpilot/runner-linux
     RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
 
-フォルダーは、リポジトリの名前を 2 回重ねたものです。マシンのイメージ
-では ~/actions-runner/_work/app/app になります。クローンを毎回新しく
-するため、--no-cache を付けてビルドします。
+フォルダはリポジトリの名前を2回重ねたもので、仮想マシンのイメージでは
+~/actions-runner/_work/app/app です。新しくクローンし直すには、
+--no-cache を付けてビルドします。
 
-そのイメージにはコードが入るので、そのイメージとプールは、コードを
-読んでよい人だけに限ってください。非公開リポジトリのクローンには
-トークンが必要です。それはビルドシークレットとして渡し、イメージに
-残らないようにします。
+イメージにはコードが入るので、イメージとそのプールは、コードを読んでよい人と
+だけ共有してください。非公開リポジトリでは、クローンに使うトークンをビルド
+シークレットとして渡し、イメージに残らないようにします。
 
 多数のホスト
 
-1 台のホストでイメージをビルドし、レジストリにプッシュします。
+1台のホストでイメージをビルドし、レジストリにプッシュします。
 
     docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
 
-すべてのホストで IMAGE にその名前を設定し、cron で各ホストに pull
-させます。ダウンロードされるのは変わったレイヤーだけで、ジョブは
-すべてが揃った状態で始まります。
+すべてのホストで IMAGE にそれを設定し、cron で pull させます。
+ダウンロードされるのは、変わったレイヤーだけです。
 
     30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
 
 キャッシュ
 
-GitHub 自身のキャッシュはそのまま動き、すべてのマシンが共有します。
-もっと大きなキャッシュには、キャッシュをストレージバケットに保存する
-アクションを使います。
+GitHubのキャッシュはそのまま動き、すべてのマシンで共有されます。
+もっと必要なら、ストレージのバケットにキャッシュするアクションを使うか、
+testpilot help backends のとおり、信頼できるジョブの間でフォルダを共有し
+ます。
 
-信頼できるジョブは、フォルダーを共有することもできます。testpilot help
-backends を見てください。
-
-== 4a663dd7 labels
-ラベルは、ランナーが受け取るジョブを決めます。ジョブは、必要なラベルを
-ワークフローファイルに列挙し、そのすべてを持つ空いたランナーのどれかに
-割り当てられます。
+== 80add81c labels
+ラベルは、ランナーが受け取るジョブを決めます。ジョブは必要なラベルをワークフ
+ローファイルに書き、そのすべてを持つ空いたランナーのどれかに渡されます。
 
     runs-on: [self-hosted, linux, x64]
 
-ランナーが持つラベルは、プールの LABELS にあるもの、self-hosted、
-ホストの名前、プールの名前です。
+ランナーは、プールの LABELS にあるラベルに加えて、self-hosted、
+ホストの名前、プールの名前を持ちます。
 
-特別なプールには、専用のラベルを 1 つ付けます。
+一部のジョブ専用のプールを用意するには、そのプールだけのラベルを付けます。
 
     pools/linux.env      LABELS=linux,x64
     pools/linux-vm.env   LABELS=vm
 
-これで、通常のジョブはコンテナーで動き、ジョブは必要に応じて仮想
-マシンを指定できます。
+これで通常のジョブはコンテナーで動き、仮想マシンが必要なジョブはそれを指定で
+きます。
 
     runs-on: [self-hosted, linux, x64]
     runs-on: [self-hosted, vm]
 
 よくある間違い
 
-self-hosted だけを指定するジョブは、どのプールにも割り当てられる
-ことがあります。
+    1. self-hosted だけを指定するジョブは、どのプールに渡るかわかりません。
+    2. linux と vm の両方を指定するジョブは、両方を持つプールがないので、
+       いつまでも待ちます。
+    3. linux と x64 も持つ仮想マシンのプールは、通常のジョブでいっぱいになり
+       ます。
+    4. linux という名前のプールには、LABELS に何を書いても
+       linux というラベルが付きます。
 
-linux と vm の両方を指定するジョブは、両方を持つプールがないので、
-永遠に待ちます。
+GITHUB_SCALE_SET=on のプールも、ラベルで同じジョブを受け取ります。
+testpilot help services の「GitHubの大規模なフリート」のとおり、
+ジョブはスケールセットを名前で指定することもできます。
 
-linux と x64 も持つ仮想マシンのプールは、通常のジョブでいっぱいに
-なります。
+== 942d7ad3 logs
+Testpilotは、すべてのランナーを LOG_DIR に、日ごとのフォルダで記録します。
 
-linux という名前のプールには、LABELS に何を書いても、ラベル linux が
-付きます。
-
-GITHUB_SCALE_SET=on のプールは、同じラベルで同じジョブを受け取り、
-testpilot
-help services の「GitHub の大規模なフリート」にあるとおり、
-ジョブはそのスケールセットを名前で指定することもできます。
-
-== 47e28430 logs
-Testpilot は、すべてのランナーを LOG_DIR に、日ごとのフォルダーで
-記録します。
-
-    2026-12-09/runs.jsonl                 ランナーごとに 1 件の記録
+    2026-12-09/runs.jsonl                 ランナーごとに1件の記録
     2026-12-09/srv-a.linux-0-k3x9q2.log   そのランナーが表示したすべて
 
-testpilot history は最新のものを表示し、testpilot why は失敗した
-ものを説明します。さらに調べるには jq を使います。
+testpilot history は最近の実行を表示し、testpilot why は失敗の理由を説明し
+ます。さらに調べるには jq を使います。
 
     cat logs/*/runs.jsonl | jq 'select(.result == "Failed")'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, runs: length})'
     cat logs/*/runs.jsonl | jq -s 'group_by(.pool) | map({pool: .[0].pool, longest_wait: (map(.queue_ms) | max)})'
 
-これは、同じコミットで失敗も成功もした、不安定なジョブを見つけます。
+次は、同じコミットで失敗も成功もした、不安定なジョブを見つけます。
 
     cat logs/*/runs.jsonl | jq -s 'map(select(.job)) | group_by([.repository, .workflow, .job, .sha]) | map(select(map(.result) | contains(["Failed", "Succeeded"])) | .[0] | {repository, job, sha})'
 
 ダッシュボード
 
-Testpilot にダッシュボードはありません。記録は JSON の行で、
-testpilot status --json の出力も同じなので、ほとんどのログツールで読めます。
-他のユーザーはファイルを見られないので、ツールは Testpilot のユーザー
-として実行してください。
+Testpilotにダッシュボードはありません。記録と testpilot status
+--json の出力はJSONの行なので、ほとんどのログツールで読めます。
+ほかのユーザーはファイルを読めないので、ツールはTestpilotのユーザーで実行し
+てください。
 
 記録の内容
 
-各記録は、何が、どこで、どう終わったかを示します。次の項目は、わかり
-にくいかもしれません。
+各記録は、何が、どこで、どう終わったかを示します。次の項目は、
+少しわかりにくいかもしれません。
 
-    queue_ms   ジョブが待った時間。App が Actions を読める場合、または
+    queue_ms   ジョブが待った時間。AppがActionsを読める場合か、
                プールにスケールセットがある場合
     boot_ms    マシンの起動にかかった時間
     idle_ms    ジョブを待った時間
     job_ms     ジョブの実行時間
     expired    IDLE_TIMEOUT を超えて待機し、置き換えられたかどうか
     image_id   使ったイメージのビルド
-    runner_version   GitHub のランナーのバージョン
+    runner_version   GitHubのランナーのバージョン
     kept       失敗したジョブのマシンを残した場合に設定される
 
-どのジョブを実行したかはマシン自身が報告するので、リポジトリやコミット
-などは目安として扱ってください。残りは Testpilot と GitHub から得た
-ものです。
+どのジョブを実行したかはマシンが報告するので、リポジトリやコミットなどは目安
+として扱ってください。それ以外はTestpilotとGitHubから得たものです。
 
 ログの量を抑える
-
-1 つのランナーのログは LOG_SIZE まで大きくなれます。それを超えて表示
-されたものは省かれ、ログにそう書かれます。すべてのログの合計は
-LOG_TOTAL までで、超えると古いものから削除されます。LOG_RETENTION より
-古いものも削除されます。
 
     LOG_SIZE=512MB
     LOG_TOTAL=10GB
     LOG_RETENTION=30d
 
-ログはプレーンテキストなので、どんなツールでも検索やアーカイブが
-できます。ある日の分をずっと残すには、そのフォルダーを保存します。
+ランナーのログは LOG_SIZE で止まり、そのことがログに書かれます。
+合計が LOG_TOTAL を超えると古いログから削除され、LOG_RETENTION
+より古いログも削除されます。
+
+ログはプレーンテキストです。ある日の分をずっと残すには、そのフォルダを保存し
+ます。
 
     grep -r "went wrong" logs/2026-12-*
     tar -czf 2026-12-09.tar.gz logs/2026-12-09
 
-== e26a0ac5 security
-各ジョブには専用のマシンが渡され、KEEP_FAILED で指定しない限り、終わ
-ったら削除されます。次のジョブには何も届きません。
+== 3a37ac7f security
+各ジョブには専用のマシンが渡され、KEEP_FAILED で残さない限り、
+ジョブが終わると削除されます。次のジョブには何も引き継がれません。
 
-シークレットは Testpilot の中にとどまります。ジョブが見られるのは、
-自分のキーだけで、それは 1 回しか使えません。GitLab と Bitbucket は
-例外です。ホストごとに別の GitHub App のキーを用意すると、他のホスト
-に影響せずに、1 台だけを切り離せます。
+シークレットはTestpilotの手元にとどまります。ジョブが見られるのは自分のラン
+ナーのキーだけで、それは1回しか使えません。GitLabとBitbucketでは、
+testpilot help services で説明するとおり、キーが何度も使えます。
+ホストごとに別のGitHub Appのキーを用意すると、ほかのホストに影響せずに1台だ
+けを切り離せます。
 
-Testpilot はポートを開きません。Linux では、プールごとに読み込まれる
-ファイアウォールが、ジョブをローカルネットワークから遠ざけ、コンテナー
-では互いからも遠ざけます。Mac では、TART_ARGS の --net-softnet が
-その両方を行います。Windows では、マシンに専用のスイッチを用意し、
-Windows ファイアウォールでローカルネットワークから遮断します。
+Testpilotはポートを開きません。ジョブをローカルネットワークから遠ざける方法
+は、ホストによって違います。
 
-非公開リポジトリが最も安全です。公開リポジトリでは、誰でも、実行される
-コード付きのプルリクエストを開けます。そのため、testpilot help setup
-の「公開リポジトリ」にある 2 つの手順を行い、承認する前にそのコードを
-読んでください。
+    Linux     プールとともにファイアウォールが読み込まれます。コンテナー
+              同士も互いから遠ざけます。
+    Mac       TART_ARGS の --net-softnet が、マシンをローカルネット
+              ワークと互いから遠ざけます。
+    Windows   マシンに専用のスイッチを用意し、Windowsファイアウォール
+              でローカルネットワークから遮断します。
 
-docker グループの誰もが、ホスト全体を操作できます。ルートレス Docker
-なら、それを避けられます。
+非公開リポジトリが最も安全です。公開リポジトリでは、誰でも実行されるコード付
+きのプルリクエストを開けます。testpilot help setup の「公開リポジトリ」にあ
+る2つの手順を行い、実行を承認する前にコードを読んでください。
 
-== e0908c45 agents
+docker グループのユーザーは、誰でもホスト全体を操作できます。
+ルートレスDockerなら、それを避けられます。
+
+== f75ddec7 agents
 エージェントも人も、プッシュする前に自分の作業をテストできます。
-Testpilot は、今いるフォルダーを新しいマシンにコピーし、そこでコマンド
-を実行して、マシンを削除します。
+testpilot try は、今いるフォルダを新しいマシンにコピーし、
+そこでコマンドを実行して、マシンを削除します。
 
-先に、testpilot help setup のとおり、Testpilot をインストールして
-イメージを作ってください。GitHub への接続は省けます。
+先に testpilot help setup のとおり、Testpilotをインストールしてイメージを
+作ってください。GitHubへの接続は省略できます。
 
     testpilot try pools/linux.env make test
 
-コマンドと同じ終了コードで終了します。git が無視するファイルは残り、
-フォルダー自体は変更されません。かかってよい最長の時間は JOB_TIMEOUT
-です。
+コマンドと同じ終了コードで終了します。git が無視するファイルはコピーされず、
+お使いのフォルダは変更されません。かかってよい最長の時間は
+JOB_TIMEOUT です。
 
-失敗が Testpilot 自身によるものなら、125 で終了し、理由を表示します。
-空きメモリのないホスト、起動しないマシン、git にないフォルダー、
-JOB_TIMEOUT を超えたコマンドがそれに当たります。コマンド自身が 125 で
-終了した場合も同じに見えます。そうするものは少なく、timeout や
-docker run のようにそうするものは、何もテストされなかったことも
-意味します。
-
-プールのファイルのあとの語は、ssh と同じく、マシンのシェルへの 1 行に
-なります。中身をそのまま保つには、行全体を引用符で囲みます。
+プールのファイルのあとの語は、ssh と同じく、マシンのシェルへの1行になり
+ます。中身をそのまま渡すには、行全体を引用符で囲みます。
 
     testpilot try pools/linux.env 'make test && make lint'
 
+失敗したとき
+
+失敗がTestpilot自身によるものなら、125で終了して理由を表示します。
+空きメモリのないホスト、起動しないマシン、git の管理下にないフォルダ、
+JOB_TIMEOUT を超えたコマンドなどです。コマンド自身が125で終了した場合も、
+同じに見えます。そうするコマンドは少なく、timeout や docker
+run のようにそうするものでも、何もテストされなかったことを意味します。
+
 エージェントに伝える
 
-エージェントが指示を探す場所に、これを書きます。AGENTS.md などです。
+エージェントが指示を探す場所、たとえばAGENTS.mdに、次を書きます。
 
     Before you push, run testpilot try pools/linux.env make test. An
     exit status of 125 means the test could not run, not that it failed.
 
 同時に多数
 
-docker.sh では、エージェントは、ホストに余裕のある数だけ、同時に試せ
-ます。qemu.sh では、各プールが一度に試せるのは 1 つです。
+docker.sh では、エージェントはホストに余裕がある限り、いくつでも同時に試せ
+ます。qemu.sh では、各プールが一度に試せるのは1つです。hyperv.ps1 は
+testpilot try に対応していません。
 
 どんなシステムでも
 
-SSH で接続できるシステムなら、GitHub にそのランナーがあるかどうかに
-かかわらず使えます。FreeBSD もその 1 つです。qcow2 ディスクにインス
-トールし、あなたのキーを受け入れる runner という名前のユーザーを作り
-ます。シャットダウンして、そのためのプールファイルを作ります。プール
-を実行する必要はありません。
+testpilot try は、SSHで接続できるシステムなら、FreeBSDのようにGitHubにラン
+ナーがないものでも使えます。qcow2 ディスクにインストールし、
+ご自身のキーを受け入れる runner という名前のユーザーを作ります。
+シャットダウンして、そのためのプールファイルを書きます。プールを動かす必要は
+ありません。
 
     POOL=freebsd
     LABELS=freebsd
@@ -1320,26 +1218,26 @@ SSH で接続できるシステムなら、GitHub にそのランナーがある
 
 安全に使う
 
-コマンドが見られるのは、送ったファイルだけで、あなたのその他のものは
-見えません。docker.sh では、プールのジョブと同じネットワークを使い
-ます。Linux の qemu.sh では、ファイアウォールが、マシンを起動した
-ユーザーで識別します。そのため、コマンドをホストとローカルネットワーク
-から遠ざけられるのは、testpilot ユーザーが実行した場合だけです。
-ファイアウォールはプールの起動時に読み込まれ、起動前は何も遮断
-しません。
+コマンドから見えるのは送ったファイルだけで、それ以外のものは見えません。
+docker.sh では、プールのジョブと同じネットワークを使います。
 
-エージェント自身は、起動した人として、マシンの外で動きます。Docker を
-使える人は、ホスト全体を操作できるので、ルートレス Docker か qemu.sh
-を選んでください。hyperv.ps1 は、まだ試すことができません。
+Linuxの qemu.sh では、ファイアウォールはマシンを起動したユーザーでマシンを見
+分けます。そのため、コマンドをホストとローカルネットワークから遠ざけるのは、
+Testpilot専用のユーザーが実行した場合だけで、それもプールが起動してファイア
+ウォールを読み込んだあとに限ります。
 
-== 1212ce8a badge
-テストが Testpilot で動いていることを示せます。どちらも GitHub 用で、
-自分のランナーで動いたジョブだけを数えます。
+エージェント自身は、起動した人として、マシンの外で動きます。
+Dockerを使える人はホスト全体を操作できるので、ルートレスDockerか
+qemu.sh を選んでください。
 
-README に
+== 17fd9c6c badge
+テストがTestpilotで動いていることを示せます。どちらもGitHub用で、
+ご自身のランナーで動いたジョブだけを数えます。
 
-この行を、自分のリポジトリとワークフローファイルに合わせて追加します。
-公開リポジトリで動きます。
+READMEに
+
+ご自身のリポジトリとワークフローファイルに合わせて、次の行を追加します。
+公開リポジトリで使えます。
 
     [![Testpilot](https://badge.testpilot.ci/owner/repo/test.yml)](https://testpilot.ci)
 
@@ -1348,43 +1246,43 @@ README に
     green    成功した
     yellow   実行中
     red      失敗したものがある
-    gray     Testpilot で動いたものはない
+    gray     Testpilotで動いたものはない
 
 プルリクエストに
 
-この App をインストールすると、すべてのコミットのチェックに、Testpilot
-の行が加わります。
+このAppをインストールすると、すべてのコミットのチェックにTestpilotの行が加わ
+ります。
 
     https://github.com/apps/testpilot-ci
 
-GitHub は、どのマシンで動いたかにかかわらず、すべてのジョブの横に自社
-のロゴを表示します。この行は、自分のマシンで動いたものを数えます。
+GitHubは、どのマシンで動いたかにかかわらず、すべてのジョブの横に自社のロゴを
+表示します。この行は、ご自身のマシンで動いたものを数えます。
 
-GitHub は、ジョブの開始と終了も、私たちのサーバーに知らせます。それで
-行を追加できます。コードは見えません。
+行を追加するため、Appはジョブの開始と終了をGitHubから私たちのサーバーに知ら
+せてもらいます。コードは見えません。
 
-== c8134f62 cloud
-Testpilot Cloud は別のプログラムです。GitHub、GitLab、Codeberg、
-Bitbucket のために、ご自身の Google、AWS、Azure のアカウント上の新しい
-マシンで、CI のジョブを実行します。有料で、公開リポジトリは無料です。
+== 82b845d7 cloud
+Testpilot Cloudは、別の有料のプログラムです。ご自身のGoogle、AWS、
+Azureのアカウントにある新しいマシンで、GitHub、GitLab、Codeberg、
+BitbucketのCIのジョブを実行します。公開リポジトリには無料です。
 
-無料の Testpilot には、これは必要ありません。このヘルプのほかの部分で
-示すことは、これがなくても同じように動き、Testpilot Cloud を導入して
-も何も変わりません。
+このヘルプにあることに、Testpilot Cloudは必要ありません。無料のTestpilotは、
+あってもなくても同じように動き、インストールしてもここでは何も変わりません。
 
 入手するには
 
-次のページからダウンロードします。
+ここからダウンロードし、ページの案内のとおり testpilot と同じ場所にインス
+トールします。
 
     https://cloud.testpilot.ci
 
-そのページの案内のとおり、testpilot と同じ場所に導入します。testpilot
-cloud は、行の残りをそちらに渡します。そのため、
+testpilot cloud は、行の残りをTestpilot Cloudに渡します。そのため次のコマン
+ドで、セットアップ、ダッシュボード、スキャンなどを説明したTestpilot
+Cloud自身のヘルプが表示されます。
 
     testpilot cloud help
 
-と入力すると、Testpilot Cloud 自身のヘルプが表示されます。セットアップ、
-ダッシュボード、スキャンなど、できることがすべて載っています。導入して
-いない場合、testpilot cloud は次のように表示します。
+Testpilot Cloudがインストールされていないと、testpilot cloud は次のように表
+示します。
 
     testpilot: testpilot cloud needs Testpilot Cloud, which is not on this computer. Get it at cloud.testpilot.ci

@@ -1,12 +1,7 @@
-An image is what every job starts from. Jobs get a copy of it, so it
-never changes.
-
-Rebuild yours once a month or so, with --no-cache if you use Docker.
-GitHub stops sending jobs to old runners, and Testpilot logs a warning
-when an image has one.
-
-Run these commands in the folder you downloaded, as testpilot help setup
-shows.
+Every job starts from a copy of an image, so the image never changes.
+Rebuild it about monthly, with --no-cache for Docker, as GitHub stops
+sending jobs to old runners. Testpilot warns when an image has an old one.
+Run these in the folder you downloaded.
 
 Linux containers
 
@@ -17,15 +12,14 @@ More tools
 
     docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
 
-This adds tools that jobs written for GitHub's runners expect, such as
-Maven, Node and a browser. Build it after the one above, and set IMAGE
-to its name. For Linux machines, add images/guest/setup-tools.sh to the
-end of the command below.
+This adds what jobs for GitHub's runners expect, such as Maven, Node
+and a browser. Build it after the one above and set IMAGE to it. For
+Linux machines, add images/guest/setup-tools.sh to the build-qemu.sh
+command below.
 
 Linux machines
 
-Run this on a Linux host, from the folder you downloaded. It builds the
-image, then starts a pool that uses it.
+On a Linux host, this builds the image and starts a pool that uses it.
 
     sudo apt-get install -y qemu-system-x86 qemu-utils
     sudo mkdir -p /var/lib/testpilot/images
@@ -34,17 +28,14 @@ image, then starts a pool that uses it.
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
 
-For an image of your own, give build-qemu.sh another file, and set
-IMAGE to it.
+For another image, give build-qemu.sh another file and set IMAGE to it.
 
 macOS machines
 
-The Mac steps of testpilot help setup build this one, with the key
-where the pool reads it.
-
-Both build-qemu.sh and build-tart.sh make the key if you have none. To
-install what your jobs need, add a script of your own to the end of the
-command. Run it again at any time to rebuild.
+The Mac steps in testpilot help setup build this one. build-qemu.sh
+and build-tart.sh make the key if you have none. Add your own script to
+the end of either to install what jobs need, and run it again to
+rebuild.
 
 Windows machines
 
@@ -68,13 +59,13 @@ Other Linux systems
 
 Hyper-V
 
-Hyper-V takes the same disks, saved as .vhdx. Linux also needs the
-Hyper-V integration services.
+Hyper-V takes the same disks, saved as .vhdx. A Linux disk also needs
+the Hyper-V integration services.
 
 Apple devices
 
-The macOS image comes with simulators for iPhone, iPad, Apple Watch,
-Apple TV and Vision Pro. Name one in your job.
+The macOS image has simulators for iPhone, iPad, Apple Watch, Apple TV
+and Vision Pro. Name one in your job.
 
     - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
 
@@ -103,12 +94,9 @@ android.sh.
     done
     echo no | latest/bin/avdmanager create avd -n phone -k "$system"
 
-The line with sdkmanager --licenses accepts Google's licences for the
-Android SDK in your name. Read them first with sdkmanager --licenses
-alone, as the SDK will not install without them.
-
-Build the image with the key that Linux machines above use, and set
-IMAGE to it in a qemu.sh pool.
+The sdkmanager --licenses line accepts Google's SDK licences in your
+name, which the SDK needs. Read them first with sdkmanager --licenses
+alone. Build the image, and set IMAGE to it in a qemu.sh pool.
 
     sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/android.qcow2 android.sh
 
@@ -122,17 +110,16 @@ For a TV, watch or car, pick another system from sdkmanager --list.
 
 Browsers
 
-The extra tools come with Chrome, on x64 and on ARM. Each job gets a
-fresh one, under the name chromium.
+The image with more tools has Chrome for x64 and ARM, fresh for each
+job, as chromium.
 
     - run: chromium --headless --screenshot=page.png https://example.com
 
-Playwright and Puppeteer can use it too, at /usr/local/bin/chromium.
+Playwright and Puppeteer find it at /usr/local/bin/chromium.
 
 Faster jobs
 
-Put your project's tools and libraries in its image. Here is one for
-Rust.
+Put your project's tools and libraries in its image, as here for Rust.
 
     FROM testpilot/runner-linux
     ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
@@ -142,46 +129,42 @@ Rust.
     RUN cd /home/runner/project && cargo test --locked --no-run
     RUN rm -rf /home/runner/project
 
-Use the same cargo command as your jobs, so that they find everything
-already built. Then set IMAGE to the new name, and let cron rebuild it
-every night.
+Use your jobs' cargo command, so they find it all built. Set IMAGE to
+the new name, and rebuild nightly with cron.
 
     0 4 * * * cd ~/project && git pull -q --ff-only && docker build -q -t project-runner -f ci/Dockerfile . && docker image prune -f
 
-Build only from your main branch, because what is in the image reaches
-every job.
+Build only from your main branch, as the image reaches every job.
 
 Faster checkouts
 
-Put a clone of your project in the image too, where actions/checkout
-will find it. Each job then fetches only what has changed since.
+Put a clone in the image where actions/checkout looks, and jobs fetch
+only what changed.
 
     FROM testpilot/runner-linux
     RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
 
-The folder is the repository's name, twice. In the image of a machine
-it is ~/actions-runner/_work/app/app. Build with --no-cache, so that the
-clone is new each time.
+The folder is the repository's name twice, and in a virtual machine
+image it is ~/actions-runner/_work/app/app. Build with --no-cache for a
+fresh clone.
 
-The image then holds your code, so keep it, and its pool, to those who
-may read it. A private repository needs a token to clone. Pass that as a
-build secret, so that it stays out of the image.
+The image now holds your code, so share it and its pool only with
+people who may read the code. For a private repository, pass the token
+that clones it as a build secret, so it stays out of the image.
 
 Many hosts
 
-Build the image on one host, and push it to your registry.
+Build the image on one host and push it to your registry.
 
     docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
 
-Set IMAGE to that name everywhere, and let cron pull it on every host.
-Only the layers that changed are downloaded, and a job starts with all
-of it in place.
+Set IMAGE to it everywhere and let cron pull it. Only changed layers
+download.
 
     30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
 
 Caching
 
-GitHub's own cache works as it is, and all your machines share it. For a
-bigger one, use an action that keeps the cache in a storage bucket.
-
-Jobs you trust can also share a folder. See testpilot help backends.
+GitHub's cache works as it is, shared by all your machines. For more,
+use an action that caches in a storage bucket, or share a folder
+between trusted jobs, as testpilot help backends shows.

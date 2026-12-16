@@ -1,17 +1,16 @@
-A backend is the script that makes a machine for each job, and deletes
-it afterwards. Each pool names one in BACKEND.
+A backend is the script that makes a machine for each job and deletes it
+afterwards. Each pool names one in BACKEND.
 
     docker.sh    Linux containers on Linux, ready in seconds
     qemu.sh      Linux and Windows machines, on Linux or a Mac
     hyperv.ps1   Linux and Windows machines, on Windows
     tart.sh      macOS and Linux machines, on a Mac
 
-Containers start fastest. A virtual machine is a whole computer in
-software, for jobs that need Windows, macOS or more than a container
-allows.
+Containers start fastest. Pick a virtual machine when a job needs
+Windows, macOS, or more than a container allows.
 
 The top of each script lists its settings. To move a pool to another
-system, change BACKEND and its image, then restart it.
+system, change BACKEND and the image, then restart the pool.
 
 Sharing a host
 
@@ -21,30 +20,28 @@ Say how many machines a pool runs at once, and what each one gets.
     CPUS=2
     MEMORY=4GB
 
-This pool can use 16 GB of memory. Testpilot will not start a pool that
-could run the host out, and leaves a tenth for the host itself. Give all
+This pool can use 16 GB. Testpilot will not start a pool that could
+run the host out of memory, and keeps a tenth for the host. Give all
 pools the same LOG_DIR, as that is how they find each other.
 
 Docker limits a container's memory and processes but not its disk, so a
-job in a container can fill the host's Docker storage. A virtual
-machine's disk stops at the size of its image.
+job can fill the host's Docker storage. A virtual machine's disk stops
+at the size of its image.
 
 Two more settings keep pools out of each other's way.
 
     BASE_PORT   for qemu.sh, the first network port a pool uses
     FIRST_CPU   on Linux, the first of the cores a pool keeps to
 
-A pool takes a port for each of its machines and one more, counting up
-from BASE_PORT. qemu.sh starts no machine on a port that is in use. On
-Linux, the firewall lets Testpilot reach a machine only on ports 2200 to
-2999, so keep every pool within those.
-
-On a host that sets cores aside with isolcpus, always set FIRST_CPU, or
-each virtual machine will use only one core.
+A pool takes one port per machine plus one, counting up from BASE_PORT,
+and qemu.sh starts no machine on a port in use. The Linux firewall lets
+Testpilot reach machines only on ports 2200 to 2999, so keep every pool
+in that range. If the host sets cores aside with isolcpus, always set
+FIRST_CPU, or each virtual machine gets only one core.
 
 Apple allows two macOS machines at a time on one Mac. A macOS job starts
 with the environment of a login, so it finds Homebrew and whatever the
-image sets for its logins.
+image sets up for logins.
 
 Sharing files
 
@@ -56,41 +53,41 @@ and give it to a pool.
     SHARE=/srv/share
 
 Linux jobs find it at /share, and macOS jobs at /Volumes/My Shared
-Files/share. It can also be storage from elsewhere that is mounted on
-the host, such as a network drive or an object store.
+Files/share. It can be any storage mounted on the host, such as a
+network drive or an object store.
 
 Any job in the pool can change these files, so share only between jobs
-you trust. Give Docker and virtual machine pools separate folders. Have
-cron clear out old files.
+you trust. Give Docker and virtual machine pools separate folders, and
+have cron clear out old files.
 
     0 4 * * * find /srv/share -mindepth 1 -mtime +7 -delete
 
 Failed jobs
 
-testpilot why shows what went wrong in the last job that failed. To keep
-the machines of failed jobs too, say how many in the pool's settings.
+testpilot why shows what went wrong in the last failed job. To keep the
+machines of failed jobs too, say how many in the pool's settings.
 
     KEEP_FAILED=3
 
-testpilot open then starts a shell in a copy of one. Each copy has the
-files as the job left them, but not its running programs. If it cannot
-start the shell, it exits with 125, as testpilot try does.
+testpilot open starts a shell in a copy of one, with the files as the
+job left them but not its running programs. If the shell cannot start,
+it exits with 125, as testpilot try does.
 
     testpilot why host.env pools/linux.env
     testpilot open host.env pools/linux.env
 
-Run these as Testpilot's own user. A machine that is kept may hold the
-job's secrets, and takes up disk space until newer ones replace it. With
-qemu.sh, a new IMAGE makes the old ones useless. hyperv.ps1 keeps none.
-A Mac can open a macOS machine only while it runs fewer than two.
+Run these as Testpilot's own user. A kept machine may hold the job's
+secrets, and takes up disk until newer ones replace it. With qemu.sh, a
+new IMAGE makes old kept machines useless. hyperv.ps1 keeps none. A Mac
+can open a macOS machine only while it runs fewer than two.
 
 Left behind
 
-A pool that is stopped by force, as when the host loses power, leaves
-its machines and their disks behind. The pool removes them when it next
-starts, and says so. It removes only what it made itself, and never a
-machine of testpilot try or open, or one that is kept. hyperv.ps1 does
-so for each slot as its next runner starts.
+A pool stopped by force, such as by a power cut, leaves its machines
+and disks behind. It removes them when it next starts, and says so. It
+removes only what it made, never a machine of testpilot try or open, or
+one that is kept. hyperv.ps1 cleans up each slot as its next runner
+starts.
 
 Instant start
 
@@ -100,25 +97,25 @@ saved one.
     RESUME=on
 
 The pool saves a machine in LOG_DIR the first time, and again when IMAGE
-changes. The image must be Linux, of the host's own kind, with python3
-and a user who can use sudo. Those from build-qemu.sh are.
+changes. The image must be Linux for the host's own kind of processor,
+with python3 and a user who can use sudo, as build-qemu.sh makes.
 
 Arm machines
 
-With qemu.sh, a host can run machines of another kind, though slowly.
-Build the image with ARCH, and set the same ARCH in the pool.
+qemu.sh can run machines of another kind than the host, slowly. Build
+the image with ARCH, and set the same ARCH in the pool.
 
     ARCH=arm64 images/build-qemu.sh vm_key arm64.qcow2
 
 Other systems
 
-GitHub's runner works on Linux, Windows and macOS. To test on any other,
-such as FreeBSD, use testpilot try. See testpilot help agents.
+GitHub's runner works on Linux, Windows and macOS. To test on any other
+system, such as FreeBSD, use testpilot try. See testpilot help agents.
 
 Your own backend
 
-A backend can be any program. Testpilot starts it with these variables,
-along with your settings.
+A backend can be any program. Testpilot starts it with your settings and
+these variables.
 
     TESTPILOT_NAME   a name for the machine
     TESTPILOT_KEY    the one-time key its runner needs
@@ -129,22 +126,21 @@ along with your settings.
                      the pool left behind
 
 The runner is done when the program exits. It has BOOT_TIMEOUT to print
-Listening for Jobs, as GitHub's runner does. When a job outlasts
-JOB_TIMEOUT, the program is asked to stop and has two minutes to clean
-up. On Windows it is killed at once.
+Listening for Jobs, as GitHub's runner does. Past JOB_TIMEOUT it is asked
+to stop and gets two minutes to clean up. On Windows it is killed at
+once.
 
 To log which image it used, print a line like this.
 
     ::testpilot:: IMAGE_ID=sha256:1234
 
-To keep the machine of a failed job, print this line. Testpilot then
-runs the backend with the word open, and the same TESTPILOT_NAME, when
-you want a shell in it.
+To keep the machine of a failed job, print this. Later, for a shell in
+it, Testpilot runs the backend with the word open and the same
+TESTPILOT_NAME.
 
     ::testpilot:: KEPT=yes
 
-For testpilot try, it is run with the word try and a command. It should
-run that in a new machine's shell, pass on standard input, and exit as
-the command does. If the machine does not start, for try or for open,
-it should exit with 125, so that its failure is not taken for the
-command's.
+For testpilot try, Testpilot runs it with the word try and a command.
+Run the command in a new machine's shell, pass on standard input, and
+exit as the command does. If the machine does not start, for try or
+open, exit with 125, so the failure is not mistaken for the command's.
