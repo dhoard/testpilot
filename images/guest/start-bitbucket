@@ -20,6 +20,9 @@ unset TESTPILOT_KEY
 # which a later service may add as NAME=VALUE, is passed over.
 read -r runner id secret account repo _ <<<"$key"
 case $repo in *=*) repo= ;; esac
+# In braces, as Bitbucket has it. macOS's bash 3.2 would keep the backslash
+# that a brace needs inside an expansion.
+[ -z "$repo" ] || repo="{$repo}"
 
 cd "${RUNNER_DIR:-$HOME/bitbucket-runner/bin}"
 work=$(mktemp -d)
@@ -36,7 +39,7 @@ exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$s
   -Dbitbucket.pipelines.runner.environment=PRODUCTION \
   -Dbitbucket.pipelines.runner.runtime=linux-shell \
   -Dbitbucket.pipelines.runner.account.uuid="{$account}" \
-  -Dbitbucket.pipelines.runner.repository.uuid="${repo:+{$repo\}}" \
+  -Dbitbucket.pipelines.runner.repository.uuid="$repo" \
   -Dbitbucket.pipelines.runner.uuid="{$runner}" \
   -Dbitbucket.pipelines.runner.oauth.client.id="$id" \
   -Dbitbucket.pipelines.runner.directory.working="$work" \

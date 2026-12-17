@@ -61,7 +61,8 @@ case ${1:-} in
     # to once each time the pool starts, and the IDs are kept.
     memo=${TMPDIR:-/tmp}/testpilot-bitbucket-${TESTPILOT_NAME%-*}
     pool="$PPID $(ps -o lstart= -p "$PPID")"
-    { [ -O "$memo" ] && { read -r was; read -r ids; } <"$memo"; } || was=
+    # macOS's ps ends its line with spaces, which read would leave out.
+    { [ -O "$memo" ] && { IFS= read -r was; read -r ids; } <"$memo"; } || was=
     if [ "$was" != "$pool" ]; then
       ids=$(ask "$api" | jq -er '[.workspace.uuid, .uuid] | map(values | .[1:-1]) | join(" ") | select(. != "")')
       left=$(named "${TESTPILOT_NAME%-*}-" '^[a-z0-9]+$')
