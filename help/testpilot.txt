@@ -1,15 +1,15 @@
-CI tests your code whenever you push it. Testpilot runs that work on
-your own computers, for the CI you already use, such as GitHub or
-GitLab.
+Testpilot runs your CI jobs on computers you already own. It works with
+the CI you use now, such as GitHub or GitLab, and gives every job a fresh
+machine.
 
 Why use it
 
-CI services rent out machines by the minute. Yours have no such bill,
-can be faster, and can run systems that nobody rents out.
+Hosted CI bills you by the minute. Your own machines have no such bill,
+are often faster, and can run systems that nobody rents out.
 
 But jobs that share a machine get in each other's way. One leaves files
-behind, and the next one breaks. So Testpilot gives every job a fresh
-machine, and deletes it afterwards.
+behind and the next one breaks. So each job gets a fresh machine, which
+is deleted afterwards.
 
 How it works
 
@@ -31,8 +31,8 @@ Words to know
 
 Get started
 
-testpilot help setup shows how to download it, install it and run your
-first job.
+Start with testpilot help setup. It goes from the download to your first
+job.
 
 Commands
 
@@ -53,15 +53,15 @@ Commands
 
 Settings
 
-A pool's settings come from two files. host.env is for the whole host,
-and the other is for that pool.
+Each pool reads two files. host.env holds what the whole host shares,
+and the pool's own file holds the rest.
 
     cd /etc/testpilot
     testpilot check host.env pools/linux.env
     testpilot run host.env pools/linux.env
 
-Each line is NAME=value. If both files set something, the later one
-wins. Variables in your shell are not read.
+Each line is NAME=value. If both files set the same name, the one you
+name last wins. Variables in your shell are ignored.
 
 The topics are
 

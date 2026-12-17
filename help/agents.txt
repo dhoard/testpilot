@@ -1,27 +1,27 @@
-Agents and people can test their work before they push it. Testpilot
-copies the folder they are in to a fresh machine, runs a command there,
-and deletes the machine.
+Agents and people can test their work before they push it. testpilot
+try copies the folder you are in to a fresh machine, runs a command
+there, and deletes the machine.
 
 Install Testpilot and build an image first, as testpilot help setup
 shows. You can skip connecting GitHub.
 
     testpilot try pools/linux.env make test
 
-It exits as the command does. Files that git ignores stay behind, and
-the folder itself is not changed. JOB_TIMEOUT is the longest it may
-take.
-
-When the failure is Testpilot's own, it exits with 125 and says why.
-That covers a host with no memory free, a machine that does not start,
-a folder that is not in git and a command that outlasts JOB_TIMEOUT. A
-command that exits with 125 itself looks the same. Few do, and those
-that do, such as timeout and docker run, also mean that nothing was
-tested.
+It exits as the command does. Files that git ignores are not copied, and
+your folder is not changed. JOB_TIMEOUT is the longest it may take.
 
 The words after the pool file are one line for the machine's shell, as
-with ssh. Put the whole line in quotes to keep what is inside it.
+with ssh. Quote the whole line to keep what is inside it.
 
     testpilot try pools/linux.env 'make test && make lint'
+
+When it fails
+
+When the failure is Testpilot's own, it exits with 125 and says why,
+such as a host with no free memory, a machine that does not start, a
+folder that is not in git, or a command that outlasts JOB_TIMEOUT. A
+command that exits with 125 itself looks the same. Few do, and those
+that do, such as timeout and docker run, also mean nothing was tested.
 
 Telling an agent
 
@@ -33,14 +33,15 @@ Put this where your agent looks for instructions, such as AGENTS.md.
 Many at once
 
 With docker.sh, agents can try as many things at once as the host has
-room for. With qemu.sh, each pool can try one thing at a time.
+room for. With qemu.sh, each pool tries one thing at a time. hyperv.ps1
+does not support testpilot try.
 
 Any system
 
-This works with any system you can reach over SSH, whether or not GitHub
-has a runner for it. FreeBSD is one. Install it on a qcow2 disk, with a
-user named runner who lets your key in. Shut it down, and make a pool
-file for it. There is no need to run the pool.
+testpilot try works with any system you can reach over SSH, even one
+GitHub has no runner for, such as FreeBSD. Install it on a qcow2 disk,
+with a user named runner who lets your key in. Shut it down and write a
+pool file for it. You do not need to run the pool.
 
     POOL=freebsd
     LABELS=freebsd
@@ -53,12 +54,13 @@ file for it. There is no need to run the pool.
 Staying safe
 
 The command sees the files you send and nothing else of yours. With
-docker.sh it has the same network as the pool's jobs. With qemu.sh on
-Linux, the firewall knows a machine by the user who started it. So it
-keeps the command off the host and your local network only when the
-testpilot user runs it. The firewall loads when a pool starts, and
-keeps nothing off before one has.
+docker.sh it has the same network as the pool's jobs.
 
-The agent itself runs outside the machine, as whoever started it. One
-who may use Docker can control the whole host, so prefer rootless Docker
-or qemu.sh. hyperv.ps1 cannot try things yet.
+With qemu.sh on Linux, the firewall knows a machine by the user who
+started it. So it keeps the command off the host and your local network
+only when Testpilot's own user runs it, and only once a pool has started
+and loaded the firewall.
+
+The agent itself runs outside the machine, as whoever started it.
+Anyone who may use Docker controls the whole host, so prefer rootless
+Docker or qemu.sh.

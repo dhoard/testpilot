@@ -1,19 +1,20 @@
-A service is where jobs come from. For any but GitHub, install Testpilot
-as testpilot help setup shows, and set SERVICE to one of these scripts
-rather than connect GitHub.
+A service is where jobs come from. GitHub is built in. For another,
+install Testpilot as testpilot help setup shows, skip connecting GitHub,
+and set SERVICE to one of these scripts.
 
     bitbucket.sh   Bitbucket Cloud
     forgejo.sh     Forgejo 15 or later, such as Codeberg
     gitlab.sh      GitLab, at gitlab.com or a server of your own
     http.sh        any service with a small web API
 
-Settings that start with SERVICE_ are kept from your jobs.
+The host needs curl, and jq for all but http.sh. Settings that start
+with SERVICE_ are kept from your jobs.
 
 GitLab
 
-Create an access token in GitLab with the create_runner and
-manage_runner scopes. Whoever it belongs to must own the group or
-project. Then put this in host.env, in place of the GitHub settings.
+Create a GitLab access token with the create_runner and manage_runner
+scopes, owned by an owner of the group or project. Put this in host.env
+in place of the GitHub settings.
 
     SERVICE=/opt/testpilot/services/gitlab.sh
     SERVICE_URL=https://gitlab.com
@@ -21,53 +22,53 @@ project. Then put this in host.env, in place of the GitHub settings.
     SERVICE_SCOPE=groups/1234
 
 SERVICE_SCOPE can be groups/ID, projects/ID, or instance for a whole
-server, which needs an administrator. The host needs curl and jq.
-
-Build an image with GitLab's runner.
+server, which needs an administrator. Build an image with GitLab's
+runner, and use it in a pool.
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
 
-Use it in a pool as the Forgejo section shows, with gitlab.qcow2 and
-GUEST_CMD=/usr/local/bin/start-gitlab. Jobs ask for the pool with tags,
-and one without any is left alone.
+    BACKEND=/opt/testpilot/backends/qemu.sh
+    IMAGE=/var/lib/testpilot/images/gitlab.qcow2
+    SSH_KEY=/etc/testpilot/vm_key
+    GUEST_CMD=/usr/local/bin/start-gitlab
+    BASE_PORT=2700
+
+Jobs ask for the pool with tags. A job without tags is left alone.
 
     test:
       tags: [self-hosted, linux]
       script: make test
 
-Jobs run right on the machine, so image and services in a workflow do
+Jobs run right on the machine, so image and services in a job do
 nothing. Testpilot cannot see how long a job waited.
 
-GitLab's keys work more than once. A job that reads its machine's key
+GitLab's runner keys work more than once, so a job that reads its key
 can take other jobs with the same tags until it ends. Give projects that
 do not trust each other separate projects/ID scopes.
 
 Bitbucket
 
-Turn Pipelines on in the settings of each repository. Bitbucket asks for
-two-step verification on your account first. Then create an API token
-with scopes in your Atlassian account, under Security, for the app
-Bitbucket. It needs the scopes read:runner:bitbucket and
-write:runner:bitbucket, and read:workspace:bitbucket for a workspace or
-read:repository:bitbucket for a repository. testpilot check reads the
-workspace or repository, makes a runner and deletes it, and passes on
-what Bitbucket says if it refuses. Whoever the token belongs to must be
-an admin of that workspace or repository. The token expires on the date
-you give it, and the pool gets no runners after that. Then put this in
-host.env, in place of the GitHub settings.
+    1. Turn on Pipelines in each repository's settings. Bitbucket asks
+       for two-step verification on your account first.
+    2. In your Atlassian account, under Security, create an API token
+       with scopes, for the app Bitbucket. Give it the scopes
+       read:runner:bitbucket and write:runner:bitbucket, plus
+       read:workspace:bitbucket for a workspace or
+       read:repository:bitbucket for a repository.
+    3. Put this in host.env in place of the GitHub settings.
 
     SERVICE=/opt/testpilot/services/bitbucket.sh
     SERVICE_TOKEN=ATATT0123456789abcdef
     SERVICE_SCOPE=workspaces/my-team
 
-SERVICE_SCOPE can be workspaces/NAME or repositories/WORKSPACE/REPO. The
-host needs curl and jq.
+SERVICE_SCOPE can be workspaces/NAME or repositories/WORKSPACE/REPO,
+where the token's owner must be an admin. When the token expires, the
+pool gets no runners. testpilot check makes and deletes a runner, and
+shows what Bitbucket refuses.
 
-Build an image with Bitbucket's runner.
+Build an image with Bitbucket's runner, and use it in a pool.
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
-
-Then use it in a pool.
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
@@ -84,76 +85,75 @@ Steps ask for the pool with runs-on.
         script:
           - make test
 
-Bitbucket takes only lowercase letters, digits and dots in a label, so
-My_Pool becomes my.pool, and names that differ only in other characters
-become one label. It adds self.hosted itself. It keeps labels that start
-with linux, macos, windows, bitbucket or atlassian for itself. Testpilot
-leaves those out, the name of a pool or a host among them, so a step
-cannot ask for them. Every machine has linux.shell instead, which is
-Bitbucket's label for a Linux runner without Docker. Bitbucket takes
-ten labels of your own, and 50 characters in a label and in a runner's
-name, which is the host, the pool, the slot and six more. A pool that
-goes over does not start, and says why.
+Bitbucket labels
 
-Bitbucket has no runner that takes one step only. So a machine's runner
-is told to stop when its step's own work is over, and takes no other.
-That rests on how version 8.0.0 of the runner behaves, which is the one
-the image gets. A machine ends a runner that says it is any other, and
-one that takes a second step all the same, and Testpilot reports the
-machine as failed.
+Labels hold only lowercase letters, digits and dots, so My_Pool becomes
+my.pool, and names that differ only in other characters become one.
+Bitbucket adds self.hosted, and reserves labels starting with linux,
+macos, windows, bitbucket or atlassian. Testpilot leaves those out, even
+a pool's or host's name. Every machine gets linux.shell instead.
 
-Bitbucket fails a step at once when no machine with its labels is
-online, and says "Currently no online runner available that matches the
-required labels." So a pool for Bitbucket never lets its last machine
-online go before another is online. A machine whose step's work is over
-holds the step open until then, which is no time at all unless it is the
-last one online. Such a step shows as running for as long as the next
-machine takes to start, and the step after it then starts at once. This
-takes two machines, so SIZE must be 2 or more. A step still fails if it
-arrives while the pool is stopped, restarts or drains, or when the last
-machine online is lost in the middle of a step.
+A runner takes ten labels of your own. Labels and the runner's name,
+which is the host, pool, slot and six more, are 50 characters at most.
+A pool that goes over does not start, and says why.
 
-Before a machine goes, its runner is left with the label linux.arm64 in
-place of its own, so that no step of yours is handed to a runner that is
-about to go. If you also keep Bitbucket's own runners for ARM, give
-their steps one label more than self.hosted and linux.arm64.
+How Bitbucket steps are handed out
 
-Each step costs three requests to Bitbucket. Atlassian allows a user
-1,000 an hour on the paths of a repository, so count on 330 steps an
-hour. When Bitbucket has had too many, the pool leaves it alone for a
-while, as Busy services below says. Atlassian says a workspace on its
-free runners supports up to 100 of them, and each slot holds one, so
-keep the SIZE of all your pools together under that.
+Bitbucket has no single step runner, so each runner is told to stop
+once its step's work is done. This relies on runner 8.0.0, which the
+image gets. A runner of another version, or one that takes a second
+step, is ended and its machine reported as failed.
 
-If a machine is lost in the middle of a step, as when the step runs
-past JOB_TIMEOUT, Bitbucket shows the step as running until you stop
-its pipeline. If a whole host goes down, its runners stay listed, their
-keys still work, and Bitbucket goes on giving steps to the ones that
-were online. Those steps wait until you stop their pipelines. When the
-pool starts again, each slot deletes the runners with its own name. So
-give each host a name of its own, as two with the same name and pool
-would delete each other's runners. testpilot remove names up to twenty
-of the ones a host has left, and counts the rest.
+Bitbucket fails a step at once when no runner with its labels is
+online, with "Currently no online runner available that matches the
+required labels." So the last online machine waits for another before
+it goes, showing its step as running meanwhile, and the next step then
+starts at once. This needs SIZE of 2 or more. A step still fails if it
+comes while the pool is stopped, restarting or draining, or if the last
+online machine is lost during a step.
 
-Steps run right on the machine, so image does nothing, and pipes and
-services do not work. The machines must run Linux. Bitbucket's runner
-names a step's repository once it has cloned it, and knows the step only
-by its ID. So testpilot status and the logs show that ID as the job, and
-leave the repository blank for a step that is not cloned. Testpilot
-cannot see how long a step waited. A runner says nothing when it
-connects, so a machine counts as started half a minute after that, or
-when it takes a step. Bitbucket Data Center has no Pipelines, so there
-is nothing for Testpilot to connect to.
+A leaving runner's labels become linux.arm64, so it gets no step. If you
+also run Bitbucket's own ARM runners, give their steps another label.
 
-Bitbucket's keys work more than once. A step that gets its machine's
-key out of the runner can take other steps with the same labels until
-the machine is gone. Give repositories that do not trust each other
-separate repositories/WORKSPACE/REPO scopes.
+Bitbucket limits
+
+A step costs three requests. Atlassian allows a user 1,000 an hour on a
+repository's paths, so about 330 steps an hour. Past that the pool backs
+off, as Busy services explains. A workspace supports up to 100 of
+Atlassian's free runners, one per slot, so keep the SIZE of all your
+pools under 100.
+
+When Bitbucket machines are lost
+
+A step whose machine is lost, as past JOB_TIMEOUT, shows as running
+until you stop its pipeline.
+
+If a host goes down, its runners stay listed with working keys, and
+steps sent to them wait until you stop their pipelines. On restart each
+slot deletes runners with its name, so give every host its own name, or
+two hosts with the same pool delete each other's runners. testpilot
+remove names up to twenty runners a host left, and counts the rest.
+
+What Bitbucket does not support
+
+Steps run right on the machine, so image in a step does nothing, and
+pipes and services are not supported. The machines must run Linux.
+Bitbucket Data Center has no Pipelines, so it is not supported.
+
+testpilot status and the logs show a step's ID as the job, and the
+repository only once cloned. Testpilot cannot see how long a step
+waited. A machine counts as started half a minute after it connects, or
+when it takes a step.
+
+Bitbucket's runner keys work more than once, so a step that gets its
+key can take other steps with the same labels until the machine is
+gone. Give repositories that do not trust each other separate
+repositories/WORKSPACE/REPO scopes.
 
 Forgejo
 
-Create an access token in Forgejo. Then put this in host.env, in place
-of the GitHub settings.
+Create an access token in Forgejo, and put this in host.env in place of
+the GitHub settings.
 
     SERVICE=/opt/testpilot/services/forgejo.sh
     SERVICE_URL=https://codeberg.org
@@ -161,13 +161,10 @@ of the GitHub settings.
     SERVICE_SCOPE=orgs/my-org
 
 SERVICE_SCOPE can be orgs/NAME, repos/OWNER/REPO, user, or admin for the
-whole server. The host needs curl and jq.
-
-Build an image with Forgejo's runner.
+whole server. Build an image with Forgejo's runner, and use it in a
+pool.
 
     images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
-
-Then use it in a pool.
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
@@ -175,21 +172,23 @@ Then use it in a pool.
     GUEST_CMD=/usr/local/bin/start-forgejo
     BASE_PORT=2500
 
-Jobs run right on the machine, without containers. Forgejo's runner
-names a job's repository but not the job, and does not say whether it
-passed. So testpilot status and the logs leave the job and the result
-blank, and KEEP_FAILED does nothing.
+Jobs run right on the machine, without containers. Forgejo does not
+name the job or say whether it passed, so testpilot status and the logs
+leave those blank, and KEEP_FAILED does nothing.
 
-If your git service is on your local network, the firewall rules block
-it. Allow it in /opt/testpilot/testpilot.nft, with this line above the
-rules that drop private4 in the forward and output chains.
+A service on your local network
+
+The firewall keeps jobs off your local network, and so blocks a git
+service there. Allow it in /opt/testpilot/testpilot.nft with a line
+like this, above the rules that drop private4 in the forward and output
+chains.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 
 Your own service
 
-Your service answers three requests at SERVICE_URL. Each one carries
-SERVICE_TOKEN as a bearer token.
+http.sh sends these requests to SERVICE_URL, with SERVICE_TOKEN as a
+bearer token.
 
     GET /runners           answer with any success
     POST /runners          create a runner from the form fields name and
@@ -197,29 +196,24 @@ SERVICE_TOKEN as a bearer token.
     DELETE /runners/NAME   remove the runner, or answer 404 if it is gone
                            and 409 if it is busy
 
-A service that has had too many requests can answer 429, and give the
-seconds to stay away in Retry-After. Testpilot then leaves it alone.
-
-The machine uses the key to fetch one job. Make each key work only once,
-because the job can read it.
-
-Your image needs a runner that understands the key. Have it print these
-lines, so that Testpilot can follow along.
+An answer of 429 with Retry-After in seconds makes Testpilot wait that
+long. The job can read its key, so make each key fetch one job only.
+Your image needs a runner that understands the key and prints these
+lines.
 
     Listening for Jobs
     Running job: test
     Job test completed with result: Succeeded
 
-To name the job in testpilot status and in the logs, have it print these
-too.
+To name the job in testpilot status and the logs, print these too.
 
     ::testpilot:: REPOSITORY=my-org/app
     ::testpilot:: JOB=test
 
 Your own script
 
-To connect some other way, set SERVICE to a program of your own.
-Testpilot runs it with one of these words.
+SERVICE can also be a program of your own. Testpilot runs it with one
+of these words.
 
     start   create a runner named TESTPILOT_NAME with the labels in
             TESTPILOT_LABELS, and print its key on one line
@@ -239,107 +233,83 @@ Testpilot runs it with one of these words.
             with TESTPILOT_NAME and TESTPILOT_KEY, which goes on with
             the job it has
 
-TESTPILOT_NAME is the host, a dot, and then the pool, the number of the
-slot and six characters of chance with hyphens between, such as
-srv-a.linux-0-k3x9qd. So all but the last part names a slot, which has
-one runner at a time.
+TESTPILOT_NAME is the host, a dot, the pool, the slot and six random
+characters, such as srv-a.linux-0-k3x9qd. All but the last part names
+the slot, which has one runner at a time.
 
-It has a minute for each word. For check and for a stop with
-TESTPILOT_GONE that is half a minute, and setup has no limit. It may
-print 64 KB, and as much again of errors. It should exit with an error
-if something goes wrong, or if it does not know the word. Stopping a
+Each word gets a minute, check and stop with TESTPILOT_GONE half a
+minute, and setup no limit. Output may be 64 KB, and as much again of
+errors. Exit with an error on failure or an unknown word. Stopping a
 runner that is already gone is not an error.
 
-A pool whose service answers online never lets its last runner online
-go before another is online, so that a job always finds one. For that,
-have the machine print this line when its job's own work is over, and
-keep its runner online and busy until its standard input ends.
+When online succeeds, the pool keeps its last online runner until
+another is online. The machine prints this line when its job's work is
+done, and keeps its runner online and busy until standard input ends.
 
     ::testpilot:: LEAVING
 
-Testpilot then pauses the runner and ends the machine's standard input.
-It does so at once if another runner of the pool is online, and
-otherwise when one is, or after BOOT_TIMEOUT. The job shows as running
-for that long. Such a pool needs a SIZE of 2 or more, and a backend
-that passes its standard input on to the machine, as qemu.sh and
-tart.sh do.
+Testpilot pauses the runner and ends that input once another runner is
+online, or after BOOT_TIMEOUT, and the job shows as running until then.
+This needs SIZE of 2 or more, and a backend that passes standard input
+to the machine, as qemu.sh and tart.sh do.
 
 Busy services
 
-A pool makes at most 8 calls to its service at once, however many
-runners it keeps, and the rest wait for their turn. That goes for GitHub
-and for every script, whose time starts when its turn comes.
+A pool makes at most 8 calls to its service at once. The rest wait, and
+a script's time limit starts with its turn.
 
-A service can say that it has had too many calls. GitHub does with an
-answer of 403 or 429, and the scripts in services do when theirs answers
-429. Testpilot then sends it nothing until the time it names. If it
-names none, that is a minute, and twice as long each time in a row, up
-to an hour. New runners wait, and testpilot status shows them as
-waiting. Jobs that are running go on. Other commands say how long the
-service wants, and stop.
+When a service turns a call away as too many, Testpilot sends it nothing
+for the time it names, or a minute, doubling in a row up to an hour.
+GitHub says so with 403 or 429, the scripts in services when their
+service answers 429. Running jobs go on, new runners show as waiting in
+testpilot status, and other commands say how long and stop. Each pool
+learns this for itself.
 
-Each pool learns this for itself, from one call that is turned away.
-
-Your own script can say so too. Have it fail, and print this line among
-its errors, with the seconds to stay away or with nothing after the
-equals sign.
+Your own script asks for a pause by failing with this line among its
+errors, with the seconds, or nothing after the equals sign.
 
     ::testpilot:: WAIT=30
 
-The scripts in services share lib.sh, which must be in the folder they
-are in.
+The scripts in services need lib.sh in the same folder.
 
 Large fleets on GitHub
 
-Testpilot makes two calls to GitHub's API for a job. One asks for its
-runner, and one asks how long the job waited. GitHub allows an App at
-least 5,000 calls an hour, and tells one that makes many in a short time
-to wait, as Busy services describes.
-
-A fleet that needs more can get its jobs through a runner scale set, as
-GitHub's own Actions Runner Controller does. Turn it on in a pool's
-file, or in host.env for every pool.
+Each job costs two calls to GitHub's API, which allows an App at least
+5,000 an hour. A larger fleet can get jobs through a runner scale set,
+as GitHub's Actions Runner Controller does. Turn it on in a pool's file,
+or in host.env for every pool. This works with GitHub only.
 
     GITHUB_SCALE_SET=on
 
-The pool keeps as many machines waiting as before. It now holds one
-connection to GitHub open, apart from its 8 calls. Over it GitHub offers
-the pool jobs, as many as it has machines for, and says when each one
-starts and ends. A pool that drains takes no more, and one with no
-machine ready lets the connection go until one is, so that GitHub offers
-it the jobs that waited. So nothing is asked about a job, and the API is
-called a few times an hour at most. Each runner still costs one call, to
-the service that runs Actions. This works with GitHub only.
+The pool keeps as many machines waiting, and holds one connection to
+GitHub, outside its 8 calls, over which GitHub offers jobs as machines
+are free. The API is then called a few times an hour, though each
+runner still costs one call to the Actions service. A draining pool
+takes no jobs, and one with no machine ready lets the connection go, so
+the jobs that waited are offered again.
 
-On GitHub the pool is a runner scale set named for the host and the
-pool, with a dot between them, such as testpilot-srv-a.linux. Its labels
-are the pool's and that name, so workflows stay as they are, and a job
-can also ask for the pool by its name.
+The scale set is named for the host and pool, such as
+testpilot-srv-a.linux. It has the pool's labels plus that name, so
+workflows need no change, and a job can also ask for it by name.
 
     runs-on: [self-hosted, linux, x64]
     runs-on: testpilot-srv-a.linux
 
-A job that waits while the pool turns this on or off is taken once the
-pool is back. A pool with a scale set and one without, with the same
-labels, share the jobs as two pools do. testpilot check makes and
-deletes a trial scale set first, to prove the App may, and shows the
-labels of the pool's, or those it will have when the pool starts.
+Jobs waiting while a pool turns this on or off are taken once it is
+back. Pools with and without a scale set share jobs with the same labels
+like any two pools. testpilot check makes and deletes a trial scale set
+to prove the App may, and shows its labels. GitHub Enterprise Server
+needs the feature flag DistributedTask.AllowRunnerScaleSetCustomLabels
+on, or the pool makes none and testpilot check says so.
 
-GitHub Enterprise Server keeps a scale set's labels only when its
-feature flag DistributedTask.AllowRunnerScaleSetCustomLabels is on.
-Without it the pool makes no scale set, and testpilot check says so.
+A stopped pool leaves its scale set, so jobs can wait for it. Starting
+with GITHUB_SCALE_SET off deletes it, as does testpilot remove on Linux.
+Scale sets made by other programs are left alone, even of the same name.
+A host is named up to its first dot, so ci1.east and ci1.west would
+share scale sets. Give each host its own name.
 
-A pool that stops leaves its scale set on GitHub, so that jobs can wait
-for it. A pool that starts with GITHUB_SCALE_SET off deletes the one it
-made, and on Linux testpilot remove deletes it too. A scale set that
-another program made is left alone, even one of the same name. A host
-is named by its name up to the first dot, so give each host a name of
-its own, as two hosts such as ci1.east and ci1.west would take one scale
-set for each pool of the same name.
-
-GitHub lets one program listen for a scale set. The pool notes its
-connection in LOG_DIR, in a file such as linux.session, so that a pool
-that was killed can close the old one when it starts again, and notes
-its scale set in linux.scale-set. With LOG_DIR=off it cannot. Its
-machines start, but get no jobs until GitHub drops the old connection by
-itself, and a pool that turns the setting off leaves its scale set.
+GitHub lets one program listen to a scale set. The pool notes its
+connection in LOG_DIR, such as linux.session, to close it after a crash,
+and its scale set in linux.scale-set. With LOG_DIR=off, a killed pool
+gets no jobs until GitHub drops the old connection, and turning the
+setting off leaves the scale set behind.

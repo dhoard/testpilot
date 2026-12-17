@@ -1,12 +1,12 @@
-Labels decide which jobs a runner gets. A job lists the ones it needs in
-its workflow file, and goes to any free runner that has them all.
+Labels decide which jobs a runner gets. A job lists the labels it needs
+in its workflow file, and goes to any free runner that has them all.
 
     runs-on: [self-hosted, linux, x64]
 
-Runners have the labels in their pool's LABELS, plus self-hosted, the
+A runner has the labels in its pool's LABELS, plus self-hosted, the
 host's name and the pool's name.
 
-Give a special pool one label of its own.
+To keep a special pool for some jobs, give it a label of its own.
 
     pools/linux.env      LABELS=linux,x64
     pools/linux-vm.env   LABELS=vm
@@ -19,16 +19,13 @@ machine.
 
 Common mistakes
 
-A job that asks only for self-hosted can land on any pool.
+    1. A job that asks only for self-hosted can land on any pool.
+    2. A job that asks for both linux and vm waits forever, because no
+       pool has both.
+    3. A virtual machine pool that also has linux and x64 fills up with
+       ordinary jobs.
+    4. A pool named linux has the label linux, whatever LABELS says.
 
-A job that asks for both linux and vm waits forever, because no pool has
-both.
-
-A virtual machine pool that also has linux and x64 fills up with
-ordinary jobs.
-
-A pool named linux has the label linux, whatever LABELS says.
-
-A pool with GITHUB_SCALE_SET=on gets the same jobs by its labels, and a
-job can also name its scale set, as Large fleets on GitHub in testpilot
-help services says.
+A pool with GITHUB_SCALE_SET=on gets the same jobs by its labels. A job
+can also name its scale set, as Large fleets on GitHub in testpilot
+help services shows.

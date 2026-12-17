@@ -1,16 +1,15 @@
-Setting up takes four steps, which are below for each system.
+Four steps take you to a first job.
 
     1. Download and install Testpilot.
     2. Build an image, the template that every machine is copied from.
     3. Connect GitHub.
     4. Start a pool, which is a set of runners that are all alike.
 
-For Bitbucket, GitLab, Forgejo or your own git service in place of
-GitHub, see testpilot help services.
+For another git service, do step 1 and then see testpilot help services.
 
 Linux
 
-Download Testpilot. This is for Ubuntu and Debian.
+Download Testpilot, on Ubuntu or Debian.
 
     sudo apt-get update
     sudo apt-get install -y docker.io
@@ -26,24 +25,24 @@ Install it.
     sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
 
-Build the image that jobs start from, and add a pool that uses it.
+Build the image and add a pool that uses it.
 
     sudo docker build -t testpilot/runner-linux -f images/linux/Dockerfile images
     sudo docker network create -o com.docker.network.bridge.name=tp0 testpilot
     sudo cp deploy/pools/linux.env /etc/testpilot/pools/
 
-Connect GitHub, with the name of your organization, and start the pool.
+Connect GitHub with your organization's name, and start the pool.
 
     cd /etc/testpilot
     sudo testpilot setup github my-org
     sudo chown testpilot host.env app.pem
     sudo systemctl enable --now testpilot@linux
 
-On an ARM host, write arm64 in place of amd64, and of x64 in the pool.
+On ARM, write arm64 for amd64 in the download and for x64 in the pool.
 
 Mac
 
-Download Testpilot. You need Homebrew, and a Mac with Apple silicon.
+On a Mac with Apple silicon and Homebrew, download Testpilot.
 
     brew install openai/tools/tart openai/tools/softnet qemu
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-darwin-arm64.tar.gz | tar xz
@@ -59,26 +58,23 @@ Install it.
     cp -r backends services /usr/local/opt/testpilot/
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
-Build the image that jobs start from, which is a large download, and add
-a pool that uses it.
+Build the image, a large download, and add a pool that uses it.
 
     images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos
     cp deploy/pools/macos.env /usr/local/etc/testpilot/pools/
 
-Connect GitHub, with the name of your organization. Then start the pool,
-and keep the Mac awake.
+Connect GitHub, start the pool, and keep the Mac awake.
 
     cd /usr/local/etc/testpilot
     testpilot setup github my-org
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
 
-Runners stop when you log out, so turn on automatic login in System
-Settings.
+Runners stop when you log out, so turn on automatic login.
 
 Windows
 
-Turn on Hyper-V. Download Testpilot, in PowerShell as administrator.
+Turn on Hyper-V, and download Testpilot in PowerShell as administrator.
 
     curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
     tar -xf testpilot-windows-amd64.zip
@@ -87,118 +83,37 @@ Turn on Hyper-V. Download Testpilot, in PowerShell as administrator.
     mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
-Make an image, as testpilot help images explains, and set IMAGE in the
-pool to it. Then connect GitHub, with the name of your organization, and
-start the pool whenever the PC does.
+Make an image as testpilot help images shows, and set IMAGE to it in
+the pool. Connect GitHub, and start the pool with the PC.
 
     .\testpilot.exe setup github my-org
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
 
 The Linux version also runs in WSL2 on Windows 11.
 
-Checking a download
-
-Each release is built from its tag and signed by GitHub's release
-workflow, once its author approves it there. The signatures are his.
-checksums.txt carries his GPG signature over every archive, the Windows
-programs his Authenticode signature, and the macOS programs his
-Developer ID signature and Apple's notarization.
-
-To check one on Linux, download the archive as a file, with the
-checksums, their signature and the key, and run two commands where they
-are.
-
-    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
-    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
-    curl -fsSLO https://testpilot.ci/key.gpg
-    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
-    sha256sum -c --ignore-missing checksums.txt
-
-gpgv must say Good signature, and the key it names must have this
-fingerprint, as also shown in Testpilot's README at GitHub and on the
-docs page of testpilot.ci, since whoever could change a release could
-change key.gpg too.
-
-    56449EC587288155E9334E5B9C2F1D25C8B2BA06
-
-The same key is release/key.gpg in Testpilot's repository, and
-keyserver.ubuntu.com has it by this fingerprint.
-
-Then unpack the archive with tar xzf in place of the download above.
-
-On a Mac, brew install gnupg first, and check the archive with this in
-place of sha256sum.
-
-    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
-
-A Mac opens the program without a warning. A bare program cannot hold
-Apple's ticket, so the Mac asks Apple online the first time it runs one.
-To see the signature, run these in the unpacked folder.
-
-    codesign -dv --verbose=2 testpilot
-    codesign -vvvv -R=notarized --check-notarization testpilot
-
-The first must show this Authority line, whose Team ID, 3T946GNZF6, tells
-the author's certificate from another of a like name. The second must end
-with explicit requirement satisfied.
-
-    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
-
-On Windows, testpilot.exe's Properties show the signature under Digital
-Signatures, as does PowerShell. It must say Valid, signed by
-CN=Alex Gaetano Padula.
-
-    $s = Get-AuthenticodeSignature .\testpilot.exe
-    $s.Status; $s.SignerCertificate.Subject
-
-Windows may still warn about a new program until enough people have run
-it, as Microsoft says of every newly signed one. Windows has no gpgv of
-its own, so check the zip against checksums.txt on a Linux or Mac
-computer as above. Get-FileHash only shows that a file is the one GitHub
-serves, not who made it.
-
-On a host with no internet, download and check the four files on a
-computer that has it. Then copy them over, and run the same two commands
-there before unpacking.
-
-Anyone can check that a release is what its tag builds, on Linux or a
-Mac, in a checkout of Testpilot with gh, gpgv, zip and Go.
-
-    release/check.sh v1.0.0
-
-It builds the tag and compares every file. The Linux programs must be the
-same byte for byte. The Windows and macOS programs are that build with a
-signature added, which changes the end of the file and a few fields of
-its header that point to it, so the script takes the signature off a
-copy and compares the rest. It says at the end what it proved for each
-system, and it cannot tell whose the signatures are, which the commands
-above show.
-
 Connecting GitHub
 
 testpilot setup github opens a page with one button. Press it, and
-GitHub makes an App that only you own, which is how Testpilot connects.
-Install it on the page that follows, and host.env and app.pem appear in
-the folder you are in.
+GitHub makes an App that only you own. Install it on the next page, and
+host.env and app.pem appear in the current folder.
 
-On a personal account, use owner/repo in place of my-org. On a host
-without a browser, connect from a computer that has one with this first.
+For a personal account, use owner/repo for my-org. On a host with no
+browser, open this tunnel from a computer that has one.
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
-For more hosts, copy host.env to each one, and change its paths if
-they differ. Give each its own app.pem, made under Private keys in the
-App's settings on GitHub.
+For more hosts, copy host.env to each, fixing paths that differ, and
+give each its own app.pem from Private keys in the App's settings.
 
-With GitHub Enterprise Server, make the App yourself, and fill in
-deploy/host.env.example. It needs read and write for Self-hosted
-runners on an organization, or Administration on a repository, and
-read for Actions.
+With GitHub Enterprise Server, make the App yourself and fill in
+deploy/host.env.example. It needs read and write on Self-hosted runners
+for an organization, or Administration for a repository, and read on
+Actions.
 
 Public repositories
 
-GitHub keeps these off your runners, because anyone can open a pull
-request with code to run. Letting one in takes two steps on GitHub.
+GitHub keeps public repositories off your runners, as anyone can open a
+pull request with code to run. To let one in, do both of these.
 
     1. In the repository's Settings, under Actions and General, require
        approval for all external contributors.
@@ -211,19 +126,16 @@ Check that a machine boots and connects.
 
     sudo -u testpilot testpilot check --boot host.env pools/linux.env
 
-Then send it a job.
+Then send it a job. runs-on names the labels a runner must have.
 
     runs-on: [self-hosted, linux, x64]
 
-runs-on goes in your workflow file, and names the labels that a runner
-must have. A pool starts small, so raise SIZE in its file to run more
-jobs at once.
+Raise SIZE in the pool to run more jobs at once.
 
 Upgrading
 
-Download the new version as above. Coming from 0.9.0, first change these
-in host.env and in your pool files. A file that still has an old name is
-refused, with the new one, and nothing starts.
+From 0.9.0, rename these in host.env and your pool files first. A file
+with an old name is refused with the new one, and nothing starts.
 
     GITHUB_TARGET=my-org     becomes GITHUB_SCOPE=my-org
     GITHUB_API=...           becomes GITHUB_URL=...
@@ -231,24 +143,24 @@ refused, with the new one, and nothing starts.
     KEEP=3                   becomes KEEP_FAILED=3
     INSTANT=on               becomes RESUME=on
 
-testpilot runs is now testpilot history. A backend of your own gets the
-memory in MB as MEMORY_MB, and MEMORY as your settings say it, such as
-8GB. So does images/build-qemu.sh, as MEMORY_MB=4096.
+testpilot runs is now testpilot history. Your own backend gets memory
+in MB as MEMORY_MB, and MEMORY as written, such as 8GB. So does
+images/build-qemu.sh, as MEMORY_MB=4096.
 
-Coming from 0.8.0, change these too.
+From 0.8.0, rename these too.
 
     RUNNER_TTL=30m           becomes IDLE_TIMEOUT=30m
     DISK=...                 becomes IMAGE=...
     JOB_TIMEOUT=21600000     becomes JOB_TIMEOUT=6h
 
-A duration with no unit was milliseconds, and is now refused unless it
-is 0. RETRY_DELAY can no longer be 0. POOL may hold only letters,
-digits, hyphens and underscores, and 32 of them at most.
+A duration with no unit was milliseconds, and is now refused unless 0.
+RETRY_DELAY can no longer be 0. POOL takes only letters, digits,
+hyphens and underscores, 32 at most.
 
-On Linux, install the new files, the firewall rules among them. They
-now keep jobs off every address the host has, not only its loopback.
-Then drain each pool. It finishes the jobs it has, and starts again on
-the new version, which loads the new rules.
+Then download the new version. On Linux, install it and drain each
+pool, which finishes its jobs and restarts on the new version. Its new
+firewall rules keep jobs off every address of the host, not only
+loopback.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
@@ -256,19 +168,18 @@ the new version, which loads the new rules.
     sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
 
-On a Mac it is the same, with the folders of the Mac's steps above.
+On a Mac, the same with the Mac's folders.
 
     sudo install -m 755 testpilot /usr/local/bin/
     cp -r backends services /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
-Then build the macOS image again, as above. Its jobs then start with the
-environment of a login, and find Homebrew.
+Then rebuild the macOS image, so jobs get a login's environment and find
+Homebrew.
 
-On Windows the program cannot be replaced while it runs. So unpack the
-new version without moving it, drain the pool, then copy the new files
-over the old and start the pool's task again, in PowerShell as
-administrator.
+On Windows, unpack the new version where it is, since a running program
+cannot be replaced. In PowerShell as administrator, drain, copy, and
+restart the task.
 
     Push-Location C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -280,15 +191,13 @@ Rebuild your images if the release notes say so.
 
 Removing Testpilot
 
-On Linux, one command removes what the steps above installed, and takes
-the App off your account on GitHub, with the runner scale sets of this
-host's pools. It lists what it found and asks first, and it leaves
-Docker, QEMU and images of your own.
+On Linux, this removes what setup installed and this host's runner
+scale sets, and takes the App off your account on GitHub. It lists it
+all and asks first. Docker, QEMU and your own images stay.
 
     sudo testpilot remove
 
-On a Mac, stop the pool, and delete what the steps above made. Tart,
-softnet and QEMU stay.
+On a Mac, run these. Tart, softnet and QEMU stay.
 
     launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
     rm ~/Library/LaunchAgents/testpilot.macos.plist
@@ -299,8 +208,7 @@ softnet and QEMU stay.
     sudo chown "$USER" "$(realpath "$(which softnet)")"
     sudo pmset -c sleep 1 disablesleep 0
 
-On Windows, in PowerShell as administrator, let the pool finish its
-jobs. Then delete its task and its folder. Hyper-V stays.
+On Windows, run these in PowerShell as administrator. Hyper-V stays.
 
     cd C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -308,8 +216,68 @@ jobs. Then delete its task and its folder. Hyper-V stays.
     cd \
     Remove-Item -Recurse -Force C:\testpilot
 
-On a Mac and on Windows, delete the App on GitHub yourself, which also
-takes it off your account. In your organization's Settings, or your own
-for a personal account, open Developer settings and then GitHub Apps.
-Press Edit beside the App, open Advanced, and press Delete GitHub App.
-On Linux, testpilot remove prints the address of that page.
+On every system, delete the App itself on GitHub last. In your
+organization's Settings, or your own, open Developer settings, GitHub
+Apps, Edit beside the App, Advanced, and Delete GitHub App. On Linux,
+testpilot remove prints that address.
+
+Checking a download
+
+Each release is built from its tag by GitHub's release workflow and
+signed there once the author approves. checksums.txt has the author's
+GPG signature, Windows programs an Authenticode one, and macOS programs
+a Developer ID one with Apple's notarization.
+
+On Linux, download and check.
+
+    base=https://github.com/testpilot-ci/testpilot/releases/latest/download
+    curl -fsSL --remote-name-all $base/testpilot-linux-amd64.tar.gz $base/checksums.txt $base/checksums.txt.asc
+    curl -fsSLO https://testpilot.ci/key.gpg
+    gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+
+gpgv must say Good signature, with this fingerprint. Check it against
+Testpilot's README on GitHub or testpilot.ci, since whoever could change
+a release could change key.gpg. It is also release/key.gpg in the
+repository, and on keyserver.ubuntu.com.
+
+    56449EC587288155E9334E5B9C2F1D25C8B2BA06
+
+Then unpack with tar xzf. A host with no internet can take the four
+files from a computer that has it, and run the same two commands.
+
+On a Mac, brew install gnupg, and use this in place of sha256sum.
+
+    grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
+
+The Mac opens it without a warning, after asking Apple online once. To
+see the signature, run these in the unpacked folder.
+
+    codesign -dv --verbose=2 testpilot
+    codesign -vvvv -R=notarized --check-notarization testpilot
+
+The first must show this line, whose Team ID tells the author's
+certificate from a lookalike. The second must end with explicit
+requirement satisfied.
+
+    Authority=Developer ID Application: Alex Padula (3T946GNZF6)
+
+On Windows, Digital Signatures in the Properties of testpilot.exe, or
+PowerShell, must say Valid, signed by CN=Alex Gaetano Padula.
+
+    $s = Get-AuthenticodeSignature .\testpilot.exe
+    $s.Status; $s.SignerCertificate.Subject
+
+Windows may warn about any newly signed program until enough people run
+it. Check the zip against checksums.txt on Linux or a Mac, as Windows has
+no gpgv, and Get-FileHash only shows the file is the one GitHub serves.
+
+To check that a release is what its tag builds, run this in a checkout
+with gh, gpgv, zip and Go, on Linux or a Mac.
+
+    release/check.sh v1.0.0
+
+Linux programs must match byte for byte. Windows and macOS ones match
+once the script strips their signatures. It says what it proved for
+each system, but not whose the signatures are. The commands above show
+that.
