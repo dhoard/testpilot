@@ -28,7 +28,7 @@ gpgv --keyring ./key.gpg checksums.txt.asc checksums.txt
 sha256sum -c --ignore-missing checksums.txt
 ```
 
-gpgv must say Good signature, using the key 56449EC587288155E9334E5B9C2F1D25C8B2BA06. The same key is [release/key.gpg](release/key.gpg) here, and keyserver.ubuntu.com has it by that fingerprint. `testpilot help setup` says more, for Mac, Windows and hosts with no internet. Anyone can check that a release is what its tag builds with `release/check.sh v1.0.0`.
+gpgv must say Good signature, using the key 56449EC587288155E9334E5B9C2F1D25C8B2BA06. The same key is [release/key.gpg](https://github.com/testpilot-ci/testpilot/raw/refs/heads/main/release/key.gpg) here, and keyserver.ubuntu.com has it by that fingerprint. `testpilot help setup` says more, for Mac, Windows and hosts with no internet. Anyone can check that a release is what its tag builds with `release/check.sh v1.0.0`.
 
 Once it is set up, people and AI agents can test their work before they push it.
 
