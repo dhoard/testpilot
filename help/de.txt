@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 67426881 testpilot
+== 8f4f45da testpilot
 Testpilot führt deine CI-Jobs auf Computern aus, die du schon besitzt.
 Es arbeitet mit der CI, die du heute nutzt, etwa GitHub oder GitLab, und
 gibt jedem Job eine frische Maschine.
@@ -46,6 +46,7 @@ Befehle
     testpilot setup github my-org    GitHub verbinden
     testpilot run file...            einen Pool starten
     testpilot try file command       einen Befehl in eigener Maschine ausführen
+    testpilot split 2/4 command      ein Viertel deiner Tests laufen lassen
     testpilot check file...          Einstellungen und Verbindung prüfen
     testpilot check --boot file...   zusätzlich eine Maschine starten
     testpilot config [file...]       alle Einstellungen anzeigen
@@ -80,6 +81,7 @@ Die Themen sind
     labels     wählen, welche Jobs ein Pool bekommt
     logs       sehen, was gelaufen ist
     security   wie deine Maschinen sicher bleiben
+    split      langsame Tests auf mehrere Maschinen verteilen
     agents     KI-Agenten ihre Arbeit testen lassen
     badge      deine Tests vorzeigen
     cloud      Jobs in deinem Cloud-Konto ausführen, mit Testpilot Cloud
@@ -1225,6 +1227,84 @@ lies den Code, bevor du einen Lauf freigibst.
 
 Wer in der Gruppe docker ist, kontrolliert den ganzen Host. Rootless
 Docker vermeidet das.
+
+== 3c95f48c split
+Eine langsame Testsuite ist auf mehreren Maschinen zugleich schneller.
+testpilot split gibt jeder Maschine ihren Teil der Tests, sodass alle
+etwa gleichzeitig fertig werden.
+
+In deinem Workflow
+
+Starte denselben Job viermal und gib jedem seinen Teil.
+
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - run: go list ./... | testpilot split ${{ matrix.part }}/4 go test
+
+Es liest die Namen all deiner Tests, einen pro Zeile, und führt deinen
+Befehl mit denen eines Teils aus. Ein Name kann eine Datei, ein Paket
+oder ein Test sein, je nachdem, was dein Testwerkzeug annimmt.
+
+    find tests -name 'test_*.py' | testpilot split 2/4 pytest
+    find src -name '*.test.ts' | testpilot split 2/4 npx vitest run
+
+Die Namen kommen ans Ende oder dorthin, wo du {} schreibst. Ohne Befehl
+werden sie ausgegeben.
+
+GitLab zählt die Teile für dich, mit parallel: 4 im Job.
+
+    go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+Woher es weiß, was langsam ist
+
+Die meisten Testwerkzeuge können einen JUnit-Bericht schreiben. Lass
+testpilot split daraus lernen und committe die Datei, die es schreibt,
+testpilot.times.
+
+    find tests -name 'test_*.py' | testpilot split --learn reports/*.xml
+
+Mach das wieder, wenn die Teile nicht mehr gleich lang sind. Solange es
+nichts gelernt hat, bekommt jeder Teil gleich viele Tests. Für eine
+andere Datei stell --times FILE an den Anfang.
+
+    pytest       --junitxml=reports/all.xml
+    Vitest       --reporter=junit --outputFile=reports/all.xml
+    Playwright   --reporter=junit, with PLAYWRIGHT_JUNIT_OUTPUT_NAME
+    Go           gotestsum --junitfile reports/all.xml ./...
+    Jest         jest-junit, with JEST_JUNIT_ADD_FILE_ATTRIBUTE=true
+
+Kein Test fällt weg
+
+Jeder Test ist in einem Teil, und nur in einem. Jede Maschine rechnet
+die Teile selbst aus, aus denselben Namen und derselben Datei, also
+führe alle Teile desselben Commits aus. Jede sagt, was sie hat.
+
+    Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
+
+Das Zeichen am Ende ist auf jeder Maschine eines Laufs gleich. Wo nicht,
+hatte eine andere Tests oder andere Zeiten, und ein Test kann fehlen.
+
+Lassen sich die Tests nicht aufteilen, läuft nichts, und es endet mit
+125. Sonst endet es wie dein Befehl.
+
+Vitest, Jest und Playwright lesen einen Namen als Muster. Gib Jest
+--runTestsByPath, und sieh nach, dass Dateien mit Klammern im Namen
+laufen.
+
+Ein neuer Test braucht nichts. Er zählt als einer von üblicher Länge,
+bis du wieder lernen lässt. Ein langer Test setzt die Grenze, denn er
+lässt sich nicht teilen.
+
+So kommt es in den Job
+
+Auch der Job braucht testpilot. Leg es in das Image, aus dem deine
+Maschinen starten, oder hol es im selben Schritt.
+
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    export PATH=$PATH:$PWD/testpilot-linux-amd64
 
 == f75ddec7 agents
 Agenten und Menschen können ihre Arbeit testen, bevor sie sie pushen.
