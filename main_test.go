@@ -55,6 +55,15 @@ type fakeGitHub struct {
 	fakeActions
 }
 
+// On macOS the guest's scripts take the environment of a login, whose path
+// has no pretend program of a test. Here a login says nothing. The test that
+// is of it sets a shell of its own.
+func init() {
+	if runtime.GOOS == "darwin" {
+		os.Setenv("SHELL", "/usr/bin/false")
+	}
+}
+
 // A refusal is how GitHub turns a call away. It has had too many unless the
 // body says otherwise.
 type refusal struct {
@@ -915,7 +924,7 @@ func TestForgejoDeclaresAgain(t *testing.T) {
 		// The runner fails to declare itself as many times as it is told,
 		// as Forgejo's runner prints it and with its status, and then
 		// declares itself and takes a job.
-		runner := fmt.Sprintf(`echo x >> "$BIN/tries"; n=$(wc -l < "$BIN/tries")
+		runner := fmt.Sprintf(`echo x >> "$BIN/tries"; n=$(wc -l < "$BIN/tries" | tr -d " ")
 			if [ "$n" -le %d ]; then
 				echo "time=\"2026-12-14T10:00:00Z\" level=error msg=\"fail to invoke Declare\" error=\"%s (try $n)\""
 				echo "Error: %s (try $n)"; exit 1
@@ -2907,6 +2916,9 @@ func TestGuestFetchMinute(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the guest's scripts need bash")
 	}
+	if _, err := exec.LookPath("timeout"); err != nil {
+		t.Skip("macOS has no timeout")
+	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nexec sleep 600\n"), 0o755)
 	cmd := exec.Command("timeout", "64", "bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - https://h.example/hang")
@@ -2984,13 +2996,13 @@ esac
 	// A curl that hangs is ended at its try's end, and nothing of it is
 	// handed on, to a pipe or a file.
 	os.Remove(got)
-	out, _, took, err := fetch("3", "{ fetch - https://h.example/hang | wc -c; } || true; fetch "+got+" https://h.example/hang")
+	out, _, took, err := fetch("3", "{ fetch - https://h.example/hang | wc -c | tr -d ' '; } || true; fetch "+got+" https://h.example/hang")
 	if _, none := os.Stat(got); err == nil || took > 20*time.Second || !strings.HasPrefix(out, "0\n") && !strings.Contains(out, "\n0\n") || none == nil ||
 		!strings.Contains(out, "https://h.example/hang could not be fetched in ") || !strings.Contains(out, "as h.example gave 0 bytes of it at 0 bytes a second. The last try ended with no word from curl, as it was stopped\n") {
 		t.Errorf("the hanging one gave %v after %s, %q", err, took, out)
 	}
 	// One too slow for the time it has ends with what it got and how fast.
-	out, _, _, err = fetch("6", "fetch - https://h.example/slow | wc -c")
+	out, _, _, err = fetch("6", "fetch - https://h.example/slow | wc -c | tr -d ' '")
 	if err == nil || !regexp.MustCompile(`https://h.example/slow could not be fetched in \d+ seconds and (one try|\d tries), as h.example gave [1-9]\d* bytes of it at [1-9]\d* bytes a second. The last try ended with curl: \(28\) Operation timed out\n`).MatchString(out) {
 		t.Errorf("the too slow one gave %v, %q", err, out)
 	}
@@ -3348,7 +3360,7 @@ func TestGuestFetchRealCurl(t *testing.T) {
 		t.Errorf("a file that changed gave %v, %d bytes after %q, %q", err, len(b), asked()[n:], out)
 	}
 	n = len(asked())
-	out, err = fetch("FETCH_CHECKED=yes", "fetch - '"+srv.URL+"/range/5000?lie=1' | wc -c")
+	out, err = fetch("FETCH_CHECKED=yes", "fetch - '"+srv.URL+"/range/5000?lie=1' | wc -c | tr -d ' '")
 	whole := asked()[n:]
 	for i, a := range whole {
 		// The second try in a row that gained nothing is followed by one from
@@ -3537,7 +3549,7 @@ echo "curl: (28) Operation timed out" >&2; exit 28
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	if out, err := run("12", "fetch - https://h.example/file | wc -c"); err != nil || !strings.HasSuffix(strings.TrimSpace(out), "70") {
+	if out, err := run("12", "fetch - https://h.example/file | wc -c | tr -d ' '"); err != nil || !strings.HasSuffix(strings.TrimSpace(out), "70") {
 		t.Errorf("a file of 7 seconds, given 12, gave %v, %.300q", err, out)
 	}
 	if out, _ := run("10", "fetch - https://h.example/cut"); strings.Contains(out, "at -") || !strings.Contains(out, "bytes a second") {
@@ -3561,7 +3573,7 @@ func TestGuestFetchWholePartAnyAnswer(t *testing.T) {
 	srv, asked := fetchServer(t)
 	for _, way := range []string{"zero", "bare", "broken", "error", "reset"} {
 		n := len(asked())
-		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - '"+srv.URL+"/past/"+way+"/5000' | wc -c")
+		cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - '"+srv.URL+"/past/"+way+"/5000' | wc -c | tr -d ' '")
 		cmd.Env = append(os.Environ(), "FETCH_MOST=20", "FETCH_CHECKED=yes")
 		began := time.Now()
 		out, err := cmd.CombinedOutput()
@@ -3619,7 +3631,7 @@ func TestGuestFetchStallKeepsPart(t *testing.T) {
 		t.Skip("there is no curl")
 	}
 	srv, asked := fetchServer(t)
-	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - '"+srv.URL+"/stall/100000' | wc -c")
+	cmd := exec.Command("bash", "-c", "set -euo pipefail; . images/guest/fetch.sh; fetch - '"+srv.URL+"/stall/100000' | wc -c | tr -d ' '")
 	cmd.Env = append(os.Environ(), "FETCH_MOST=15", "FETCH_CHECKED=yes")
 	out, err := cmd.CombinedOutput()
 	got := asked()
