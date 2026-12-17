@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // timesFile is where testpilot split finds how long each test took, beside
@@ -178,6 +179,24 @@ func runWith(command, names []string, out, errs io.Writer) error {
 	return cmd.Wait()
 }
 
+// readOut reads what is still being sent, for 5 seconds at most. PowerShell
+// passes on no status of a program that ended while it was sending to it, so
+// a step would pass where nothing ran.
+func readOut(in *os.File) {
+	if fi, err := in.Stat(); err != nil || fi.Mode()&os.ModeCharDevice != 0 {
+		return // a person would have to type it
+	}
+	done := make(chan struct{})
+	go func() {
+		io.Copy(io.Discard, in)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
+}
+
 // testNames reads the names of all tests, each once, in an order that does
 // not depend on how they came.
 func testNames(in io.Reader) ([]string, error) {
@@ -185,7 +204,15 @@ func testNames(in io.Reader) ([]string, error) {
 	lines := bufio.NewScanner(in)
 	lines.Buffer(nil, 1<<20)
 	for lines.Scan() {
-		if name := strings.TrimSpace(lines.Text()); name != "" {
+		// Windows PowerShell puts a mark of its encoding before the first name,
+		// which nobody sees and no test is called.
+		name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(lines.Text()), "\ufeff"))
+		// PowerShell takes a bare {} for a block of its own, and then sends what
+		// it has as XML for another PowerShell.
+		if len(names) == 0 && (strings.HasPrefix(name, "#< CLIXML") || strings.HasPrefix(name, "<?xml ") && strings.Contains(name, "<Objs ")) {
+			return nil, errors.New("PowerShell took {} for a block of its own and sent no names, so write '{}' with its quotes")
+		}
+		if name != "" {
 			names = append(names, name)
 		}
 	}

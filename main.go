@@ -88,6 +88,9 @@ func dispatch(cmd string, args []string) (known bool, err error) {
 		err = tryCommand(args)
 	case "split":
 		err = splitCommand(args, os.Stdin, os.Stdout, os.Stderr)
+		if err != nil {
+			readOut(os.Stdin)
+		}
 	case "drain":
 		err = drainPool(args)
 	case "remove":
