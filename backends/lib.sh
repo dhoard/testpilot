@@ -1,6 +1,7 @@
 # Shared by the backends. A guest image must run sshd,
 # accept SSH_KEY for GUEST_USER, and provide GUEST_CMD, which reads the
-# runner configuration on standard input. See images/guest.
+# runner configuration on standard input. See images/guest. GUEST_SSH_ARGS is
+# at guest_run.
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/testpilot}"
 GUEST_USER="${GUEST_USER:-runner}"
 # The path is whole, as a command given to ssh on macOS finds nothing in
@@ -164,7 +165,14 @@ guest_wait() {
 # guest_run runs one job. The runner configuration goes over standard input
 # so that it never shows up in ps. The backend's own standard input follows
 # it, for a guest command that waits for the pool's word, which is its end.
-guest_run() { guest "$GUEST_CMD" < <(printf '%s\n' "$TESTPILOT_KEY"; exec cat) | passing; }
+# GUEST_SSH_ARGS are words for this ssh alone. -R 8080:localhost:8080 lets the
+# job reach port 8080 of this host as its own, such as a cache there. The job
+# is untried code, so give it only what any job may have.
+guest_run() {
+  # shellcheck disable=SC2206
+  ssh_opts+=(${GUEST_SSH_ARGS:-})
+  guest "$GUEST_CMD" < <(printf '%s\n' "$TESTPILOT_KEY"; exec cat) | passing
+}
 
 # passing copies a job's output, and fails with 99 if the job did. It takes
 # long lines in pieces, as a job could make one that fills the memory.
