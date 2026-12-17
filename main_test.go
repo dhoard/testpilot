@@ -1951,6 +1951,31 @@ func TestGuestCommand(t *testing.T) {
 	}
 }
 
+// GUEST_SSH_ARGS are for the ssh that runs the job and for no other, such as
+// the one that waits for the machine, and without them it is as it was.
+func TestGuestSSHArgs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\ncat >/dev/null\necho \"ssh $*\" >> "+dir+"/said\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for args, want := range map[string]string{"-R 8080:localhost:8080": " -R 8080:localhost:8080 -p 22", "": " BatchMode=yes -p 22"} {
+		os.Remove(dir + "/said")
+		cmd := exec.Command("bash", "-c", `set -euo pipefail; . backends/lib.sh; host=10.0.0.2 port=22; guest_wait $$; guest_run </dev/null`)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "TESTPILOT_KEY=k", "GUEST_SSH_ARGS="+args)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		b, _ := os.ReadFile(dir + "/said")
+		said := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(said) != 2 || strings.Contains(said[0], "-R") || !strings.Contains(said[1], want) || !strings.HasSuffix(said[1], "/usr/local/bin/start-runner") {
+			t.Errorf("with %q ssh was run as %q", args, said)
+		}
+	}
+}
+
 // A backend says so at once if it cannot read the key to its guests.
 // A guest command gets its key, and then the backend's own standard input,
 // whose end it can wait for. One that does not wait is not held up.
