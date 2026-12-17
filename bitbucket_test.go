@@ -266,6 +266,26 @@ func bbScript(t *testing.T, b *bitbucket) *script {
 	return &script{path: "services/bitbucket.sh", env: []string{"SERVICE_URL=" + b.url, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=" + b.scope, "TMPDIR=" + t.TempDir()}}
 }
 
+// The IDs are asked for once on a Mac too, whose ps ends its line with spaces.
+func TestBitbucketAsksOnceOnAMac(t *testing.T) {
+	b := newBitbucket(t, "repositories/acme/api")
+	s, bin := bbScript(t, b), filepath.Dir(writeScript(t, "echo 'Thu Dec 17 13:04:41 2026    '", ""))
+	entries, _ := os.ReadDir(bin)
+	if err := os.Rename(filepath.Join(bin, entries[0].Name()), filepath.Join(bin, "ps")); err != nil {
+		t.Fatal(err)
+	}
+	s.env = append(s.env, "PATH="+bin+":"+os.Getenv("PATH"))
+	for _, name := range []string{"srv-a-linux-0-abc123", "srv-a-linux-0-def456"} {
+		b.said()
+		if _, err := s.Start(t.Context(), name, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := b.said(); got != "POST /pipelines-config/runners" {
+		t.Errorf("the next start asked %s", got)
+	}
+}
+
 // A runner is made where the scope says, with labels Bitbucket takes, and its
 // key carries the IDs its machine needs. The IDs are asked for once.
 func TestBitbucketStart(t *testing.T) {
@@ -576,7 +596,7 @@ func guest(t *testing.T, play, key string, stdin string) (out string, err error,
 	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
 	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
 	cmd := exec.CommandContext(t.Context(), "bash", "images/guest/start-bitbucket")
-	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
+	cmd.Env = []string{"HOME=" + home, "SHELL=" + os.Getenv("SHELL"), "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
 	cmd.Stdin = strings.NewReader(stdin)
 	// A java that start-bitbucket ended can leave a command of its own, such
 	// as the mkdir of its clone, still writing in home. So all of them go,
@@ -655,7 +675,7 @@ func TestStartBitbucketHolds(t *testing.T) {
 	defer out.Close()
 	cmd := exec.Command("bash", "images/guest/start-bitbucket")
 	// Left alone, the stand-in for java goes on after a fifth of a second.
-	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=passed", "PAUSES=4", "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r"}
+	cmd.Env = []string{"HOME=" + home, "SHELL=" + os.Getenv("SHELL"), "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=passed", "PAUSES=4", "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r"}
 	cmd.Stdout, cmd.Stderr = out, out
 	in, _ := cmd.StdinPipe()
 	if err := cmd.Start(); err != nil {
@@ -721,7 +741,7 @@ func TestStartBitbucketOutlivesItsWatcher(t *testing.T) {
 	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
 	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
 	cmd := exec.CommandContext(t.Context(), "bash", "images/guest/start-bitbucket")
-	cmd.Env = []string{"HOME=" + home, "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=passed", "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r"}
+	cmd.Env = []string{"HOME=" + home, "SHELL=" + os.Getenv("SHELL"), "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=passed", "TESTPILOT_KEY=u-1 id-1 sec-1 w-w r-r"}
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	ownGroup(cmd)
