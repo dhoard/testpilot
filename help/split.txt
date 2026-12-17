@@ -1,0 +1,73 @@
+A slow test suite is faster on several machines at once. testpilot split
+gives each machine its part of the tests, so that all of them finish at
+about the same time.
+
+In your workflow
+
+Start the same job four times, and give each its part.
+
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - run: go list ./... | testpilot split ${{ matrix.part }}/4 go test
+
+It reads the names of all your tests, one a line, and runs your command
+with those of one part. A name can be a file, a package or a test,
+whatever your test tool takes.
+
+    find tests -name 'test_*.py' | testpilot split 2/4 pytest
+    find src -name '*.test.ts' | testpilot split 2/4 npx vitest run
+
+The names go at the end, or where you write {}. With no command they are
+printed.
+
+GitLab counts the parts for you, with parallel: 4 in the job.
+
+    go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+How it knows what is slow
+
+Most test tools can write a JUnit report. Let testpilot split learn from
+it, and commit the file it writes, testpilot.times.
+
+    find tests -name 'test_*.py' | testpilot split --learn reports/*.xml
+
+Do this again when the parts are no longer even. Until it has learned,
+each part gets as many tests. To use another file, put --times FILE
+first.
+
+    pytest       --junitxml=reports/all.xml
+    Vitest       --reporter=junit --outputFile=reports/all.xml
+    Playwright   --reporter=junit, with PLAYWRIGHT_JUNIT_OUTPUT_NAME
+    Go           gotestsum --junitfile reports/all.xml ./...
+    Jest         jest-junit, with JEST_JUNIT_ADD_FILE_ATTRIBUTE=true
+
+No test is left out
+
+Every test is in one part, and in one only. Each machine works the parts
+out by itself from the same names and the same file, so run all parts of
+the same commit. Each says what it has.
+
+    Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
+
+The mark at the end is the same on every machine of a run. Where it is
+not, one had other tests or other times, and a test may be missing.
+
+When the tests cannot be split, nothing runs and it exits with 125.
+Otherwise it exits as your command does.
+
+Vitest, Jest and Playwright read a name as a pattern. Give Jest
+--runTestsByPath, and look that files with brackets in their names run.
+
+A new test needs nothing. It counts as one of usual length until you
+learn again. One long test sets the limit, as it cannot be split.
+
+Getting it into the job
+
+The job needs testpilot too. Put it in the image your machines start
+from, or fetch it in the same step.
+
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    export PATH=$PATH:$PWD/testpilot-linux-amd64

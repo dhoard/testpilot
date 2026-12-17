@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 67426881 testpilot
+== 8f4f45da testpilot
 Testpilot은 이미 가진 컴퓨터에서 CI 작업을 실행합니다. GitHub나 GitLab처럼
 지금 쓰는 CI와 함께 동작하며, 작업마다 새 머신을 줍니다.
 
@@ -42,6 +42,7 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
     testpilot setup github my-org    GitHub 연결
     testpilot run file...            풀 시작
     testpilot try file command       전용 머신에서 명령 실행
+    testpilot split 2/4 command      테스트를 넷으로 나눈 한 부분 실행
     testpilot check file...          설정과 연결 확인
     testpilot check --boot file...   머신 하나도 부팅해 확인
     testpilot config [file...]       모든 설정 표시
@@ -75,6 +76,7 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
     labels     풀이 받을 작업 선택
     logs       실행된 내용 확인
     security   머신을 안전하게 지키는 방법
+    split      느린 테스트를 여러 머신에 나누기
     agents     AI 에이전트가 자기 작업을 테스트하게 하기
     badge      테스트 결과 보여 주기
     cloud      Testpilot Cloud로 자신의 클라우드 계정에서 작업 실행
@@ -1118,6 +1120,83 @@ Testpilot은 포트를 열지 않습니다. 작업을 로컬 네트워크에서 
 
 docker 그룹에 속한 사람은 누구나 호스트 전체를 제어합니다. 루트리스 Docker를
 쓰면 이를 피할 수 있습니다.
+
+== 3c95f48c split
+느린 테스트 모음은 여러 머신에서 동시에 돌리면 빨라집니다. testpilot
+split은 각 머신에 자기 몫의 테스트를 주어, 모두 거의 동시에 끝나게
+합니다.
+
+워크플로에서
+
+같은 작업을 네 번 시작하고, 각각에 자기 몫을 주십시오.
+
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - run: go list ./... | testpilot split ${{ matrix.part }}/4 go test
+
+모든 테스트의 이름을 한 줄에 하나씩 읽고, 한 부분의 이름으로 명령을
+실행합니다. 이름은 테스트 도구가 받는 대로 파일, 패키지, 테스트 중
+무엇이든 됩니다.
+
+    find tests -name 'test_*.py' | testpilot split 2/4 pytest
+    find src -name '*.test.ts' | testpilot split 2/4 npx vitest run
+
+이름은 맨 끝이나 {}를 쓴 자리에 들어갑니다. 명령이 없으면 이름을
+출력합니다.
+
+GitLab은 작업에 parallel: 4를 쓰면 번호를 대신 세어 줍니다.
+
+    go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+무엇이 느린지 아는 방법
+
+대부분의 테스트 도구는 JUnit 보고서를 쓸 수 있습니다. testpilot split이
+그것으로 배우게 하고, 만들어진 testpilot.times 파일을 커밋하십시오.
+
+    find tests -name 'test_*.py' | testpilot split --learn reports/*.xml
+
+부분들이 고르지 않게 되면 다시 하십시오. 배우기 전에는 각 부분이 같은
+수의 테스트를 받습니다. 다른 파일을 쓰려면 --times FILE을 맨 앞에
+쓰십시오.
+
+    pytest       --junitxml=reports/all.xml
+    Vitest       --reporter=junit --outputFile=reports/all.xml
+    Playwright   --reporter=junit, with PLAYWRIGHT_JUNIT_OUTPUT_NAME
+    Go           gotestsum --junitfile reports/all.xml ./...
+    Jest         jest-junit, with JEST_JUNIT_ADD_FILE_ATTRIBUTE=true
+
+빠지는 테스트는 없습니다
+
+모든 테스트는 한 부분에, 그리고 한 부분에만 들어갑니다. 각 머신은 같은
+이름과 같은 파일로 부분을 직접 계산하므로, 같은 커밋의 모든 부분을
+실행하십시오. 각각 자기 몫을 말합니다.
+
+    Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
+
+끝의 표시는 한 실행의 모든 머신에서 같습니다. 다르다면 어느 머신의
+테스트나 시간이 달랐던 것이고, 빠진 테스트가 있을 수 있습니다.
+
+테스트를 나눌 수 없으면 아무것도 실행하지 않고 125로 끝납니다. 그 밖에는
+명령과 똑같이 끝납니다.
+
+Vitest, Jest, Playwright는 이름을 패턴으로 읽습니다. Jest에는
+--runTestsByPath를 주고, 이름에 대괄호가 있는 파일이 실행되는지
+확인하십시오.
+
+새 테스트에는 아무것도 필요 없습니다. 다시 배울 때까지 보통 길이의
+테스트로 칩니다. 긴 테스트 하나가 한계를 정합니다. 나눌 수 없기
+때문입니다.
+
+작업에 넣는 방법
+
+작업에도 testpilot이 필요합니다. 머신이 시작되는 이미지에 넣어 두거나,
+같은 단계에서 내려받으십시오.
+
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    export PATH=$PATH:$PWD/testpilot-linux-amd64
 
 == f75ddec7 agents
 에이전트도 사람도 푸시하기 전에 자기 작업을 테스트할 수 있습니다. testpilot

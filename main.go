@@ -86,6 +86,8 @@ func dispatch(cmd string, args []string) (known bool, err error) {
 		err = showStatus(args)
 	case "try":
 		err = tryCommand(args)
+	case "split":
+		err = splitCommand(args, os.Stdin, os.Stdout, os.Stderr)
 	case "drain":
 		err = drainPool(args)
 	case "remove":
@@ -102,8 +104,8 @@ func dispatch(cmd string, args []string) (known bool, err error) {
 	return true, err
 }
 
-// status is what testpilot exits with. try and open pass on the status of
-// what ran in the machine. A failure of their own gets 125, as with timeout
+// status is what testpilot exits with. try, open and split pass on the
+// status of what they ran. A failure of their own gets 125, as with timeout
 // and docker run, so that nobody takes it for a failed test.
 func status(cmd string, err error) int {
 	exit, ok := err.(*exec.ExitError)
@@ -112,7 +114,7 @@ func status(cmd string, err error) int {
 		return 0
 	case ok:
 		return exit.ExitCode()
-	case cmd == "try" || cmd == "open":
+	case cmd == "try" || cmd == "open" || cmd == "split":
 		return 125
 	}
 	return 1

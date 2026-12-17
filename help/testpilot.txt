@@ -39,6 +39,7 @@ Commands
     testpilot setup github my-org    connect GitHub
     testpilot run file...            start a pool
     testpilot try file command       run a command in a machine of its own
+    testpilot split 2/4 command      run one part of four of your tests
     testpilot check file...          check its settings and connection
     testpilot check --boot file...   also boot one machine
     testpilot config [file...]       show every setting
@@ -72,6 +73,7 @@ The topics are
     labels     choose which jobs a pool gets
     logs       see what ran
     security   how your machines stay safe
+    split      spread slow tests over several machines
     agents     let AI agents test their work
     badge      show off your tests
     cloud      run jobs in your own cloud account, with Testpilot Cloud

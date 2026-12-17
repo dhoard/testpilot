@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 67426881 testpilot
+== 8f4f45da testpilot
 Testpilotは、お手持ちのコンピューターでCIのジョブを実行します。
 GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに新しいマシンを用意
 します。
@@ -45,6 +45,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     testpilot setup github my-org    GitHub に接続する
     testpilot run file...            プールを起動する
     testpilot try file command       専用のマシンでコマンドを実行する
+    testpilot split 2/4 command      テストを4分割した1つを実行する
     testpilot check file...          設定と接続を確認する
     testpilot check --boot file...   マシンも1台起動して確認する
     testpilot config [file...]       すべての設定を表示する
@@ -78,6 +79,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     labels     プールが受け取るジョブを選ぶ
     logs       何が実行されたかを見る
     security   マシンを安全に保つしくみ
+    split      遅いテストを複数のマシンに分ける
     agents     AIエージェントに自分の作業をテストさせる
     badge      テストの結果を見せる
     cloud      Testpilot Cloudで、ご自身のクラウドアカウントで実行する
@@ -1159,6 +1161,82 @@ Testpilotはポートを開きません。ジョブをローカルネットワ�
 
 docker グループのユーザーは、誰でもホスト全体を操作できます。
 ルートレスDockerなら、それを避けられます。
+
+== 3c95f48c split
+遅いテストは、複数のマシンで同時に動かすと速くなります。testpilot split
+は各マシンに担当のテストを渡し、すべてがほぼ同時に終わるようにします。
+
+ワークフローでの使い方
+
+同じジョブを4つ起動し、それぞれに担当を渡します。
+
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - run: go list ./... | testpilot split ${{ matrix.part }}/4 go test
+
+すべてのテストの名前を1行に1つずつ読み、担当する分の名前を付けてコマンド
+を実行します。名前は、お使いのテストツールが受け付けるファイル、パッケー
+ジ、テストのどれでもかまいません。
+
+    find tests -name 'test_*.py' | testpilot split 2/4 pytest
+    find src -name '*.test.ts' | testpilot split 2/4 npx vitest run
+
+名前は最後か、{} と書いた場所に入ります。コマンドがなければ、名前を表示
+します。
+
+GitLabでは、ジョブに parallel: 4 と書けば番号を数えてくれます。
+
+    go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+遅いテストを知る方法
+
+ほとんどのテストツールはJUnitレポートを書き出せます。それを
+testpilot split に学習させ、書き出された testpilot.times をコミットして
+ください。
+
+    find tests -name 'test_*.py' | testpilot split --learn reports/*.xml
+
+分け方が偏ってきたら、もう一度学習させてください。学習するまでは、テスト
+の数が同じになるように分けます。別のファイルを使うには、--times FILE を
+最初に書きます。
+
+    pytest       --junitxml=reports/all.xml
+    Vitest       --reporter=junit --outputFile=reports/all.xml
+    Playwright   --reporter=junit, with PLAYWRIGHT_JUNIT_OUTPUT_NAME
+    Go           gotestsum --junitfile reports/all.xml ./...
+    Jest         jest-junit, with JEST_JUNIT_ADD_FILE_ATTRIBUTE=true
+
+テストは漏れません
+
+どのテストも、必ず1つの担当だけに入ります。各マシンは同じ名前と同じファ
+イルから自分で分け方を計算するので、同じコミットのすべての分を動かしてく
+ださい。それぞれが担当を表示します。
+
+    Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
+
+最後の印は、1回の実行のどのマシンでも同じです。違う場合は、どれかのマシ
+ンのテストか時間が異なり、漏れたテストがあるかもしれません。
+
+テストを分けられないときは何も実行せず、125で終わります。それ以外は、コ
+マンドと同じ終わり方をします。
+
+Vitest、Jest、Playwrightは名前をパターンとして読みます。Jestには
+--runTestsByPath を付け、名前に角かっこのあるファイルが実行されているか
+確かめてください。
+
+新しいテストに準備は要りません。次に学習するまでは、普通の長さのテストと
+して数えます。長いテストは分けられないので、それが限界になります。
+
+ジョブに入れる方法
+
+ジョブにも testpilot が必要です。マシンの元になるイメージに入れておくか、
+同じステップの中でダウンロードしてください。
+
+    curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
+    export PATH=$PATH:$PWD/testpilot-linux-amd64
 
 == f75ddec7 agents
 エージェントも人も、プッシュする前に自分の作業をテストできます。
