@@ -404,11 +404,12 @@ macOS-Programme stimmen überein, sobald das Skript ihre Signaturen
 entfernt hat. Es sagt, was es für jedes System bewiesen hat, aber nicht,
 wem die Signaturen gehören. Das zeigen die Befehle oben.
 
-== 1e42a211 backends
+== 73859732 backends
 Ein Backend ist das Skript, das für jeden Job eine Maschine erzeugt und
 sie danach löscht. Jeder Pool nennt seines in BACKEND.
 
     docker.sh    Linux-Container unter Linux, in Sekunden bereit
+    podman.sh    dasselbe mit Rootless Podman statt Docker
     qemu.sh      Linux- und Windows-Maschinen, unter Linux oder auf einem Mac
     hyperv.ps1   Linux- und Windows-Maschinen, unter Windows
     tart.sh      macOS- und Linux-Maschinen, auf einem Mac
@@ -419,6 +420,24 @@ Job Windows, macOS oder mehr braucht, als ein Container erlaubt.
 Oben in jedem Skript stehen seine Einstellungen. Um einen Pool auf ein
 anderes System umzuziehen, ändere BACKEND und das Image und starte den
 Pool neu.
+
+Container in einem Job
+
+Ein Job kann eigene Container starten, wie es container und services
+auf GitHub tun, oder ein Schritt, der docker ausführt. Dafür braucht es
+einen Pool mit virtuellen Maschinen, dessen Image Docker hat, wie es
+Linux-Maschinen in testpilot help images erstellt, oder einen Pool mit
+Rootless Podman, dessen Image ein eigenes Podman hat, wie Rootless
+Podman in testpilot help setup zeigt. Die Container laufen in der
+Maschine des Jobs, teilen sich ihre CPUs und ihren Arbeitsspeicher und
+werden mit ihr gelöscht. Ein Job ohne sie läuft wie bisher.
+
+Ein Job in einem Docker-Pool kann keine Container starten, da sein root
+der dieses Hosts ist, außer Docker ordnet Benutzer neu zu, wie Container
+in einem Docker-Pool in testpilot help setup für GitHub zeigt. Anderswo
+schlägt ein solcher GitHub-Job sofort fehl, und sein Log sagt, warum.
+Für GitLab, Forgejo und Bitbucket sagt testpilot help services, was
+Image und Services eines Jobs brauchen.
 
 Einen Host teilen
 
@@ -434,10 +453,10 @@ Arbeitsspeicher des Hosts erschöpfen könnte, und hält ein Zehntel für
 den Host frei. Gib allen Pools dasselbe LOG_DIR, denn so finden sie
 sich.
 
-Docker begrenzt Arbeitsspeicher und Prozesse eines Containers, aber
-nicht seinen Datenträger, also kann ein Job den Docker-Speicher des
-Hosts füllen. Der Datenträger einer virtuellen Maschine endet bei der
-Größe ihres Images.
+Docker und Podman begrenzen Arbeitsspeicher und Prozesse eines
+Containers, aber nicht seinen Datenträger, also kann ein Job den
+Container-Speicher des Hosts füllen. Der Datenträger einer virtuellen
+Maschine endet bei der Größe ihres Images.
 
 Zwei weitere Einstellungen halten Pools auseinander.
 
@@ -467,6 +486,8 @@ einen an und gib ihn einem Pool.
 Linux-Jobs finden ihn unter /share und macOS-Jobs unter /Volumes/My
 Shared Files/share. Er kann auf jedem Speicher liegen, der auf dem Host
 eingehängt ist, etwa einem Netzlaufwerk oder einem Objektspeicher.
+hyperv.ps1 kann keinen Ordner teilen, da Hyper-V keinen Weg hat, einen
+mit einer Linux-Maschine zu teilen.
 
 Jeder Job im Pool kann diese Dateien ändern, teile also nur zwischen
 Jobs, denen du vertraust. Gib Docker-Pools und Pools mit virtuellen
@@ -492,10 +513,10 @@ testpilot try.
 
 Führe diese als eigener Benutzer von Testpilot aus. Eine aufbewahrte
 Maschine kann die Geheimnisse des Jobs enthalten und belegt Platz auf
-dem Datenträger, bis neuere sie ersetzen. Mit qemu.sh macht ein neues
-IMAGE alte aufbewahrte Maschinen unbrauchbar. hyperv.ps1 bewahrt keine
-auf. Ein Mac kann eine macOS-Maschine nur öffnen, solange er weniger als
-zwei ausführt.
+dem Datenträger, bis neuere sie ersetzen. Mit qemu.sh und hyperv.ps1
+macht ein neues IMAGE alte aufbewahrte Maschinen unbrauchbar. Ein Mac
+kann eine macOS-Maschine nur öffnen, solange er weniger als zwei
+ausführt.
 
 Was zurückbleibt
 
@@ -503,7 +524,8 @@ Ein Pool, der gewaltsam gestoppt wird, etwa durch einen Stromausfall,
 lässt seine Maschinen und Datenträger zurück. Er entfernt sie beim
 nächsten Start und sagt es. Er entfernt nur, was er selbst erzeugt hat,
 nie eine Maschine von testpilot try oder open und keine aufbewahrte.
-hyperv.ps1 räumt jeden Platz auf, wenn dessen nächster Runner startet.
+Unter Windows entfernt hyperv.ps1 die Maschine eines gestoppten
+Backends, etwa wenn ein Pool geleert wird, sobald dieses beendet ist.
 
 Sofortstart
 
@@ -536,13 +558,19 @@ Dein eigenes Backend
 Ein Backend kann jedes Programm sein. Testpilot startet es mit deinen
 Einstellungen und diesen Variablen.
 
-    TESTPILOT_NAME   ein Name für die Maschine
-    TESTPILOT_KEY    der Einmalschlüssel, den ihr Runner braucht
-    TESTPILOT_SLOT   ihr Platz im Pool, von 0 aufwärts gezählt
-    MEMORY_MB        der Arbeitsspeicher aus MEMORY, in MB
-    TESTPILOT_SWEEP  gesetzt für die erste Maschine nach dem Start des
-                     Pools, also wenn zu entfernen ist, was ein früherer
-                     Lauf des Pools zurückgelassen hat
+    TESTPILOT_NAME    ein Name für die Maschine
+    TESTPILOT_KEY     der Einmalschlüssel, den ihr Runner braucht
+    TESTPILOT_SLOT    ihr Platz im Pool, von 0 aufwärts gezählt
+    MEMORY_MB         der Arbeitsspeicher aus MEMORY, in MB
+    TESTPILOT_SWEEP   gesetzt für die erste Maschine nach dem Start des
+                      Pools, also wenn zu entfernen ist, was ein
+                      früherer Lauf des Pools zurückgelassen hat
+    TESTPILOT_RESULT  bei GitLab und Forgejo eine Datei, in die der Pool
+                      das Ergebnis des Jobs schreibt, wie der Dienst es
+                      meldete, sobald die Maschine ENDED ausgegeben hat.
+                      Entscheide anhand dieser Datei, ob du eine
+                      fehlgeschlagene Maschine aufbewahrst, denn ein Job
+                      kann jede Zeile ausgeben
 
 Der Runner ist fertig, wenn das Programm endet. Es hat BOOT_TIMEOUT
 Zeit, Listening for Jobs auszugeben, wie es der Runner von GitHub tut.
