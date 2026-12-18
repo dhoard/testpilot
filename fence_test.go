@@ -215,6 +215,13 @@ func TestFenceRules(t *testing.T) {
 	if out, err := exec.Command("bash", "deploy/testpilot-fence.sh").CombinedOutput(); runtime.GOOS != "darwin" && (err == nil || !strings.Contains(string(out), "is for a Mac")) {
 		t.Errorf("off a Mac it said %q, %v", out, err)
 	}
+	// A person lets a service on the local network through by a line that
+	// the help shows, which is for QEMU's group alone, as every rule is. An
+	// update on a Mac brings the fence's two files, as setup does.
+	help, _ := os.ReadFile("help/services.txt")
+	if !strings.Contains(string(help), "\n    pass out quick proto tcp from any to 192.168.1.5 port 443 group _testpilot\n") {
+		t.Error("the help does not show how a service on the local network is let through on a Mac")
+	}
 }
 
 // The fence's daemon loads the rules with this Mac's resolvers in front of

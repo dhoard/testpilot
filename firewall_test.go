@@ -54,6 +54,10 @@ func TestFirewallRanges(t *testing.T) {
 	if place(t, job, "ip daddr $multicast4 drop") < place(t, job, "ip daddr $private4 drop") || place(t, job, "ip6 daddr $multicast6 drop") < 0 {
 		t.Error("a person's line for a group would not come before the rule that drops multicast")
 	}
+	help, _ := os.ReadFile("help/services.txt")
+	if !strings.Contains(string(help), "\n    ip daddr 230.0.0.1 udp dport 1234 accept\n") {
+		t.Error("the help does not show how a group is named for QEMU guests")
+	}
 }
 
 // nftChain returns the rules of one chain of the table inet testpilot in

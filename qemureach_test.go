@@ -93,3 +93,14 @@ func TestOlderBackends(t *testing.T) {
 		t.Error("this branch's own backends are taken for older ones")
 	}
 }
+
+// A service of this host reaches a qemu.sh pool's jobs by ssh's -R, which
+// the firewall lets through only with a line, and the help shows both.
+func TestHelpGuestForward(t *testing.T) {
+	help, _ := os.ReadFile("help/services.txt")
+	for _, line := range []string{`    GUEST_SSH_ARGS="-R 8080:localhost:18080"`, "    ip daddr 127.0.0.1 tcp dport 18080 accept"} {
+		if !strings.Contains(string(help), "\n"+line+"\n") {
+			t.Errorf("the help does not show %q", line)
+		}
+	}
+}

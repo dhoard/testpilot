@@ -568,25 +568,69 @@ entrada padrão e saia como o comando sair. Se a máquina não iniciar, no
 try ou no open, saia com 125, para que a falha não seja confundida com a
 do comando.
 
-== 6ff326de services
+== 2ccce042 services
 Um serviço é de onde vêm os jobs. O GitHub já vem embutido. Para outro,
 instale o Testpilot como mostra testpilot help setup, pule a conexão com
 o GitHub e defina SERVICE como um destes scripts.
 
     bitbucket.sh   Bitbucket Cloud
-    forgejo.sh     Forgejo 15 ou mais recente, como o Codeberg
-    gitlab.sh      GitLab, no gitlab.com ou num servidor seu
+    forgejo.sh     Forgejo 15 ou posterior, como o Codeberg
+    gitlab.sh      GitLab, em gitlab.com ou num servidor próprio
     http.sh        qualquer serviço com uma pequena API web
 
 O host precisa de curl, e de jq para todos menos o http.sh. As
 configurações que começam com SERVICE_ ficam fora do alcance dos seus
 jobs.
 
+O testpilot setup conecta esses serviços como faz com o GitHub. Ele pede
+o token, cria e apaga um runner para provar que funciona, diz o que está
+errado se algo estiver, e escreve o host.env na pasta atual. O nome que
+vem depois do script é o SERVICE_SCOPE dele.
+
+    cd /etc/testpilot
+    sudo testpilot setup /opt/testpilot/services/gitlab.sh groups/1234
+    sudo chown testpilot host.env
+
+Antes, defina SERVICE_URL para um GitLab que não seja o gitlab.com, ou
+um Forgejo que não seja o Codeberg.
+
+Um pool anota em LOG_DIR os runners que tem no serviço, como em
+linux.runners, e ao iniciar apaga os que uma execução anterior deixou
+lá, como depois de uma queda de energia. Com LOG_DIR=off, eles ficam. O
+testpilot remove também os apaga, e indica até vinte outros que um host
+deixou em qualquer um dos três, e conta o resto.
+
+Um servidor próprio pode ter o certificado emitido pela autoridade
+certificadora da sua própria empresa. Antes, defina também SERVICE_CA
+com um arquivo dessa autoridade em PEM, e o setup o escreve no host.env.
+
+    SERVICE_CA=/etc/testpilot/authority.pem
+
+O Testpilot e os scripts dos serviços passam a verificar o seu servidor
+por ela e pelas autoridades públicas. O mesmo fazem o runner, o git e as
+actions de um job em cada máquina, com qualquer backend. Nada tem a
+verificação desligada. O arquivo pode conter vários certificados, em no
+máximo 16 KB. Crie as imagens com esta versão do Testpilot.
+
+Uma máquina Windows coloca a autoridade entre as suas raízes confiáveis
+ao iniciar, o que exige que o usuário que executa os jobs nela seja
+administrador. Se esse usuário não for, coloque a autoridade lá na
+imagem. Num Mac, o runner do GitLab aceita a autoridade como está. Os
+runners do GitHub e do Forgejo leem só as chaves lá, então coloque a
+autoridade nas chaves de Sistema da imagem do Mac, como raiz confiável.
+
+Num host Windows, use o script de mesmo nome que termina em .ps1, como
+C:\testpilot\services\gitlab.ps1. Ele não precisa de nada além do
+PowerShell que o Windows já tem.
+
 GitLab
 
-Crie um access token do GitLab com os escopos create_runner e
-manage_runner, que pertença a um proprietário do grupo ou do projeto.
-Coloque isto no host.env no lugar das configurações do GitHub.
+Crie um access token do GitLab com os escopos create_runner,
+manage_runner e read_api, de propriedade de um proprietário do grupo ou
+do projeto. Um GitLab num caminho do seu host, como
+https://example.com/gitlab, ignora o manage_runner, então lá dê ao token
+o escopo api. Coloque isto no host.env no lugar das configurações do
+GitHub.
 
     SERVICE=/opt/testpilot/services/gitlab.sh
     SERVICE_URL=https://gitlab.com
@@ -595,25 +639,83 @@ Coloque isto no host.env no lugar das configurações do GitHub.
 
 SERVICE_SCOPE pode ser groups/ID, projects/ID, ou instance para um
 servidor inteiro, o que exige um administrador. Crie uma imagem com o
-runner do GitLab e use-a num pool.
+Docker e o runner do GitLab, e use-a num pool.
 
-    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-docker.sh images/guest/setup-gitlab.sh
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/gitlab.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=/usr/local/bin/start-gitlab
+    GUEST_CMD="/usr/local/bin/start-gitlab docker"
     BASE_PORT=2700
 
 Os jobs pedem o pool com tags. Um job sem tags é deixado de lado.
 
     test:
       tags: [self-hosted, linux]
+      image: golang:1.25
+      services: [postgres:17]
       script: make test
 
-Os jobs são executados direto na máquina, então image e services num
-job não fazem nada. O Testpilot não consegue ver quanto tempo um job
-esperou.
+A palavra docker faz o próprio executor Docker do GitLab executar cada
+job na imagem dele, com os services dele, dentro da máquina do job. Um
+job que não indica imagem é executado em ruby:3.1, como nos runners
+hospedados do próprio GitLab, ou na imagem que você indicar depois de
+docker.
+
+    GUEST_CMD="/usr/local/bin/start-gitlab docker ubuntu:24.04"
+
+Como nos runners hospedados do GitLab, os contêineres de um job são
+privilegiados, então um service docker:dind funciona. A máquina continua
+sendo de um job só. Numa máquina que o KEEP_FAILED manteve, os arquivos
+do job ficam no volume do Docker, em /var/lib/docker/volumes.
+
+Jobs do GitLab na máquina
+
+Sem a palavra docker, os jobs são executados direto na máquina, com as
+ferramentas da imagem dela, e image e services num job não fazem nada.
+Os pools de antes da 1.1 funcionam assim, e continuam funcionando. O
+GitLab dá a um runner uma só forma de executar os jobs, então, para as
+duas formas, use dois pools com tags próprias. Aí a imagem não precisa
+de Docker.
+
+    GUEST_CMD=/usr/local/bin/start-gitlab
+
+GitLab em contêineres
+
+Um pool de contêineres também recebe os jobs do GitLab, com esta imagem
+e o deploy/pools/gitlab.env. Os jobs são executados direto no contêiner.
+Um job que indica uma imagem falha lá na hora, e o log dele diz que ele
+pede contêineres e quais pools podem executá-los, para que ele nunca
+seja executado com as ferramentas erradas. Os services de um job que não
+indica imagem não fazem nada, como na máquina.
+
+    docker build --build-arg SERVICE=gitlab -t testpilot/runner-gitlab -f images/linux/service.Dockerfile images
+
+Com o Podman rootless, a imagem e os services de um job podem ser
+executados dentro do contêiner do job, num Podman próprio. Crie a imagem
+acima com podman build --format docker, dê a ela um Podman e use o
+deploy/pools/gitlab-podman.env, que tem quatro palavras a mais para o
+Podman.
+
+    podman build --format docker --build-arg IMAGE=testpilot/runner-gitlab -t testpilot/runner-gitlab-podman -f images/linux/podman.Dockerfile images
+
+    BACKEND=/opt/testpilot/backends/podman.sh
+    IMAGE=testpilot/runner-gitlab-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/*"
+
+Um job e os services dele compartilham o CPUS e a MEMORY do pool, ficam
+atrás do mesmo firewall e são apagados com o contêiner do job. Nada ali
+é privilegiado, então um service docker:dind não funciona. testpilot
+help security diz o que as quatro palavras dão a um job. Com o Docker no
+lugar do Podman, elas dariam a um job o root deste host, então o
+docker.sh não inicia nenhum job com elas, e um pool Docker executa os
+jobs só no contêiner.
+
+O Testpilot não consegue ver quanto tempo um job esperou. O runner do
+GitLab diz que um job cancelado falhou, então o Testpilot pergunta ao
+GitLab como cada job terminou, o que exige read_api. Sem ele, um job não
+mostra resultado, e o KEEP_FAILED não mantém nenhuma máquina.
 
 As chaves de runner do GitLab funcionam mais de uma vez, então um job
 que lê a sua chave pode pegar outros jobs com as mesmas tags até
@@ -624,11 +726,12 @@ Bitbucket
 
     1. Ative o Pipelines nas configurações de cada repositório. Antes, o
        Bitbucket pede a verificação em duas etapas na sua conta.
-    2. Na sua conta Atlassian, em Security, crie um API token com
+    2. Na sua conta Atlassian, em Security, crie um token de API com
        escopos, para o app Bitbucket. Dê a ele os escopos
        read:runner:bitbucket e write:runner:bitbucket, mais
        read:workspace:bitbucket para um espaço de trabalho ou
-       read:repository:bitbucket para um repositório.
+       read:repository:bitbucket para um repositório, e
+       read:pipeline:bitbucket para que cada etapa apareça pelo nome.
     3. Coloque isto no host.env no lugar das configurações do GitHub.
 
     SERVICE=/opt/testpilot/services/bitbucket.sh
@@ -636,18 +739,18 @@ Bitbucket
     SERVICE_SCOPE=workspaces/my-team
 
 SERVICE_SCOPE pode ser workspaces/NAME ou repositories/WORKSPACE/REPO,
-e o proprietário do token precisa ser admin nele. Quando o token expira, o pool
-fica sem runners. O testpilot check cria e apaga um runner, e mostra o
-que o Bitbucket recusa.
+e o proprietário do token precisa ser admin nele. Quando o token expira,
+o pool não recebe runners. O testpilot check cria e apaga um runner, e
+mostra o que o Bitbucket recusa.
 
-Crie uma imagem com o runner do Bitbucket e use-a num pool.
+Crie uma imagem com o Docker e o runner do Bitbucket, e use-a num pool.
 
-    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-docker.sh images/guest/setup-bitbucket.sh
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=/usr/local/bin/start-bitbucket
+    GUEST_CMD="/usr/local/bin/start-bitbucket docker"
     BASE_PORT=2600
     SIZE=2
     LABELS=x64
@@ -655,76 +758,115 @@ Crie uma imagem com o runner do Bitbucket e use-a num pool.
 As etapas pedem o pool com runs-on.
 
     - step:
+        runs-on: [self.hosted, linux, x64]
+        image: golang:1.25
+        script:
+          - make test
+
+A palavra docker inicia o runner Linux Docker do Bitbucket, que executa
+cada etapa na imagem dela, com os services e os pipes dela, dentro da
+máquina da etapa.
+
+Etapas do Bitbucket na máquina
+
+Sem a palavra docker, o runner é o Linux Shell do Bitbucket. As etapas
+são executadas direto na máquina, com as ferramentas da imagem dela, e
+pedem linux.shell no lugar de linux. Os pools de antes da 1.1 funcionam
+assim, e continuam funcionando. Aí a imagem não precisa de Docker. Onde
+ela tem, uma etapa que executa docker limpa antes o DOCKER_HOST, que o
+Bitbucket define.
+
+    GUEST_CMD=/usr/local/bin/start-bitbucket
+
+    - step:
         runs-on: [self.hosted, linux.shell, x64]
         script:
           - make test
 
+Bitbucket em contêineres
+
+Um pool de contêineres também recebe as etapas do Bitbucket, só da forma
+da máquina, com esta imagem e o deploy/pools/bitbucket.env. O runner
+Linux Docker do Bitbucket precisa do próprio Docker, que nenhum pool de
+contêineres tem. O Bitbucket faz falhar uma etapa com imagem, services
+ou pipes antes que alguma máquina a veja, e diz que o recurso Custom
+image ou o recurso Docker "is not supported on this self-hosted runner's
+platform." Envie uma etapa assim para um pool de máquinas virtuais com a
+palavra docker.
+
+    docker build --build-arg SERVICE=bitbucket -t testpilot/runner-bitbucket -f images/linux/service.Dockerfile images
+
 Rótulos do Bitbucket
 
-Os rótulos aceitam só letras minúsculas, dígitos e pontos, então My_Pool
-vira my.pool, e nomes que só diferem em outros caracteres viram um só.
-O Bitbucket adiciona self.hosted e reserva os rótulos que começam com
-linux, macos, windows, bitbucket ou atlassian. O Testpilot deixa esses
-de fora, mesmo quando são o nome de um pool ou de um host. Cada máquina
-recebe linux.shell no lugar.
+Os rótulos têm só letras minúsculas, dígitos e pontos, então My_Pool
+vira my.pool, e nomes que diferem só em outros caracteres viram um só.
+O Bitbucket adiciona self.hosted, e reserva os rótulos que começam com
+linux, macos, windows, bitbucket ou atlassian. O Testpilot os deixa de
+fora, mesmo o nome de um pool ou de um host. Uma máquina Linux recebe
+linux.shell no lugar, ou linux quando as etapas dela são executadas no
+Docker. Uma máquina Windows ou macOS recebe windows ou macos, quando o
+LABELS do pool tem essa palavra.
 
 Um runner aceita dez rótulos seus. Os rótulos e o nome do runner, que é
 o host, o pool, a vaga e mais seis caracteres, têm no máximo 50
 caracteres. Um pool que passa disso não inicia, e diz por quê.
 
-Como o Bitbucket distribui as etapas
+Como as etapas do Bitbucket são distribuídas
 
 O Bitbucket não tem runner de uma etapa só, então cada runner recebe a
 ordem de parar quando o trabalho da sua etapa termina. Isso depende do
-runner 8.0.0, que a imagem já traz. Um runner de outra versão, ou que
-pegue uma segunda etapa, é encerrado, e a máquina dele é registrada como
+runner 8.0.0, que a imagem recebe. Um runner de outra versão, ou um que
+pega uma segunda etapa, é encerrado e a máquina dele é informada como
 falha.
 
 O Bitbucket faz uma etapa falhar na hora quando nenhum runner com os
-rótulos dela está online, com "Currently no online runner available that
-matches the required labels." Por isso a última máquina online espera
+rótulos dela está online, com "Currently no online runner available
+that matches the required labels." Então a última máquina online espera
 outra antes de sair, mostrando a sua etapa como em execução enquanto
-isso, e a etapa seguinte começa na hora. Isso exige SIZE de 2 ou mais.
+isso, e a etapa seguinte inicia na hora. Isso exige SIZE de 2 ou mais.
 Uma etapa ainda falha se chegar enquanto o pool está parado, reiniciando
 ou sendo esvaziado, ou se a última máquina online se perder durante uma
 etapa.
 
-Os rótulos de um runner que está saindo viram linux.arm64, para que ele
-não receba etapas. Se você também usa os runners ARM do próprio
-Bitbucket, dê outro rótulo às etapas deles.
+Os rótulos de um runner que está saindo viram linux.arm64, então ele não
+recebe etapa. Se você também usa os runners ARM do próprio Bitbucket, dê
+outro rótulo às etapas deles.
 
 Limites do Bitbucket
 
 Uma etapa custa três requisições. A Atlassian permite a um usuário 1.000
-por hora nos caminhos de um repositório, ou seja, cerca de 330 etapas
-por hora. Passado isso, o pool dá um tempo, como explica Serviços
-ocupados. Um espaço de trabalho aceita até 100 dos runners gratuitos da
-Atlassian, um por vaga, então mantenha o SIZE somado de todos os seus
-pools abaixo de 100.
+por hora nos caminhos de um repositório, então umas 330 etapas por hora.
+Passado isso, o pool recua, como explica Serviços ocupados. Um espaço de
+trabalho aceita até 100 dos runners gratuitos da Atlassian, um por vaga,
+então mantenha o SIZE somado de todos os seus pools abaixo de 100.
 
-Máquinas do Bitbucket perdidas
+Quando máquinas do Bitbucket se perdem
 
-Uma etapa cuja máquina se perde, como depois do JOB_TIMEOUT, aparece
+Uma etapa cuja máquina se perdeu, como depois do JOB_TIMEOUT, aparece
 como em execução até você parar o pipeline dela.
 
-Se um host cai, os runners dele continuam listados com chaves válidas,
-e as etapas enviadas a eles esperam até você parar os pipelines delas.
-Ao reiniciar, cada vaga apaga os runners com o seu nome, então dê a cada
-host um nome próprio, ou dois hosts com o mesmo pool apagam os runners
-um do outro. O testpilot remove lista até vinte runners que um host
-deixou, e conta o resto.
+Se um host cair, os runners dele continuam listados com chaves que
+funcionam, e as etapas enviadas a eles esperam até você parar os
+pipelines delas. Ao reiniciar, cada vaga apaga os runners com o nome
+dela, então dê a cada host um nome próprio, ou dois hosts com o mesmo
+pool apagam os runners um do outro. O testpilot remove indica até vinte
+runners que um host deixou, e conta o resto.
 
 O que o Bitbucket não suporta
 
-As etapas são executadas direto na máquina, então image numa etapa não
-faz nada, e pipes e services não são suportados. As máquinas precisam
-ser Linux. O Bitbucket Data Center não tem Pipelines, então não é
-suportado.
+Onde as etapas são executadas na máquina, no Linux Shell, no Windows ou
+no macOS, o runner do Bitbucket não suporta imagem, pipes nem services.
+No Linux, ele recusa uma etapa que indica uma imagem, com "The Custom
+image feature is not supported on this self-hosted runner's platform".
+O Bitbucket Data Center não tem Pipelines, então não é suportado.
 
-O testpilot status e os logs mostram o ID de uma etapa como o job, e o
-repositório só depois do clone. O Testpilot não consegue ver quanto
-tempo uma etapa esperou. Uma máquina conta como iniciada meio minuto
-depois de se conectar, ou quando pega uma etapa.
+O runner do Bitbucket imprime o ID de uma etapa e nenhum nome, então o
+Testpilot pergunta o nome ao Bitbucket uma vez, o que exige
+read:pipeline:bitbucket. Sem ele, testpilot status, why e o histórico
+mostram o ID da etapa. Eles só mostram o repositório depois que ele é
+clonado. O Testpilot não consegue ver quanto tempo uma etapa esperou.
+Uma máquina conta como iniciada meio minuto depois de se conectar, ou
+quando pega uma etapa.
 
 As chaves de runner do Bitbucket funcionam mais de uma vez, então uma
 etapa que obtém a sua chave pode pegar outras etapas com os mesmos
@@ -742,10 +884,10 @@ configurações do GitHub.
     SERVICE_SCOPE=orgs/my-org
 
 SERVICE_SCOPE pode ser orgs/NAME, repos/OWNER/REPO, user, ou admin para
-o servidor inteiro. Crie uma imagem com o runner do Forgejo e use-a num
-pool.
+o servidor inteiro. Crie uma imagem com o Docker e o runner do Forgejo,
+e use-a num pool.
 
-    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-docker.sh images/guest/setup-forgejo.sh
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
@@ -753,29 +895,184 @@ pool.
     GUEST_CMD=/usr/local/bin/start-forgejo
     BASE_PORT=2500
 
-Os jobs são executados direto na máquina, sem contêineres. O Forgejo não
-informa o nome do job nem se ele passou, então o testpilot status e os
-logs deixam isso em branco, e o KEEP_FAILED não faz nada.
+Um job é executado direto na máquina, a menos que indique um container.
+Aí ele é executado nesse contêiner, com os services dele, dentro da
+máquina do job.
+
+    test:
+      runs-on: [self-hosted, linux]
+      container:
+        image: node:24-bookworm
+      services:
+        db:
+          image: postgres:17
+      steps:
+        - run: make test
+
+O Forgejo só inicia services junto com um container, então um job que
+não indica nenhum não recebe nenhum.
+
+O runner do Forgejo não diz como um job terminou, então o Testpilot
+pergunta ao Forgejo, o que exige o escopo read:repository no token. Aí
+testpilot status e os logs indicam o job, testpilot why encontra um que
+falhou, e o KEEP_FAILED mantém a máquina dele. Um job que alguém para
+aparece como Canceled, e a máquina dele sai na hora.
+
+Forgejo em contêineres
+
+Um pool de contêineres também recebe os jobs do Forgejo, com esta imagem
+e o deploy/pools/forgejo.env. Os jobs são executados direto no
+contêiner. Um job que indica um container falha lá na hora, e o log
+dele diz que ele pede contêineres e quais pools podem executá-los. Um
+que indica só services não recebe nenhum, como na máquina.
+
+    docker build --build-arg SERVICE=forgejo -t testpilot/runner-forgejo -f images/linux/service.Dockerfile images
+
+Com o Podman rootless, o container e os services de um job podem ser
+executados dentro do próprio contêiner do job, como mostra GitLab em
+contêineres. Crie as imagens do mesmo jeito, com forgejo no lugar de
+gitlab, e use o deploy/pools/forgejo-podman.env.
+
+Caches que duram mais que a máquina
+
+O cache de um job do GitLab ou do Forgejo vai embora com a máquina dele,
+a menos que o pool tenha uma pasta para ele, no host.env ou no arquivo
+do pool.
+
+    CACHE=/var/lib/testpilot/cache
+    CACHE_SIZE=10GB
+
+Cada máquina alcança a pasta pela sua própria conexão ssh, na porta
+47111 do seu 127.0.0.1, e nunca a vê. O Testpilot mantém o cache de cada
+projeto separado, pelo projeto que o runner indica antes que o código
+do job seja executado, então um projeto não consegue ler nem alterar o
+de outro. Passado o CACHE_SIZE, os arquivos menos usados de um projeto
+saem primeiro, e os arquivos sem uso há 7 dias saem quando o pool
+inicia. A pasta pode ser um bucket montado no host. Dê a cada serviço
+uma pasta própria.
+
+O qemu.sh e o tart.sh encaminham o socket da própria máquina. O
+hyperv.ps1 encaminha no lugar dele uma porta do 127.0.0.1 do host, que
+nenhuma máquina alcança, pois o ssh do próprio Windows não encaminha
+sockets. O docker.sh e o podman.sh dão a um contêiner esse socket e nada
+mais da pasta, e o socat na imagem o serve na mesma porta, então crie a
+imagem de novo a partir de images/linux/service.Dockerfile. Um pool com
+CACHE recusa qualquer outro backend, e uma imagem criada antes, para que
+nenhum job seja executado sem o seu cache. Com a palavra docker, os
+contêineres de um job do GitLab o alcançam pela bridge do Docker, ou
+pela rede do próprio Podman do job, e uma máquina sem nenhum dos dois
+não pega job.
+
+O GitLab mantém separado o cache de branches e tags protegidas, e o dá
+também aos pipelines que um Maintainer ou Owner inicia. O Testpilot faz
+o mesmo, perguntando ao GitLab. Dê ao token também o escopo read_api, ou
+cada job conta como um de uma branch não protegida, e aqueles a quem o
+GitLab daria o cache protegido não recebem nenhum.
+
+Um job do Forgejo de um pull request lê o cache das branches do próprio
+repositório e não guarda nenhum seu, para que o código de um fork não
+possa alterar o que elas restauram.
+
+O Bitbucket guarda os caches de uma etapa ele mesmo, por uma semana. Um
+bucket seu é definido na etapa, em runtime e self-hosted storage, como
+mostra a página da Atlassian sobre a configuração de runners.
+
+Máquinas Windows e macOS
+
+Jobs do GitLab e etapas do Bitbucket também são executados em máquinas
+Windows e macOS. Para o Windows, execute o script do serviço na máquina
+depois do setup-windows.ps1, no PowerShell como administrador, como
+mostra testpilot help images.
+
+    powershell -ExecutionPolicy Bypass -File setup-gitlab.ps1
+    powershell -ExecutionPolicy Bypass -File setup-bitbucket.ps1
+
+Depois o pool executa o script que ele colocou lá.
+
+    GUEST_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-gitlab.ps1"
+    GUEST_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-bitbucket.ps1"
+
+Para o macOS, passe ao build-tart.sh o script do serviço e defina
+GUEST_CMD como no Linux.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos-gitlab images/guest/setup-gitlab.sh
+
+O GitLab executa o script de um job no PowerShell 7 no Windows, como o
+seu executor shell faz lá, e no bash no macOS. O Bitbucket executa uma
+etapa no Windows PowerShell ou no bash. Mantenha windows ou macos no
+LABELS do pool, como os pools em deploy/pools têm, e peça por ele.
+
+    - step:
+        runs-on: [self.hosted, windows]
+
+A Apple permite duas máquinas macOS ao mesmo tempo num Mac, e um pool do
+Bitbucket precisa de SIZE 2. Então um Mac que executa as etapas macOS do
+Bitbucket não tem espaço para nenhuma outra máquina macOS, de outro pool
+ou do testpilot try.
+
+Nenhum dos dois serviços executa lá a imagem ou os services de um job,
+nem os pipes do Bitbucket, pois os próprios runners deles executam cada
+job direto na máquina. Então a palavra docker é para máquinas Linux, e
+os scripts de início a recusam no Windows e no macOS. O Forgejo só
+suporta o seu runner no Linux, então os jobs do Forgejo são executados
+em máquinas Linux.
 
 Um serviço na sua rede local
 
-O firewall mantém os jobs fora da sua rede local, e por isso bloqueia um
-serviço git que esteja nela. Libere-o em /opt/testpilot/testpilot.nft
+O firewall mantém os jobs fora da sua rede local e, por isso, bloqueia
+um serviço git que esteja lá. Libere-o em /opt/testpilot/testpilot.nft
 com uma linha como esta, acima das regras que descartam private4 nas
-chains forward e output.
+cadeias forward e job.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
 
+Um vizinho com endereço público leva a mesma linha, com ip6 daddr para
+IPv6. O mesmo vale para um resolvedor na sua rede local que só os seus
+jobs usam, com a porta 53 para udp e tcp.
+
+Os jobs não enviam a nenhum grupo multicast. Máquinas QEMU que você liga
+entre si por um grupo em QEMU_ARGS precisam que ele seja indicado por
+uma linha na cadeia job, no mesmo lugar.
+
+    ip daddr 230.0.0.1 udp dport 1234 accept
+
+Um serviço no próprio host é dado às máquinas de um pool do qemu.sh por
+ssh, com uma linha no arquivo do pool. Esta dá a cada máquina a porta
+18080 deste host como a sua própria porta 8080.
+
+    GUEST_SSH_ARGS="-R 8080:localhost:18080"
+
+O firewall a deixa passar com uma linha na cadeia job, acima da regra
+que descarta os endereços deste host. Essa linha também abre a porta
+diretamente a todos os jobs do pool, que é o que a configuração quer
+dizer.
+
+    ip daddr 127.0.0.1 tcp dport 18080 accept
+
+Uma versão nova traz um arquivo novo, então guarde as suas linhas para
+adicioná-las de novo.
+
+No Windows, indique-o no ALLOW_LOCAL nas configurações do pool, com
+vírgulas entre vários.
+
+    ALLOW_LOCAL=192.168.1.5
+
+Num Mac, a cerca de um pool do qemu.sh também leva uma linha, em
+/usr/local/opt/testpilot/testpilot.pf acima das regras que bloqueiam, e
+sudo /usr/local/opt/testpilot/testpilot-fence.sh a carrega. Um serviço
+no próprio Mac não é alcançado por uma linha.
+
+    pass out quick proto tcp from any to 192.168.1.5 port 443 group _testpilot
+
 Seu próprio serviço
 
-O http.sh envia estas requisições para SERVICE_URL, com SERVICE_TOKEN
-como bearer token.
+O http.sh envia estas requisições a SERVICE_URL, com SERVICE_TOKEN como
+bearer token.
 
-    GET /runners           responder com qualquer sucesso
-    POST /runners          criar um runner a partir dos campos name e
-                           labels do formulário, e responder com a chave
-                           dele numa linha
-    DELETE /runners/NAME   remover o runner, ou responder 404 se ele não
+    GET /runners           responda com qualquer sucesso
+    POST /runners          crie um runner com os campos de formulário name
+                           e labels, e responda com a chave dele numa linha
+    DELETE /runners/NAME   remova o runner, ou responda 404 se ele não
                            existe mais e 409 se está ocupado
 
 Uma resposta 429 com Retry-After em segundos faz o Testpilot esperar
@@ -787,8 +1084,7 @@ imprima estas linhas.
     Running job: test
     Job test completed with result: Succeeded
 
-Para mostrar o nome do job no testpilot status e nos logs, imprima
-também estas.
+Para indicar o job em testpilot status e nos logs, imprima também estas.
 
     ::testpilot:: REPOSITORY=my-org/app
     ::testpilot:: JOB=test
@@ -798,33 +1094,44 @@ Seu próprio script
 SERVICE também pode ser um programa seu. O Testpilot o executa com uma
 destas palavras.
 
-    start   criar um runner chamado TESTPILOT_NAME com os rótulos de
-            TESTPILOT_LABELS, e imprimir a chave dele numa linha
-    stop    remover o runner com TESTPILOT_NAME e TESTPILOT_KEY, mas
-            falhar se ele estiver ocupado, a menos que TESTPILOT_GONE
+    start   crie um runner chamado TESTPILOT_NAME com os rótulos de
+            TESTPILOT_LABELS, e imprima a chave dele numa linha
+    stop    remova o runner com TESTPILOT_NAME e TESTPILOT_KEY, mas
+            falhe se ele estiver ocupado, a menos que TESTPILOT_GONE
             diga que a máquina dele não está mais em execução
-    check   testar a conexão e imprimir o que encontrou
-    setup   opcional, para testpilot setup my-script my-team. Fazer a
-            conexão com o nome que vem em seguida, e imprimir as
+    check   teste a conexão e imprima o que encontrou
+    setup   opcional, para testpilot setup my-script my-team. Faça a
+            conexão com o nome que vem depois, e imprima as
             configurações de que ela precisa, um NAME=value por linha
-    left    opcional, para testpilot remove. Imprimir o que o host
+    left    opcional, para testpilot remove. Imprima o que o host
             chamado TESTPILOT_HOST ainda tem no serviço, para uma pessoa
             ler, ou nada
-    online  opcional. Ter sucesso se o serviço falha um job quando
-            nenhum runner do pool está online, enquanto a maioria o
+    online  opcional. Tenha sucesso se o serviço faz um job falhar
+            quando nenhum runner do pool está online, onde a maioria o
             deixa esperando
-    pause   opcional, para um serviço assim. Impedir novos jobs no
-            runner com TESTPILOT_NAME e TESTPILOT_KEY, que continua com
-            o job que já tem
+    pause   opcional, para um serviço assim. Impeça novos jobs no runner
+            com TESTPILOT_NAME e TESTPILOT_KEY, que segue com o job que
+            já tem
+    name    opcional. Imprima numa linha o nome do job que a máquina
+            indicou só por REPOSITORY, RUN_ID e JOB, dados como
+            TESTPILOT_REPOSITORY, TESTPILOT_RUN_ID e TESTPILOT_JOB. Sem
+            eles, não imprima nada
+    told    opcional. Imprima o que o serviço diz do job que a máquina
+            indicou com REPOSITORY e RUN_ID, dados como
+            TESTPILOT_REPOSITORY e TESTPILOT_RUN_ID, como linhas
+            NAME=value de JOB, RESULT, SHA, REF, EVENT_NAME e TRUSTED,
+            que é yes para um job das branches do próprio repositório.
+            Sem eles, não imprima nada. Aí o registro de um job e o
+            KEEP_FAILED se guiam só por RESULT
 
-O TESTPILOT_NAME é o host, um ponto, o pool, a vaga e seis caracteres
-aleatórios, como srv-a.linux-0-k3x9qd. Tudo menos a última parte
-identifica a vaga, que tem um runner por vez.
+TESTPILOT_NAME é o host, um ponto, o pool, a vaga e seis caracteres
+aleatórios, como srv-a.linux-0-k3x9qd. Tudo menos a última parte indica
+a vaga, que tem um runner por vez.
 
 Cada palavra tem um minuto, check e stop com TESTPILOT_GONE meio minuto,
-e setup não tem limite. A saída pode ter 64 KB, e outro tanto de erros.
-Saia com erro em caso de falha ou de palavra desconhecida. Parar um
-runner que já sumiu não é erro.
+e setup não tem limite. A saída pode ter 64 KB, e o mesmo tanto de
+erros. Saia com erro numa falha ou numa palavra desconhecida. Parar um
+runner que já não existe não é erro.
 
 Quando online tem sucesso, o pool mantém o seu último runner online até
 outro ficar online. A máquina imprime esta linha quando o trabalho do
@@ -833,27 +1140,38 @@ padrão acabar.
 
     ::testpilot:: LEAVING
 
-O Testpilot pausa o runner e encerra essa entrada quando outro runner
-fica online, ou depois de BOOT_TIMEOUT, e até lá o job aparece como em
-execução. Isso exige SIZE de 2 ou mais, e um backend que repasse a
-entrada padrão para a máquina, como fazem o qemu.sh e o tart.sh.
+O Testpilot pausa o runner e encerra essa entrada assim que outro runner
+fica online, ou depois do BOOT_TIMEOUT, e o job aparece como em execução
+até lá. Isso exige SIZE de 2 ou mais, e um backend que repasse a entrada
+padrão à máquina, como fazem todos os de backends.
+
+Uma máquina cujo runner não consegue ver como o job terminou imprime
+esta linha e lê o resultado da entrada padrão, que o Testpilot obtém de
+told. RESULT é Succeeded, Failed, Canceled ou Skipped.
+
+    ::testpilot:: ENDED
+
+Um job é root na sua máquina e poderia escrever essa entrada ele mesmo,
+então o Testpilot se guia por told, e não pelo que a máquina imprime.
+Uma máquina tem 2 minutos para terminar depois que o Testpilot disse a
+sua última palavra na entrada dela, e é parada depois disso, pois um
+job poderia manter essa entrada aberta.
 
 Serviços ocupados
 
 Um pool faz no máximo 8 chamadas ao seu serviço ao mesmo tempo. As
-outras esperam, e o limite de tempo de um script começa quando chega a
-vez dele.
+outras esperam, e o limite de tempo de um script começa na vez dele.
 
 Quando um serviço recusa uma chamada por excesso, o Testpilot não envia
-nada a ele pelo tempo que ele indicar, ou por um minuto, dobrando a
-espera a cada recusa seguida, até uma hora. O GitHub avisa isso com 403
-ou 429, e os scripts em services quando o serviço deles responde 429. Os
-jobs em execução continuam, os novos runners aparecem esperando no
+nada a ele pelo tempo que ele indicar, ou por um minuto, dobrando a cada
+vez seguida até uma hora. O GitHub avisa isso com 403 ou 429, e os
+scripts em services quando o serviço deles responde 429. Os jobs em
+execução continuam, os runners novos aparecem como esperando em
 testpilot status, e os outros comandos dizem por quanto tempo e param.
-Cada pool descobre isso por conta própria.
+Cada pool aprende isso por si.
 
 O seu próprio script pede uma pausa falhando com esta linha entre os
-erros, com os segundos, ou nada depois do sinal de igual.
+seus erros, com os segundos, ou nada depois do sinal de igual.
 
     ::testpilot:: WAIT=30
 
@@ -863,15 +1181,15 @@ Grandes frotas no GitHub
 
 Cada job custa duas chamadas à API do GitHub, que permite a um App pelo
 menos 5.000 por hora. Uma frota maior pode receber jobs por um runner
-scale set, como faz o Actions Runner Controller do GitHub. Ative isso no
-arquivo de um pool, ou no host.env para todos os pools. Isso só funciona
+scale set, como faz o Actions Runner Controller do GitHub. Ative-o no
+arquivo de um pool, ou no host.env para todos os pools. Isto funciona só
 com o GitHub.
 
     GITHUB_SCALE_SET=on
 
-O pool mantém o mesmo número de máquinas à espera e uma conexão com o
-GitHub, fora das suas 8 chamadas, pela qual o GitHub oferece jobs à
-medida que as máquinas ficam livres. A API passa a ser chamada poucas
+O pool mantém o mesmo número de máquinas esperando, e mantém uma conexão
+com o GitHub, fora das suas 8 chamadas, pela qual o GitHub oferece jobs
+conforme as máquinas ficam livres. A API passa a ser chamada poucas
 vezes por hora, embora cada runner ainda custe uma chamada ao serviço do
 Actions. Um pool sendo esvaziado não pega jobs, e um sem máquina pronta
 solta a conexão, para que os jobs que esperavam sejam oferecidos de
@@ -885,22 +1203,23 @@ precisam mudar, e um job também pode pedi-lo pelo nome.
     runs-on: testpilot-srv-a.linux
 
 Os jobs que esperam enquanto um pool liga ou desliga isso são pegos
-quando ele volta. Pools com e sem scale set dividem os jobs com os
-mesmos rótulos como quaisquer dois pools. O testpilot check cria e apaga
-um scale set de teste para provar que o App tem permissão, e mostra os
-rótulos dele. O GitHub Enterprise Server precisa da feature flag
-DistributedTask.AllowRunnerScaleSetCustomLabels ligada, senão o pool não
-cria nenhum e o testpilot check avisa.
+quando ele volta. Pools com e sem scale set compartilham jobs com os
+mesmos rótulos como dois pools quaisquer. O testpilot check cria e apaga
+um scale set de teste para provar que o App pode, e mostra os rótulos
+dele. O GitHub Enterprise Server 3.23 não precisa de mais nada para
+eles. O 3.19 só mantém os rótulos deles com a feature flag
+DistributedTask.AllowRunnerScaleSetCustomLabels ligada. Num servidor que
+recusa, o pool não cria nenhum, e o testpilot check avisa.
 
 Um pool parado deixa o seu scale set, para que os jobs possam esperar
 por ele. Iniciar com GITHUB_SCALE_SET off o apaga, assim como o
-testpilot remove no Linux. Scale sets criados por outros programas são
-deixados em paz, mesmo com o mesmo nome. O nome de um host vai só até o
-primeiro ponto, então ci1.east e ci1.west dividiriam os scale sets. Dê a
-cada host um nome próprio.
+testpilot remove. Scale sets criados por outros programas são deixados
+em paz, mesmo com o mesmo nome. Um host é nomeado até o primeiro ponto,
+então ci1.east e ci1.west compartilhariam scale sets. Dê a cada host um
+nome próprio.
 
-O GitHub deixa só um programa escutar um scale set. O pool anota a sua
-conexão em LOG_DIR, como linux.session, para fechá-la depois de uma
+O GitHub deixa um só programa escutar um scale set. O pool anota a sua
+conexão em LOG_DIR, como em linux.session, para fechá-la depois de uma
 falha, e o seu scale set em linux.scale-set. Com LOG_DIR=off, um pool
 encerrado à força não recebe jobs até o GitHub derrubar a conexão
 antiga, e desligar a configuração deixa o scale set para trás.
