@@ -105,6 +105,10 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if p.swept.CompareAndSwap(false, true) {
 		cfg.Env = slices.Concat(cfg.Env, []string{"TESTPILOT_SWEEP=yes"})
 	}
+	// The machine's cache serves the job's project once that is known.
+	cm, forward := p.cacheFor(n)
+	defer cm.close()
+	cfg.Env = slices.Concat(cfg.Env, forward)
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, cfg.LogSize, r)
 	slog.Info("runner started", "runner", name)
@@ -125,7 +129,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	// A service that tells more of a job is asked once the job has begun,
 	// and again when the machine asks how it ended. asking waits for both.
 	var asking sync.WaitGroup
-	asked, ended := false, false
+	asked, ended, bound := false, false, false
 	var limit, wait *time.Timer
 	printed, leaving := int64(0), false
 	err = backend(ctx, cfg, name, reg.key, n, in, func(s string) {
@@ -135,9 +139,18 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 		}
 		if p.tells && !asked {
 			if _, _, ok := r.asked(); ok {
-				asked = true
-				asking.Go(func() { p.ask(context.WithoutCancel(ctx), r, 2, false) })
+				asked, bound = true, true
+				asking.Go(func() {
+					p.ask(context.WithoutCancel(ctx), r, 2, false)
+					cm.bind(r.repository(), r.isTrusted())
+				})
 			}
+		}
+		// Without the service's word, a job is not taken to be of the
+		// project's own branches.
+		if !bound && r.begun() {
+			bound = true
+			cm.bind(r.repository(), false)
 		}
 		if p.tells && !ended && strings.Contains(s, endedLine) {
 			ended = true

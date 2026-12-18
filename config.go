@@ -30,6 +30,9 @@ type config struct {
 	LogSize   int64
 	LogTotal  int64
 	Retention time.Duration
+	Cache     string // a folder for the caches of jobs, or none
+	CacheSize int64  // most of it for one project
+	CacheOf   string // the service that the caches are of
 
 	Host    string
 	Backend string
@@ -64,6 +67,8 @@ var settings = []setting{
 	{"LOG_SIZE", "512MB", "longest one runner's log may get, 0 for no limit"},
 	{"LOG_TOTAL", "10GB", "space for all run logs, where the oldest go first, 0 for no limit"},
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
+	{"CACHE", "", "folder that keeps the caches of GitLab and Forgejo jobs, each project's apart"},
+	{"CACHE_SIZE", "10GB", "most that one project's cache keeps, where the least used go first"},
 }
 
 // renamed holds the settings whose names changed before 1.0.0, each with its
@@ -112,6 +117,9 @@ func (e *env) config() config {
 		LogSize:   e.size("LOG_SIZE"),
 		LogTotal:  e.size("LOG_TOTAL"),
 		Retention: e.dur("LOG_RETENTION"),
+		Cache:     vars["CACHE"],
+		CacheSize: e.size("CACHE_SIZE"),
+		CacheOf:   strings.TrimRight(cmp.Or(vars["SERVICE_URL"], filepath.Base(vars["SERVICE"])), "/"),
 		Host:      hostName(),
 		Image:     vars["IMAGE"],
 	}
@@ -162,6 +170,11 @@ func (e *env) config() config {
 			e.fail("BACKEND cannot be started (%v)", err)
 		}
 	}
+	if cfg.Cache != "" {
+		if cfg.Cache, _ = filepath.Abs(cfg.Cache); cfg.CacheSize < 1<<20 {
+			e.fail("CACHE_SIZE must be at least 1MB")
+		}
+	}
 	if cfg.LogDir == "off" {
 		cfg.LogDir = ""
 	} else if err := os.MkdirAll(cfg.LogDir, 0o700); err != nil {
@@ -192,6 +205,9 @@ func (e *env) service(cfg config) service {
 			s.env = append(s.env, k+"="+v)
 		}
 		return s
+	}
+	if e.vars["CACHE"] != "" {
+		e.fail("CACHE is for the jobs of GitLab and Forgejo, as GitHub keeps its own cache")
 	}
 	gh := e.github()
 	switch e.str("GITHUB_SCALE_SET") {

@@ -38,6 +38,25 @@ case ${1:-} in
   *) say "start-gitlab takes the word docker or none, not $1"; exit 1 ;;
 esac
 
+# A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
+# the job's cache for its project alone, as S3 does. The keys are not read.
+# Shared leaves the runner's own token out of the names, as each runner is
+# new. A job's containers reach the address through Docker's bridge.
+cache=
+for word in $key; do
+  case $word in cache=http://127.0.0.1:[0-9]*) cache=${word#cache=http://} ;; esac
+done
+if [ -n "$cache" ] && [ "$executor" = docker ]; then
+  bridge=$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+  if [ -n "$bridge" ] && sudo sysctl -qw net.ipv4.conf.docker0.route_localnet=1 &&
+    sudo iptables -t nat -I PREROUTING -i docker0 -d "$bridge" -p tcp --dport "${cache#*:}" -j DNAT --to-destination "$cache"; then
+    cache=$bridge:${cache#*:}
+  else
+    say "The job's containers cannot reach its cache, so it has none"
+    cache=
+  fi
+fi
+
 cd "$(mktemp -d)"
 (umask 077; cat > config.toml <<END
 [[runners]]
@@ -57,6 +76,7 @@ case $engine in
   docker) printf '  [runners.docker]\n    image = "%s"\n    privileged = true\n    volumes = ["/certs/client", "/cache"]\n' "${2:-ruby:3.1}" ;;
   podman) printf '  environment = ["FF_NETWORK_PER_BUILD=true"]\n  [runners.docker]\n    host = "unix://%s/podman.sock"\n    image = "%s"\n' "$PWD" "${2:-ruby:3.1}" ;;
 esac >> config.toml
+[ -z "$cache" ] || printf '  [runners.cache]\n    Type = "s3"\n    Shared = true\n    [runners.cache.s3]\n      ServerAddress = "%s"\n      AccessKey = "testpilot"\n      SecretKey = "testpilot"\n      BucketName = "testpilot"\n      BucketLocation = "us-east-1"\n      Insecure = true\n' "$cache" >> config.toml
 )
 
 # Podman has no service of its own in a container, so this starts one for
@@ -76,8 +96,10 @@ gitlab-runner --log-format text run-single --config config.toml --runner testpil
       *'msg="Checking for jobs... received"'*)
         repo=${line#*repo_url=\"$url/}
         job=$(sed -E 's/.* job_name=("([^"]*)"|([^ ]*)).*/\2\3/' <<<"$line")
+        id=$(sed -nE 's/.* job=([0-9]+)( .*)?$/\1/p' <<<"$line")
         say "::testpilot:: REPOSITORY=${repo%%.git\"*}"
         say "::testpilot:: JOB=$job"
+        [ -z "$id" ] || say "::testpilot:: RUN_ID=$id"
         say "Running job: $job" ;;
       *'msg="Job succeeded"'*) say "Job completed with result: Succeeded" ;;
       *'msg="Job failed'*) say "Job completed with result: Failed" ;;

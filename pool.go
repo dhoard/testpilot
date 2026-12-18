@@ -58,6 +58,9 @@ type pool struct {
 	// tells is set for a service that can say how a job ended where its
 	// machine cannot, which a machine then reads from its standard input.
 	tells bool
+
+	// cache keeps what jobs cache, with CACHE.
+	cache *cache
 }
 
 // A slot is what one runner is doing, as testpilot status shows it.
@@ -217,6 +220,12 @@ func (p *pool) run(ctx context.Context) error {
 	if t, ok := p.svc.(teller); ok && t.Tells(ctx) {
 		p.tells = true
 	}
+	c, err := openCache(p.cfg.Cache, p.cfg.CacheSize, p.cfg.CacheOf)
+	if err != nil {
+		return err
+	}
+	p.cache = c
+	defer c.close()
 	if l, ok := p.svc.(listener); ok {
 		// It outlasts the slots, to hear how their last jobs ended.
 		hearing, stop := context.WithCancel(context.WithoutCancel(ctx))

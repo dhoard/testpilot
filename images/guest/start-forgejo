@@ -22,16 +22,24 @@ read -r _ uuid token url labels <<<"$key"
 # NAME=VALUE, which a later service may add, is passed over. Every other word
 # is a label.
 # Bash 3.2, which macOS has, takes an empty array for one not set.
-args=() handle=()
+args=() handle=() config=() cache=
 for label in $labels; do
   case $label in
     handle=*) [ -z "${label#handle=}" ] || handle=(--handle "${label#handle=}") ;;
+    cache=http://127.0.0.1:[0-9]*) cache=${label#cache=} ;;
     *=*) ;;
     *) args+=(--label "$label:host") ;;
   esac
 done
 cd "$(mktemp -d)"
 (umask 077; echo "$token" > token)
+# A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
+# the job's cache for its project alone, as a cache server of Forgejo's
+# runner does. The secret is the runner's own, and Testpilot needs none.
+if [ -n "$cache" ]; then
+  (umask 077; printf 'cache:\n  enabled: true\n  external_server: "%s/"\n  secret: "%s"\n' "$cache" "$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" > config.yml)
+  config=(--config config.yml)
+fi
 
 # A job that names a container needs Docker, which the runner finds by
 # itself. With the word docker, as images/linux/podman.Dockerfile gives it,
@@ -54,7 +62,7 @@ fi
 for try in 1 2 3; do
   rm -f again
   status=0
-  forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" ${args[@]+"${args[@]}"} ${handle[@]+"${handle[@]}"} </dev/null 2>&1 |
+  forgejo-runner ${config[@]+"${config[@]}"} one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" ${args[@]+"${args[@]}"} ${handle[@]+"${handle[@]}"} </dev/null 2>&1 |
     while IFS= read -r line; do
       say "$line"
       case $line in
