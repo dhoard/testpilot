@@ -146,6 +146,73 @@ qemu_machine() {
   machine+=("${cpu[@]}")
 }
 
+# On a Mac a QEMU machine is fenced by two things, once testpilot-fence.sh
+# has set them up. pf, by testpilot.pf, keeps what leaves the Mac off the
+# local network, and knows QEMU by its group, _testpilot. pf is told to
+# pass over what stays on the Mac, so Apple's sandbox keeps QEMU off the Mac
+# itself, as fence_rules has it. Its localhost is every address the Mac
+# has, loopback or not. It takes an IPv6 socket to an IPv4 address for
+# neither, so QEMU gets no IPv6 socket at all. A machine has no need of
+# either, as the ssh to it is a connection to QEMU and not from it. pf
+# knows no group for a ping, which would find who is on the local network,
+# so QEMU gets no socket for that either.
+fence_daemon=/Library/LaunchDaemons/testpilot.fence.plist fence_note=/var/run/testpilot-fence
+fence_rules='(version 1)(allow default)(deny network-outbound (remote ip "localhost:*"))(deny network* (socket-domain AF_INET6))(deny network* (socket-protocol IPPROTO_ICMP))'
+# Port 53 of the Mac stays open to a machine only where the Mac's own
+# resolver is on the Mac, as with a filter of DNS that listens on 127.0.0.1.
+fence_resolver='(allow network-outbound (remote ip "localhost:53"))'
+
+# fenced runs a command in this process's place, in the group and in the
+# sandbox. The sandbox starts no program that takes a group by its own
+# mark, so the group comes first, from newgrp, which a member needs no
+# password for. newgrp starts the person's own shell, whichever that is,
+# so it gets one line that every shell reads alike, and bash does the rest.
+# One who is not a member gets the shell all the same, in the old group,
+# so the group is looked at before anything runs.
+fence_newgrp=/usr/bin/newgrp fence_sandbox=/usr/bin/sandbox-exec
+fenced() {
+  local gid dns rules=$fence_rules
+  gid=$(dscl . -read /Groups/_testpilot PrimaryGroupID | awk '{print $2}')
+  # Read whole first, as a grep that has found its line ends before scutil.
+  dns=$(scutil --dns)
+  ! grep -Eq 'nameserver\[[0-9]+\] : (127\.|::1$)' <<<"$dns" || rules+=$fence_resolver
+  TESTPILOT_FENCED="[ \"\$(id -g)\" = ${gid:-none} ] || exit 125; exec $fence_sandbox -p $(printf '%q ' "$rules" "$@")" \
+    exec "$fence_newgrp" _testpilot <<<"exec /bin/bash -c 'eval \"\$TESTPILOT_FENCED\"'"
+}
+
+# fence_check stops a QEMU machine on a Mac from starting unfenced, once
+# testpilot-fence.sh has fenced QEMU, and sets fenced to the word that
+# starts a program fenced. Before that it only says so. It does not take
+# the fence's word. A probe goes the way QEMU will, and must be refused
+# this Mac by the sandbox, with an IPv4 and an IPv6 socket, and the
+# metadata address by pf, where a cloud answers and nothing else refuses.
+# Its last line counts, as a shell may say something of its own first.
+fenced=
+fence_check() {
+  local probe
+  [ "$(uname -s)" = Darwin ] || return 0
+  if [ ! -f "$fence_daemon" ]; then
+    echo "This machine can reach this Mac and your local network, which sudo testpilot-fence.sh prevents." >&2
+    return 0
+  fi
+  [ -n "$(find "$fence_note" -mmin -3 2>/dev/null)" ] ||
+    { echo "pf has not loaded the fence for 3 minutes, so no machine starts. sudo testpilot-fence.sh loads it again." >&2; return 1; }
+  dseditgroup -o checkmember -m "$(id -un)" _testpilot >/dev/null 2>&1 ||
+    { echo "You are not in the group _testpilot, so no machine starts. Run sudo testpilot-fence.sh as yourself." >&2; return 1; }
+  # shellcheck disable=SC2016
+  probe=$(fenced /bin/bash -c 'try() { LC_ALL=C nc -vz -G 2 -w 2 "$1" "$2" 2>&1; }
+    case $(try 127.0.0.1 9) in *"not permitted"*) ;; *) echo "the sandbox does not refuse this Mac"; exit ;; esac
+    case $(try ::ffff:127.0.0.1 9) in *"not permitted"*) ;; *) echo "the sandbox does not refuse IPv6"; exit ;; esac
+    case $(try 169.254.169.254 80) in *refused*) ;; *) echo "pf does not refuse the local network"; exit ;; esac
+    echo fenced' 2>/dev/null | tail -n 1) || true
+  case $probe in
+    fenced) fenced=fenced ;;
+    "the sandbox does not refuse"* | "pf does not refuse"*)
+      echo "The fence does not hold, as $probe, so no machine starts. sudo testpilot-fence.sh sets it up again." >&2; return 1 ;;
+    *) echo "The fence does not hold, as the group _testpilot could not be taken, so no machine starts. sudo testpilot-fence.sh sets it up again." >&2; return 1 ;;
+  esac
+}
+
 # guest runs a command in the guest at $host and $port, which the backend
 # sets. It has $patience seconds to connect, or a minute. The first value ssh
 # gets is the one it uses.

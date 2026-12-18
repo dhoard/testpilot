@@ -27,6 +27,7 @@ var (
 	macBin    = "/usr/local/bin/testpilot"
 	macAgents = func() string { home, _ := os.UserHomeDir(); return filepath.Join(home, "Library", "LaunchAgents") }
 	macImage  = "testpilot-macos"
+	macFence  = "/Library/LaunchDaemons/testpilot.fence.plist"
 	winDir    = `C:\testpilot`
 	isAdmin   = func() bool { return exec.Command("net", "session").Run() == nil }
 )
@@ -186,7 +187,7 @@ func surveyMac() *removal {
 			continue
 		}
 		r.add("the pool "+strings.TrimSuffix(strings.TrimPrefix(filepath.Base(agent), "testpilot."), ".plist")+", "+agent, func() error {
-			return errors.Join(change("launchctl", "unload", "-w", agent), os.Remove(agent))
+			return errors.Join(unloaded(agent), os.Remove(agent))
 		})
 	}
 	atService(r, macEtc)
@@ -221,16 +222,23 @@ func surveyMac() *removal {
 	if qemu := filepath.Join(os.TempDir(), "testpilot-qemu"); exists(qemu) {
 		r.add(qemu, func() error { return os.RemoveAll(qemu) })
 	}
-	// setup gave softnet to root, so that Tart's machines are kept off the
-	// network, and it goes back to the person.
+	// setup gave Homebrew's softnet to root, so that Tart's machines are kept
+	// off the network, and it goes back to the person. A softnet elsewhere is
+	// not the one setup had installed, and may be another program's, so it
+	// stays as it is.
 	if softnet, err := exec.LookPath("softnet"); err == nil {
-		if real, err := filepath.EvalSymlinks(softnet); err == nil {
+		if real, err := filepath.EvalSymlinks(softnet); err == nil && strings.Contains(filepath.ToSlash(real), "/Cellar/softnet/") {
 			if fi, err := os.Stat(real); err == nil && fi.Mode()&os.ModeSetuid != 0 {
 				r.add("softnet's setuid bit, "+real, func() error {
 					return errors.Join(change("sudo", "chmod", "u-s", real), change("sudo", "chown", fmt.Sprint(os.Getuid()), real))
 				})
 			}
 		}
+	}
+	// The fence of QEMU's machines goes with the script that made it.
+	if exists(macFence) {
+		fence := filepath.Join(macOpt, "testpilot-fence.sh")
+		r.add("the fence of QEMU's machines, "+macFence, func() error { return change("sudo", fence, "off") })
 	}
 	for _, path := range []string{macEtc, macOpt, macVar, macBin} {
 		if _, err := os.Lstat(path); err == nil {
@@ -239,6 +247,16 @@ func surveyMac() *removal {
 		}
 	}
 	return r
+}
+
+// unloaded stops the pool of a launch agent. launchctl cannot unload one
+// that was copied and never loaded, which is as good as unloaded.
+func unloaded(agent string) error {
+	err := change("launchctl", "unload", "-w", agent)
+	if err != nil && exec.Command("launchctl", "list", strings.TrimSuffix(filepath.Base(agent), ".plist")).Run() != nil {
+		return nil
+	}
+	return err
 }
 
 func exists(path string) bool {

@@ -64,9 +64,11 @@ clone() { qemu-img create -q -f qcow2 -F qcow2 -b "$1" "$2"; }
 # User-mode networking gives the guest the internet. Only its sshd is
 # reachable from the host, on 127.0.0.1.
 qemu_machine
+fence_check "${machine[0]}"
 # shellcheck disable=SC2206
+# A fenced machine has IPv4 alone, as QEMU has no IPv6 socket to give it.
 machine+=(-name testpilot,debug-threads=on -smp "${CPUS:-4}" -m "${MEMORY_MB:-8192}M" -display none
-  -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22" ${QEMU_ARGS:-})
+  -nic "user,model=virtio-net-pci,hostfwd=tcp:$host:$port-:22${fenced:+,ipv6=off}" ${QEMU_ARGS:-})
 if [ -n "${SHARE:-}" ]; then
   machine+=(-virtfs "local,path=$SHARE,mount_tag=share,security_model=mapped-xattr")
   GUEST_CMD="sudo mkdir -p /share && sudo mount -t 9p -o trans=virtio,msize=262144 share /share && $GUEST_CMD"
@@ -80,7 +82,7 @@ if [ -n "${FIRST_CPU:-}" ] && mine=$(cores "${CPUS:-4}"); then machine=(taskset 
 # boot starts the machine on the disk $1. Most disks are soon thrown away, so
 # the host need not wait until their data is safe, which is much faster.
 cache=unsafe
-boot() { exec "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio},cache=$cache" "${@:2}"; }
+boot() { "${fenced:-exec}" "${machine[@]}" -drive "file=$1,if=${DISK_IF:-virtio},cache=$cache" "${@:2}"; }
 
 # spread keeps each of the guest's cores on one of the host's. Linux does not
 # spread work over cores set aside with isolcpus, so it would all end up on the
