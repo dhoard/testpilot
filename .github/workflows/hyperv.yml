@@ -196,59 +196,116 @@ jobs:
           [ "$rc" = 125 ]
           [ -z "$(powershell.exe -NoProfile -Command 'Get-VM')" ]
 
-      - name: Kill a pool, and see the next start sweep
+      - name: Kill a pool, and see the next start leave nothing of it
         shell: powershell
         env:
           GUEST_CMD: sleep 600
         run: |
           $ErrorActionPreference = 'Continue'
-          # Testpilot kills a backend on Windows with all it started.
-          $env:TESTPILOT_NAME = 'ci-3-killed'
-          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow
-          $deadline = (Get-Date).AddMinutes(5)
-          while ((Get-VM ci-3-killed -ErrorAction SilentlyContinue).State -ne 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+          # launch runs a backend for the slot name in the background, and
+          # waits until its machine runs.
+          function launch($name) {
+            $env:TESTPILOT_NAME = $name
+            $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow
+            $deadline = (Get-Date).AddMinutes(5)
+            while ((Get-VM $name -ErrorAction SilentlyContinue).State -ne 'Running' -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+            if ((Get-VM $name -ErrorAction SilentlyContinue).State -ne 'Running') { throw "the machine $name did not start" }
+            $p
+          }
+          # restart is the first start of the pool again, which must not fail.
+          function restart {
+            $env:TESTPILOT_NAME = 'ci-0-sweeps'
+            $env:TESTPILOT_SWEEP = 'yes'
+            $env:GUEST_CMD = 'cat'
+            $out = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File backends\hyperv.ps1 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $out | Out-Host
+            Remove-Item Env:TESTPILOT_SWEEP
+            $env:GUEST_CMD = 'sleep 600'
+            if ($code -ne 0) { throw "the next start exited with $code" }
+            if ($out -notmatch 'testpilot-jit-config') { throw 'the next start ran no job' }
+            $out
+          }
+          # nothingleft waits for the pool's machines and disks to go, whoever
+          # removes them, and fails if any is there after a minute.
+          function nothingleft {
+            $deadline = (Get-Date).AddMinutes(1)
+            while (((Get-VM) -or (Test-Path "$env:TEMP\ci-*.vhdx")) -and (Get-Date) -lt $deadline) { Start-Sleep 2 }
+            if (Get-VM) { throw 'a machine was left behind' }
+            if (Test-Path "$env:TEMP\ci-*.vhdx") { throw 'a disk was left behind' }
+          }
+
+          # Testpilot kills a backend on Windows with all it started, and the
+          # cleaner it left removes its machine, at once or while the next
+          # start runs. Either way the next start goes on.
+          $p = launch 'ci-3-killed'
           Start-Sleep 30
           taskkill /T /F /PID $p.Id | Out-Null
-          Start-Sleep 2
-          if (-not (Get-VM ci-3-killed -ErrorAction SilentlyContinue)) { throw 'the killed backend left no machine to sweep' }
+          $null = restart
+          nothingleft
+          'a killed pool left nothing, and the next start ran'
 
-          $env:TESTPILOT_NAME = 'ci-0-sweeps'
-          $env:TESTPILOT_SWEEP = 'yes'
-          $env:GUEST_CMD = 'cat'
-          $out = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File backends\hyperv.ps1 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          $out
-          if ($code -ne 0) { throw "hyperv.ps1 exited with $code" }
-          if ($out -notmatch 'removed the machine ci-3-killed, which an earlier run of this pool left behind') { throw 'the pool did not say it swept' }
-          if (Get-VM) { throw 'a machine was left behind' }
-          if (Test-Path "$env:TEMP\ci-3-killed.vhdx") { throw 'a disk was left behind' }
-          'the machine of a killed pool was swept'
+          # Where the cleaner is gone too, as after a host restarts, the
+          # machine stays, and the next start removes it and says so.
+          $p = launch 'ci-3-killed'
+          $cleaner = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object {
+            $_.CommandLine -match '-EncodedCommand (\S+)' -and [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) -match "Wait-Process -Id $($p.Id) "
+          }
+          if (-not $cleaner) { throw 'the backend left no cleaner' }
+          $cleaner | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          taskkill /T /F /PID $p.Id | Out-Null
+          Start-Sleep 5
+          if (-not (Get-VM ci-3-killed -ErrorAction SilentlyContinue)) { throw 'with no cleaner the machine went all the same' }
+          if ((restart) -notmatch 'removed the machine ci-3-killed, which an earlier run of this pool left behind') { throw 'the pool did not say it swept' }
+          nothingleft
+          'a machine that no cleaner removed was swept'
 
       - name: Read a very long line in pieces
         shell: powershell
         env:
-          KEEP_FAILED: '1'
-          TESTPILOT_NAME: ci-0-long
-          GUEST_CMD: "head -c 300000000 /dev/zero | tr '\\0' a; echo; echo Job test completed with result: Failed"
+          KEEP_FAILED: '2'
         run: |
           $ErrorActionPreference = 'Continue'
-          $out = "$env:RUNNER_TEMP\long.out"
-          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow -RedirectStandardOutput $out
-          $null = $p.Handle
-          $peak = 0
-          while (-not $p.HasExited) {
-            try { $p.Refresh(); $peak = [Math]::Max($peak, $p.WorkingSet64) } catch { }
-            Start-Sleep -Milliseconds 200
+          # peak runs a job of its own name that prints one line of the given
+          # length, and returns the most memory the backend took.
+          function peak([string]$name, [long]$length) {
+            $env:TESTPILOT_NAME = $name
+            $env:GUEST_CMD = "head -c $length /dev/zero | tr '\0' a; echo; echo Job test completed with result: Failed"
+            $out = "$env:RUNNER_TEMP\long.out"
+            $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow -RedirectStandardOutput $out
+            $null = $p.Handle
+            $most = 0
+            while (-not $p.HasExited) {
+              try { $p.Refresh(); $most = [Math]::Max($most, $p.WorkingSet64) } catch { }
+              Start-Sleep -Milliseconds 200
+            }
+            $p.WaitForExit()
+            $size = (Get-Item $out).Length
+            # The last lines, read from the file's end, as Get-Content -Tail
+            # would read a whole long line before them.
+            $f = [IO.File]::OpenRead($out)
+            $null = $f.Seek(-[Math]::Min(200, $f.Length), 'End')
+            $b = New-Object byte[] 200
+            $got = $f.Read($b, 0, 200)
+            $f.Close()
+            $end = ([Text.Encoding]::ASCII.GetString($b, 0, $got).TrimEnd() -split "`r?`n")[-2, -1]
+            "a line of $length bytes, the job printed $size bytes, and the backend took $([int]($most / 1MB)) MB at most" | Out-Host
+            $end | Out-Host
+            if ($p.ExitCode -ne 0) { throw "hyperv.ps1 exited with $($p.ExitCode)" }
+            if ($size -lt $length) { throw 'the line did not come through whole' }
+            if (($end -join "`n") -ne "Job test completed with result: Failed`n::testpilot:: KEPT=yes") { throw 'the job was not kept' }
+            $most
           }
-          $p.WaitForExit()
-          $size = (Get-Item $out).Length
-          $end = Get-Content $out -Tail 2
-          "the job printed $size bytes, and the backend took $([int]($peak / 1MB)) MB at most"
-          $end
-          if ($p.ExitCode -ne 0) { throw "hyperv.ps1 exited with $($p.ExitCode)" }
-          if ($size -lt 300000000) { throw 'the line did not come through whole' }
-          if (($end -join "`n") -ne "Job test completed with result: Failed`n::testpilot:: KEPT=yes") { throw 'the job was not kept' }
-          if ($peak -gt 200MB) { throw 'the backend held the line in memory' }
+          # Both lines are far past what .NET collects at once, so both peaks
+          # hold the same garbage, and a line kept even once adds 900 MB more.
+          $short = peak 'ci-0-short' 300000000
+          $long = peak 'ci-0-long' 1200000000
+          "the longer line took $([int](($long - $short) / 1MB)) MB more"
+          if ($long - $short -gt 150MB) { throw 'the backend held the line in memory' }
+          # The two kept disks go, so the steps after start from no machine.
+          Remove-Item C:\hv-logs\kept\ci\ci-0-short.*, C:\hv-logs\kept\ci\ci-0-long.*
+          if (Get-VM) { throw 'a machine was left behind' }
+          'removed the two kept disks, and no machine stands'
 
       - name: Keep a job to the internet
         shell: powershell
@@ -265,15 +322,20 @@ jobs:
             'this host reaches the metadata at 169.254.169.254'
           } catch { "this host does not reach the metadata at 169.254.169.254, $_" }
 
-          # Another job's machine, whose backend is killed so that it stays.
-          # It moves to 192.168.77.20 and serves on port 8000.
+          # Another job's machine, whose backend and its cleaner are killed so
+          # that it stays. It moves to 192.168.77.20 and serves on port 8000.
           $ssh = '-F', 'NUL', '-i', 'C:\hv\key', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR'
           $env:TESTPILOT_NAME = 'ci-2-other'
           $env:GUEST_CMD = 'sleep 600'
           $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow
           $deadline = (Get-Date).AddMinutes(5)
           do { Start-Sleep 3; '' | ssh @ssh runner@192.168.77.10 true 2>$null } until ($LASTEXITCODE -eq 0 -or (Get-Date) -gt $deadline)
+          Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object {
+            $_.CommandLine -match '-EncodedCommand (\S+)' -and [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) -match "Wait-Process -Id $($p.Id) "
+          } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
           taskkill /T /F /PID $p.Id | Out-Null
+          Start-Sleep 2
+          if (-not (Get-VM ci-2-other -ErrorAction SilentlyContinue)) { throw "the other job's machine did not stay" }
           '' | ssh @ssh runner@192.168.77.10 "nohup sh -c 'python3 -m http.server 8000 & sleep 1; sudo ip addr add 192.168.77.20/24 dev eth0; sudo ip addr del 192.168.77.10/24 dev eth0' >/dev/null 2>&1 &"
           Start-Sleep 5
           $served = '' | ssh @ssh runner@192.168.77.20 'curl -s -o /dev/null -w %{http_code} localhost:8000'

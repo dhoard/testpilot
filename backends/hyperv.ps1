@@ -54,11 +54,29 @@ function left($mark) {
   try { $t = $p.StartTime.ToUniversalTime().Ticks } catch { return $false }
   [Math]::Abs($t - $began) -ge 10000000
 }
+# machines lists this host's machines. Hyper-V fails a listing when a
+# machine is removed while it reads, as another slot's may be at any time,
+# so the list is read again, five times at most. Any other error stands.
+function machines {
+  for ($try = 1; ; $try++) {
+    try { return @(Get-VM) }
+    catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound' -or $try -ge 5) { throw } }
+    Start-Sleep -Milliseconds 200
+  }
+}
+# drop turns a machine off and removes it with its disk, and reports whether
+# it did. One that is gone by then is done, as the cleaner of a killed
+# backend may remove it at the same time. Any other error stands.
+function drop($v) {
+  $did = $true
+  try { Stop-VM $v -TurnOff -Force; Remove-VM $v -Force }
+  catch { if (machines | Where-Object Name -eq $v.Name) { throw }; $did = $false }
+  Remove-Item (Join-Path $env:TEMP "$($v.Name).vhdx") -ErrorAction SilentlyContinue
+  $did
+}
 function sweep($pattern, $who) {
-  Get-VM | Where-Object { $_.Name -match $pattern -and (left $_.Notes) } | ForEach-Object {
-    Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
-    Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
-    [Console]::Error.WriteLine("removed the machine $($_.Name), which $who left behind")
+  machines | Where-Object { $_.Name -match $pattern -and (left $_.Notes) } | ForEach-Object {
+    if (drop $_) { [Console]::Error.WriteLine("removed the machine $($_.Name), which $who left behind") }
   }
 }
 $pool = [regex]::Escape(($name -replace '-\d+-[^-]+$', ''))
@@ -121,10 +139,7 @@ try {
     # earlier run of this slot left, by the name it shares with this one. The
     # name must end right after the next word, or it is some other pool's.
     $slot = '^' + [regex]::Escape(($name -replace '-[^-]+$', '-')) + '[^-]+$'
-    Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object {
-      Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
-      Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
-    }
+    machines | Where-Object { $_.Name -match $slot } | ForEach-Object { $null = drop $_ }
     if ($env:TESTPILOT_SWEEP) { sweep "^$pool-\d+-[^-]+$" 'an earlier run of this pool' }
   }
 
@@ -135,6 +150,16 @@ try {
     if (-not (Test-Path $parent)) { throw 'that machine is no longer kept' }
     if ((Get-Item $image).LastWriteTimeUtc -gt (Get-Item (Join-Path $kept "$name.base")).LastWriteTimeUtc) { throw 'IMAGE has been rebuilt since, so that machine is lost' }
   }
+  # Testpilot ends a backend on Windows by killing it with all it started,
+  # as when a pool drains, so the clean up below never runs. A process that
+  # WMI starts is no child of this one, and it removes the machine and its
+  # disk once this backend is gone. A disk that was kept has moved by then.
+  $clean = "Wait-Process -Id $PID -ErrorAction SilentlyContinue; " +
+    "Stop-VM -Name '$($vm -replace "'", "''")' -TurnOff -Force -ErrorAction SilentlyContinue; " +
+    "Remove-VM -Name '$($vm -replace "'", "''")' -Force -ErrorAction SilentlyContinue; " +
+    "Remove-Item -LiteralPath '$($vhd -replace "'", "''")' -ErrorAction SilentlyContinue"
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($clean))
+  $null = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded" }
   New-VHD -Path $vhd -ParentPath $parent -Differencing | Out-Null
   New-VM -Name $vm -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
   Set-VM -Name $vm -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false -Notes (mark)
@@ -197,11 +222,22 @@ try {
   $p.StartInfo.UseShellExecute = $false
   $p.StartInfo.RedirectStandardInput = $true
   $p.StartInfo.RedirectStandardOutput = $keep -gt 0
+  # Windows PowerShell begins a program's input with a BOM when the console
+  # takes UTF-8, as it starts the program, and Bitbucket's runner reads the
+  # first word as its id. So the console takes UTF-8 with no BOM, which is
+  # the same code page.
+  if ([Console]::InputEncoding.GetPreamble().Length) {
+    try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+  }
   [void]$p.Start()
-  $give = $p.StandardInput
+  # The line goes in as bytes, as the writer could begin it with a BOM too.
+  $give = $p.StandardInput.BaseStream
   # A guest command that has ended takes no input, which is no fault here.
-  try { $give.Write($line + [Environment]::NewLine); $give.Flush() } catch { }
-  $passing = [Console]::OpenStandardInput().CopyToAsync($give.BaseStream)
+  # The line ends as on Linux, as a Linux guest would read Windows' CR as
+  # the end of its last word, and a Windows guest reads either.
+  $bytes = [Text.Encoding]::UTF8.GetBytes($line + "`n")
+  try { $give.Write($bytes, 0, $bytes.Length); $give.Flush() } catch { }
+  $passing = [Console]::OpenStandardInput().CopyToAsync($give)
   $script:given = $false
   # pass ends the guest's input once ours has ended.
   function pass { if (-not $script:given -and $passing.IsCompleted) { try { $give.Close() } catch { }; $script:given = $true } }
@@ -236,7 +272,8 @@ try {
     Stop-VM -Name $vm -TurnOff -Force
     Remove-VM -Name $vm -Force
     New-Item -ItemType Directory -Force $kept | Out-Null
-    Move-Item $vhd (Join-Path $kept "$name.vhdx")
+    # A machine kept before under the same name gives way, as with qemu.sh.
+    Move-Item -Force $vhd (Join-Path $kept "$name.vhdx")
     (New-Item -ItemType File -Force (Join-Path $kept "$name.base")).LastWriteTimeUtc = (Get-Item $image).LastWriteTimeUtc
     [Console]::Out.WriteLine('::testpilot:: KEPT=yes')
     Get-ChildItem (Join-Path $kept '*.vhdx') | Sort-Object LastWriteTimeUtc -Descending | Select-Object -Skip $keep | ForEach-Object {

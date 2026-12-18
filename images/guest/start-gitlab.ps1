@@ -12,8 +12,34 @@ function say([string]$Line) { try { [Console]::Out.WriteLine($Line) } catch {} }
 # image is not, so a job runs on the machine, and no word is taken.
 if ($args.Count) { say "start-gitlab.ps1 takes no word, as a Windows machine runs its jobs itself"; exit 1 }
 
+# Windows PowerShell reads nothing of its input that comes after the first
+# line, and .NET's reader would keep what it read ahead. So the input is read
+# with Windows' own ReadFile, a byte at a time, the key's line first and then
+# the pool's answer, with no line longer than a megabyte.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading.Tasks;
+public static class TestpilotInput {
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int which);
+  [DllImport("kernel32.dll")] static extern bool ReadFile(IntPtr file, byte[] into, int most, out int got, IntPtr overlapped);
+  public static string ReadLine() {
+    var line = new List<byte>();
+    var one = new byte[1];
+    int got;
+    while (line.Count < 1048576 && ReadFile(GetStdHandle(-10), one, 1, out got, IntPtr.Zero) && got > 0 && one[0] != 10) {
+      if (one[0] != 13) { line.Add(one[0]); }
+    }
+    return Encoding.UTF8.GetString(line.ToArray());
+  }
+  public static Task<string> ReadLineLater() { return Task.Run(() => ReadLine()); }
+}
+'@
+
 # A later word of the line, which a later service may add, is passed over.
-$words = [Console]::In.ReadLine() -split ' '
+$words = [TestpilotInput]::ReadLine() -split ' '
 $null, $token, $url = $words[0..2]
 # A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
 # the job's cache for its project alone, as S3 does.
@@ -85,7 +111,7 @@ if ($result) {
   say '::testpilot:: ENDED'
   $answer = ''
   try {
-    $read = [Console]::In.ReadLineAsync()
+    $read = [TestpilotInput]::ReadLineLater()
     if ($read.Wait(120000)) { $answer = $read.Result }
   } catch {}
   if (@('Succeeded', 'Failed', 'Canceled', 'Skipped') -cnotcontains $answer) { $answer = $result }

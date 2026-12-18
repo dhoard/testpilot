@@ -25,7 +25,19 @@ function said($s) { Add-Content (Join-Path $env:HV said) $s }
 function Get-VM {
   [CmdletBinding()] param([Parameter(Position = 0)] $Name)
   $all = Get-ChildItem (vms) -File | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
-  if (-not $Name) { return $all }
+  if (-not $Name) {
+    # VANISH is the listing, counted from 1, that a machine removed meanwhile
+    # breaks halfway, as Hyper-V's does, or always for a Hyper-V that is down.
+    $count = Join-Path $env:HV listings
+    $n = [int](Get-Content $count -ErrorAction SilentlyContinue) + 1
+    Set-Content $count $n
+    if ($env:VANISH -eq 'always' -or $env:VANISH -eq "$n") {
+      $all | Select-Object -First 1
+      Write-Error -Category ObjectNotFound "Hyper-V encountered an error trying to access an object on computer 'host' because the object was not found."
+      return
+    }
+    return $all
+  }
   $v = $all | Where-Object Name -eq $Name
   if (-not $v) { Write-Error "Hyper-V was unable to find a virtual machine with name $Name" }
   $v
@@ -70,8 +82,22 @@ function Get-VMNetworkAdapter {
 }
 function Stop-VM {
   [CmdletBinding()] param([Parameter(Position = 0)] $VM, $Name, [switch] $TurnOff, [switch] $Force)
-  $v = Get-VM $(if ($VM) { $VM.Name } else { $Name })
+  $n = if ($VM) { $VM.Name } else { $Name }
+  # GONE is a machine that another removes after it was seen, and REFUSED
+  # one that Hyper-V will not stop.
+  if ($n -eq $env:GONE) { Remove-Item (Join-Path (vms) $n) -ErrorAction SilentlyContinue }
+  if ($n -eq $env:REFUSED) { throw "Hyper-V could not stop $n" }
+  $v = Get-VM $n
   if ($v) { $v.State = 'Off'; save $v }
+}
+# Windows starts a process for WMI that is no child of the caller. Here it
+# runs in a pwsh of its own with this Hyper-V, and outlives the backend.
+function Invoke-CimMethod {
+  [CmdletBinding()] param([Parameter(Position = 0)] $ClassName, $MethodName, $Arguments)
+  $words = $Arguments.CommandLine -split ' '
+  $code = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($words[[array]::IndexOf($words, '-EncodedCommand') + 1]))
+  Set-Content (Join-Path $env:HV cleaner.ps1) (". '$(Join-Path $env:HV fakehv.ps1)'" + [Environment]::NewLine + $code)
+  $null = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $env:HV cleaner.ps1) -PassThru
 }
 function Remove-VM {
   [CmdletBinding()] param([Parameter(Position = 0)] $VM, $Name, [switch] $Force)
@@ -119,6 +145,7 @@ func newHyperV(t *testing.T) *hyperv {
 		os.Mkdir(filepath.Join(dir, d), 0o700)
 	}
 	backend, _ := filepath.Abs("backends/hyperv.ps1")
+	os.WriteFile(filepath.Join(dir, "fakehv.ps1"), []byte(fakeHyperV), 0o600)
 	os.WriteFile(filepath.Join(dir, "fake.ps1"), []byte(fakeHyperV+"\n& '"+backend+"' @args\nexit $LASTEXITCODE\n"), 0o600)
 	os.WriteFile(filepath.Join(dir, "bin", "ssh"), []byte(fakeGuest), 0o755)
 	h := &hyperv{t: t, dir: dir, ps: ps, image: filepath.Join(dir, "image.vhdx"), kept: filepath.Join(dir, "logs", "kept", "linux")}
@@ -229,6 +256,103 @@ func TestHypervSweep(t *testing.T) {
 	}
 	if out, _ := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new002", "TESTPILOT_SWEEP=yes"}, ""); strings.Contains(out, "removed") {
 		t.Errorf("with nothing left the pool said %s", out)
+	}
+}
+
+// A machine that the cleaner of a killed backend removes while a start
+// removes it too is gone, as both want. The start goes on and says nothing
+// of it. A machine that Hyper-V will not stop still fails the start.
+func TestHypervMachineGoneMeanwhile(t *testing.T) {
+	h := newHyperV(t)
+	_, dead, _ := hypervMarks(t, h.ps)
+	h.machine("srv-a.linux-7-left07", dead)
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new000", "TESTPILOT_SWEEP=yes", "GONE=srv-a.linux-7-left07"}, "")
+	if code != 0 || strings.Contains(out, "removed") || h.there() != "" {
+		t.Errorf("a sweep whose machine went meanwhile gave %d and said %s\nand left %s", code, out, h.there())
+	}
+	h.machine("srv-a.linux-0-left00", "")
+	out, code = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new001", "GONE=srv-a.linux-0-left00"}, "")
+	if code != 0 || h.there() != "" {
+		t.Errorf("a slot whose machine went meanwhile gave %d and said %s\nand left %s", code, out, h.there())
+	}
+	h.machine("srv-a.linux-7-left07", dead)
+	out, code = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new002", "TESTPILOT_SWEEP=yes", "REFUSED=srv-a.linux-7-left07"}, "")
+	if code == 0 || !strings.Contains(out, "Hyper-V could not stop srv-a.linux-7-left07") {
+		t.Errorf("a machine that would not stop gave %d and said %s", code, out)
+	}
+}
+
+// A listing of machines that Hyper-V breaks, as a machine went while it
+// read, is read again, in each place that lists. A Hyper-V that is down
+// still fails the start in its own words.
+func TestHypervListingBroken(t *testing.T) {
+	h := newHyperV(t)
+	_, dead, _ := hypervMarks(t, h.ps)
+	for _, c := range []struct {
+		name, vanish, gone string
+		sweep              bool
+	}{
+		{"the slot's own removal", "1", "", false},
+		{"the sweep", "2", "", true},
+		{"the look after a machine went", "3", "srv-a.linux-7-left07", true},
+	} {
+		os.Remove(filepath.Join(h.dir, "listings"))
+		h.machine("srv-a.linux-0-left00", "")
+		h.machine("srv-a.linux-7-left07", dead)
+		env := []string{"TESTPILOT_NAME=srv-a.linux-0-new000", "VANISH=" + c.vanish, "GONE=" + c.gone}
+		if c.sweep {
+			env = append(env, "TESTPILOT_SWEEP=yes")
+		}
+		out, code := h.run(env, "")
+		left := "srv-a.linux-7-left07 srv-a.linux-7-left07.vhdx"
+		if c.sweep {
+			left = ""
+		}
+		if code != 0 || h.there() != left {
+			t.Errorf("%s with a broken listing gave %d and said %s\nand left %s", c.name, code, out, h.there())
+		}
+		for _, m := range []string{"srv-a.linux-7-left07", "srv-a.linux-7-left07.vhdx"} {
+			os.Remove(filepath.Join(h.dir, "vm", m))
+			os.Remove(filepath.Join(h.dir, "temp", m))
+		}
+	}
+	os.Remove(filepath.Join(h.dir, "listings"))
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new001", "VANISH=always"}, "")
+	tries, _ := os.ReadFile(filepath.Join(h.dir, "listings"))
+	if code == 0 || !strings.Contains(out, "because the object was not found") || strings.TrimSpace(string(tries)) != "5" {
+		t.Errorf("a Hyper-V that is down gave %d after %s listings and said %s", code, tries, out)
+	}
+}
+
+// A failed job whose name was kept before, as when a name comes again, is
+// kept in place of the old one. A step after the job that fails ends the
+// backend with words and an exit, and no wait.
+func TestHypervKeepsOverSameName(t *testing.T) {
+	h := newHyperV(t)
+	run := func(env ...string) (string, int) {
+		cmd := h.cmd(append([]string{"TESTPILOT_NAME=srv-a.linux-0-same00", "RESULT=Failed", "KEEP_FAILED=1"}, env...))
+		cmd.Stdin = strings.NewReader("")
+		done := time.AfterFunc(60*time.Second, func() { cmd.Process.Kill() })
+		defer done.Stop()
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := run(); code != 0 || !strings.Contains(out, "::testpilot:: KEPT=yes") {
+		t.Fatalf("the first job gave %d and said %s", code, out)
+	}
+	disk := filepath.Join(h.kept, "srv-a.linux-0-same00.vhdx")
+	os.WriteFile(disk, []byte("the old one"), 0o600)
+	out, code := run()
+	if b, _ := os.ReadFile(disk); code != 0 || !strings.Contains(out, "::testpilot:: KEPT=yes") || string(b) == "the old one" || h.there() != "" {
+		t.Errorf("a job kept over its name's old disk gave %d and said %s\nand kept %q, and left %q", code, out, b, h.there())
+	}
+	// A kept folder that cannot be written fails the backend at once.
+	os.Chmod(h.kept, 0o500)
+	defer os.Chmod(h.kept, 0o700)
+	start := time.Now()
+	out, code = run()
+	if code == 0 || strings.Contains(out, "KEPT=yes") || time.Since(start) > 50*time.Second {
+		t.Errorf("a job that could not be kept gave %d after %v and said %s", code, time.Since(start), out)
 	}
 }
 
@@ -470,5 +594,80 @@ func TestHypervKeepsByTheResult(t *testing.T) {
 		if strings.Contains(out, "KEPT=yes") != (told == "Failed") {
 			t.Errorf("a job that printed %s and was told %s gave\n%s", printed, told, out)
 		}
+	}
+}
+
+// The key goes to the guest on a line that ends as on Linux. Windows'
+// NewLine is CR LF, and a Linux guest's read keeps the CR in the key's last
+// word, so that Forgejo's runner refused its label and no job ran. pwsh on
+// Linux has LF for NewLine, so the script itself is read.
+func TestHypervKeyLineEndsWithLF(t *testing.T) {
+	b, err := os.ReadFile("backends/hyperv.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := regexp.MustCompile(`GetBytes\(\$line \+ ([^)]*)\)`).FindStringSubmatch(string(b))
+	if write == nil || write[1] != "\"`n\"" {
+		t.Errorf("hyperv.ps1 ends the key's line with %q", write)
+	}
+	h := newHyperV(t)
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-lf0000", "GUEST_CMD=od -c"}, "")
+	if code != 0 || strings.Contains(out, `\r`) || !strings.Contains(out, `k  \n`) {
+		t.Errorf("the guest read\n%s", out)
+	}
+}
+
+// Windows PowerShell's writer to a program's input begins with a BOM when the
+// console takes UTF-8, as under GitHub's runner, and Bitbucket's runner then
+// reads its id with the BOM in front. The writer is made as the program
+// starts, and puts its BOM in at once, so the console's encoding is set to
+// one with no BOM before ssh starts. And the line goes to ssh as bytes.
+func TestHypervKeyLineHasNoBOM(t *testing.T) {
+	b, err := os.ReadFile("backends/hyperv.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := regexp.MustCompile(`\[Console\]::InputEncoding = New-Object Text\.UTF8Encoding \$false`).FindIndex(b)
+	start := regexp.MustCompile(`\[void\]\$p\.Start\(\)`).FindIndex(b)
+	if set == nil || start == nil || set[0] > start[0] {
+		t.Error("hyperv.ps1 starts ssh while the console's encoding may begin its input with a BOM")
+	}
+	if regexp.MustCompile(`\$p\.StandardInput(\s|$|[^.]|\.[^B])`).Match(b) {
+		t.Error("hyperv.ps1 writes the key's line through the writer of the guest's input")
+	}
+	if !regexp.MustCompile(`\[Text\.Encoding\]::UTF8\.GetBytes\(\$line `).Match(b) {
+		t.Error("hyperv.ps1 does not give the key's line as bytes")
+	}
+}
+
+// Testpilot ends a backend on Windows by killing it with all it started, as
+// when a pool drains, so its own clean up never runs. A machine must not be
+// left running, so it is removed with its disk once the backend is gone.
+func TestHypervKilledLeavesNoMachine(t *testing.T) {
+	h := newHyperV(t)
+	cmd := h.cmd([]string{"TESTPILOT_NAME=srv-a.linux-0-killed", "GUEST_CMD=sleep 20"})
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	running := func() bool {
+		b, _ := os.ReadFile(filepath.Join(h.dir, "vm", "srv-a.linux-0-killed"))
+		return strings.Contains(string(b), "Running")
+	}
+	for i := 0; i < 300 && !running(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !running() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatalf("the machine never ran, there is %s", h.there())
+	}
+	time.Sleep(time.Second)
+	cmd.Process.Kill()
+	cmd.Wait()
+	for i := 0; i < 300 && h.there() != ""; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := h.there(); got != "" {
+		t.Errorf("after the backend was killed there is %s", got)
 	}
 }

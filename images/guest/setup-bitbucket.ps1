@@ -31,7 +31,10 @@ $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 [Environment]::SetEnvironmentVariable('Path', "$path;$bin", 'Machine')
 
 # Bitbucket's runner writes each step as a script and has PowerShell run it.
-Set-ExecutionPolicy RemoteSigned -Scope LocalMachine -Force
+# Run with -ExecutionPolicy Bypass, as above, PowerShell sets the policy and
+# then says that this process's own Bypass overrides it, which is no fault.
+try { Set-ExecutionPolicy RemoteSigned -Scope LocalMachine -Force }
+catch { if ($_.FullyQualifiedErrorId -notlike 'ExecutionPolicyOverride*') { throw } }
 New-Item -ItemType Directory -Force C:\testpilot | Out-Null
 Copy-Item "$PSScriptRoot\start-bitbucket.ps1" C:\testpilot\
 Write-Host "Done. Shut the guest down and use its disk as the image."

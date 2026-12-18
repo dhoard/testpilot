@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -359,4 +360,85 @@ func serviceScript(t *testing.T, name string) string {
 	run := filepath.Join(t.TempDir(), name+".ps1")
 	os.WriteFile(run, []byte("#!/bin/sh\nexec "+pwsh+" -NoProfile -NonInteractive -File "+here+".ps1 \"$@\"\n"), 0o755)
 	return run
+}
+
+// The help runs a guest's setup with -ExecutionPolicy Bypass. Then
+// Set-ExecutionPolicy sets the machine's policy and fails all the same, as
+// the process's own Bypass overrides it, and a script that stops on errors
+// would end there, before it puts the start script in place.
+func TestGuestSetupSetsPolicyUnderBypass(t *testing.T) {
+	scripts, _ := filepath.Glob(filepath.Join("images", "guest", "*.ps1"))
+	for _, script := range scripts {
+		b, err := os.ReadFile(script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(b), "\n")
+		for i, line := range lines {
+			if !strings.Contains(line, "Set-ExecutionPolicy") || strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			if !strings.HasPrefix(strings.TrimSpace(line), "try {") || i+1 >= len(lines) || !strings.Contains(lines[i+1], "'ExecutionPolicyOverride*'") {
+				t.Errorf("%s:%d sets the policy where an override stops the script\n%s", script, i+1, line)
+			}
+		}
+	}
+}
+
+// PowerShell 7.7 comes for Windows as a zip and a bundle for the Store, with
+// no installer, so setup-gitlab.ps1 must find a file that its releases have.
+// Windows PowerShell reads nothing of its input that comes after the first
+// line, as .NET Framework's reader of a pipe waits on, once the line was
+// read. So start-bitbucket.ps1 would wait for the pool's word after its step
+// forever, and Bitbucket would never hear that the step ended. It waits for
+// the end of its input with Windows' own ReadFile.
+// start-gitlab.ps1 reads the pool's answer, after its first line, which
+// .NET's reader would never give under Windows PowerShell, and a canceled job
+// would stand as failed. And the reader would keep an answer that came with
+// the first line. So all of its input is read with Windows' own ReadFile.
+func TestStartGitLabHearsTheAnswer(t *testing.T) {
+	b, err := os.ReadFile("images/guest/start-gitlab.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`\[Console\]::In\.`).Match(b) {
+		t.Error("start-gitlab.ps1 reads its input with .NET's reader")
+	}
+	if !regexp.MustCompile(`ReadFile\(GetStdHandle\(-10\), `).Match(b) || !regexp.MustCompile(`\$read = \[TestpilotInput\]::ReadLineLater\(\)`).Match(b) {
+		t.Error("start-gitlab.ps1 does not read the answer with ReadFile")
+	}
+}
+
+func TestStartBitbucketHearsItsInputEnd(t *testing.T) {
+	b, err := os.ReadFile("images/guest/start-bitbucket.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if regexp.MustCompile(`\[Console\]::In\.ReadToEnd\(\)`).Match(b) {
+		t.Error("start-bitbucket.ps1 waits for the end of its input with .NET's reader")
+	}
+	if !regexp.MustCompile(`ReadFile\(\$in, `).Match(b) || !regexp.MustCompile(`\$in = \[Testpilot\.Input\]::GetStdHandle\(-10\)`).Match(b) {
+		t.Error("start-bitbucket.ps1 does not read its input with ReadFile")
+	}
+}
+
+func TestSetupGitLabFindsPowerShell(t *testing.T) {
+	b, err := os.ReadFile("images/guest/setup-gitlab.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`gitHubAsset PowerShell/PowerShell "([^"]+)"`).FindSubmatch(b)
+	if m == nil {
+		t.Fatal("setup-gitlab.ps1 asks PowerShell's releases for no file")
+	}
+	for _, arch := range []string{"x64", "arm64"} {
+		pattern := strings.Replace(string(m[1]), `$(if ($arm) { 'arm64' } else { 'x64' })`, arch, 1)
+		re, err := regexp.Compile("(?i)" + pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if name := "PowerShell-7.7.1-win-" + arch + ".zip"; !re.MatchString(name) {
+			t.Errorf("setup-gitlab.ps1 looks for %s, and 7.7.1 has %s", pattern, name)
+		}
+	}
 }

@@ -10,13 +10,18 @@ $ProgressPreference = 'SilentlyContinue'
 & "$PSScriptRoot\setup-git.ps1"
 $arm = $env:PROCESSOR_ARCHITECTURE -eq 'ARM64'
 
+# PowerShell 7.7 comes for Windows as a zip, with no installer, so it goes
+# where the installer put it, on the path of every program.
 if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
-  $file = gitHubAsset PowerShell/PowerShell "^PowerShell-[0-9.]+-win-$(if ($arm) { 'arm64' } else { 'x64' })\.msi$"
-  $msi = "$env:TEMP\pwsh.msi"
-  checked $msi $file.Sum $file.Url
-  $p = Start-Process msiexec.exe -ArgumentList '/i', $msi, '/quiet', '/norestart', 'ADD_PATH=1' -Wait -PassThru
-  Remove-Item $msi
-  if ($p.ExitCode -notin 0, 3010) { throw "PowerShell 7 did not install, and msiexec ended with $($p.ExitCode)" }
+  $file = gitHubAsset PowerShell/PowerShell "^PowerShell-[0-9.]+-win-$(if ($arm) { 'arm64' } else { 'x64' })\.zip$"
+  $zip = "$env:TEMP\pwsh.zip"
+  checked $zip $file.Sum $file.Url
+  $to = "$env:ProgramFiles\PowerShell\7"
+  Expand-Archive $zip $to -Force
+  Remove-Item $zip
+  if (-not (Test-Path "$to\pwsh.exe")) { throw "PowerShell 7 did not unpack to $to" }
+  $path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  if (($path -split ';') -notcontains $to) { [Environment]::SetEnvironmentVariable('Path', "$path;$to", 'Machine') }
 }
 
 # GitLab serves it from one bucket, which S3 answers for at two addresses,
