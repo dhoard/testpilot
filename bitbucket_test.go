@@ -591,6 +591,11 @@ say "Shutdown completed"
 // guest runs start-bitbucket in an image whose java plays a part. It returns
 // what was printed, and reads what the java noted.
 func guest(t *testing.T, play, key string, stdin string) (out string, err error, noted func(string) string) {
+	return guestWith(t, play, key, stdin)
+}
+
+// guestWith is guest with more of the environment.
+func guestWith(t *testing.T, play, key string, stdin string, env ...string) (out string, err error, noted func(string) string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the scripts need bash")
 	}
@@ -599,6 +604,7 @@ func guest(t *testing.T, play, key string, stdin string) (out string, err error,
 	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
 	cmd := exec.CommandContext(t.Context(), "bash", "images/guest/start-bitbucket")
 	cmd.Env = []string{"HOME=" + home, "SHELL=" + os.Getenv("SHELL"), "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	// A java that start-bitbucket ended can leave a command of its own, such
 	// as the mkdir of its clone, still writing in home. So all of them go,
@@ -661,6 +667,20 @@ func TestStartBitbucket(t *testing.T) {
 	// A step that was over before it began prints less.
 	if out, err, noted := guest(t, "skipped", key, ""); err != nil || noted("told") != "Setting runner state to not executing step." || strings.Count(out, "Executing step.") != 1 {
 		t.Errorf("a step that was skipped gave %v, and the runner was told to stop after %q\n%s", err, noted("told"), out)
+	}
+}
+
+// A hook that ends a job, as GitHub's runner runs one, runs on the step's
+// clone once its own work is over, on Linux and on a Mac alike, and one that
+// fails fails nothing.
+func TestStartBitbucketEndedHook(t *testing.T) {
+	dir := t.TempDir()
+	hook := filepath.Join(dir, "hook")
+	os.WriteFile(hook, []byte("#!/bin/sh\necho \"hook at ${GITHUB_WORKSPACE##*/bitbucket-runner/}\" > "+filepath.Join(dir, "ran")+"\nls \"$GITHUB_WORKSPACE/.git\" >> "+filepath.Join(dir, "ran")+"\nexit 3\n"), 0o700)
+	out, err, noted := guestWith(t, "passed", "u-1 id-1 sec-1 w-w r-r", "", "ACTIONS_RUNNER_HOOK_JOB_COMPLETED="+hook)
+	ran, _ := os.ReadFile(filepath.Join(dir, "ran"))
+	if err != nil || !strings.Contains(string(ran), "/u-1/build\nconfig\n") || !strings.Contains(out, "\nJob completed with result: Succeeded\n") || noted("told") != "Updating step progress to PARSING_TEST_RESULTS." {
+		t.Errorf("it gave %v, the hook said %q\n%s", err, ran, out)
 	}
 }
 
@@ -773,5 +793,30 @@ func TestStartBitbucketOutlivesItsWatcher(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(home, "told"))
 	if told := strings.TrimSpace(string(b)); told != "Updating step progress to PARSING_TEST_RESULTS." {
 		t.Errorf("the runner was told to stop after %q, so its step was cut short", told)
+	}
+}
+
+// A pool of Windows or macOS machines, which its LABELS say, has Bitbucket's
+// runner of that system, whose label a step asks for. Any other pool has the
+// Linux Shell one, as before.
+func TestBitbucketRunsOn(t *testing.T) {
+	for _, c := range []struct{ setting, want string }{
+		{"LABELS=macos,arm64", "self.hosted macos arm64"},
+		{"LABELS=Windows x64", "self.hosted windows x64"},
+		{"GUEST_CMD=powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-bitbucket.ps1", "self.hosted windows"},
+		{"LABELS=x64,macos-15", "self.hosted linux.shell x64"},
+		{"LABELS=", "self.hosted linux.shell"},
+	} {
+		b := newBitbucket(t, "workspaces/acme")
+		s := bbScript(t, b)
+		s.env = append(s.env, c.setting)
+		// The pool gives its runners the labels in LABELS, and more.
+		labels := []string{"self-hosted"}
+		if l, ok := strings.CutPrefix(c.setting, "LABELS="); ok {
+			labels = append(labels, strings.FieldsFunc(l, func(r rune) bool { return r == ',' || r == ' ' })...)
+		}
+		if _, err := s.Start(t.Context(), "srv-a-mac-0-abc123", labels); err != nil || b.labels() != c.want {
+			t.Errorf("with %s the runner has %s, %v, want %s", c.setting, b.labels(), err, c.want)
+		}
 	}
 }
