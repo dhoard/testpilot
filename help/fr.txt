@@ -1303,7 +1303,7 @@ vos machines, ou téléchargez-le dans la même étape.
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
     export PATH=$PATH:$PWD/testpilot-linux-amd64
 
-== f75ddec7 agents
+== 80fdab51 agents
 Les agents et les personnes peuvent tester leur travail avant de le
 pousser. testpilot try copie le dossier où vous êtes vers une machine
 neuve, y lance une commande, puis supprime la machine.
@@ -1313,7 +1313,7 @@ testpilot help setup. Vous pouvez sauter la connexion à GitHub.
 
     testpilot try pools/linux.env make test
 
-Il sort comme la commande. Les fichiers que git ignore ne sont pas
+Il se termine comme la commande. Les fichiers que git ignore ne sont pas
 copiés, et votre dossier n'est pas modifié. JOB_TIMEOUT est le temps
 maximal qu'il peut prendre.
 
@@ -1325,12 +1325,12 @@ pour garder ce qu'elle contient.
 
 En cas d'échec
 
-Quand l'échec vient de Testpilot lui-même, il sort avec 125 et dit
+Quand l'échec vient de Testpilot lui-même, il se termine avec 125 et dit
 pourquoi, par exemple un hôte sans mémoire libre, une machine qui ne
 démarre pas, un dossier qui n'est pas dans git, ou une commande qui
-dépasse JOB_TIMEOUT. Une commande qui sort elle-même avec 125 a le même
-aspect. Peu le font, et celles qui le font, comme timeout et docker run,
-signifient aussi que rien n'a été testé.
+dépasse JOB_TIMEOUT. Une commande qui se termine elle-même avec 125 a le
+même aspect. Peu le font, et celles qui le font, comme timeout et docker
+run, signifient aussi que rien n'a été testé.
 
 Le dire à un agent
 
@@ -1343,7 +1343,7 @@ Plusieurs à la fois
 
 Avec docker.sh, les agents peuvent essayer autant de choses à la fois
 que l'hôte a de place. Avec qemu.sh, chaque pool essaie une seule chose
-à la fois. hyperv.ps1 ne prend pas en charge testpilot try.
+à la fois.
 
 N'importe quel système
 
@@ -1364,12 +1364,17 @@ Vous n'avez pas besoin de lancer le pool.
 Rester en sécurité
 
 La commande voit les fichiers que vous envoyez, et rien d'autre de chez
-vous. Avec docker.sh, elle a le même réseau que les jobs du pool.
+vous. Avec docker.sh et hyperv.ps1, elle a le même réseau que les jobs
+du pool.
 
 Avec qemu.sh sous Linux, le pare-feu reconnaît une machine à
 l'utilisateur qui l'a démarrée. Il ne tient donc la commande à l'écart
 de l'hôte et de votre réseau local que si l'utilisateur de Testpilot la
 lance, et seulement une fois qu'un pool a démarré et chargé le pare-feu.
+
+Avec hyperv.ps1, chaque machine a ses propres règles qui tiennent la
+commande à l'écart de l'hôte et de votre réseau local, quel que soit
+celui qui la lance.
 
 L'agent lui-même tourne hors de la machine, sous l'utilisateur qui l'a
 lancé. Quiconque peut utiliser Docker contrôle tout l'hôte, donc

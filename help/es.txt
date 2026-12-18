@@ -1272,7 +1272,7 @@ tus máquinas, o descárgalo en el mismo paso.
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
     export PATH=$PATH:$PWD/testpilot-linux-amd64
 
-== f75ddec7 agents
+== 80fdab51 agents
 Los agentes y las personas pueden probar su trabajo antes de hacer push.
 testpilot try copia la carpeta en la que estás a una máquina nueva,
 ejecuta ahí un comando y elimina la máquina.
@@ -1311,7 +1311,6 @@ Muchos a la vez
 
 Con docker.sh, los agentes pueden probar a la vez tantas cosas como
 quepan en el anfitrión. Con qemu.sh, cada pool prueba una cosa a la vez.
-hyperv.ps1 no admite testpilot try.
 
 Cualquier sistema
 
@@ -1332,12 +1331,16 @@ que ejecutes el pool.
 Seguridad
 
 El comando ve los archivos que envías y nada más de lo tuyo. Con
-docker.sh, tiene la misma red que las tareas del pool.
+docker.sh y hyperv.ps1, tiene la misma red que las tareas del pool.
 
 Con qemu.sh en Linux, el firewall reconoce una máquina por el usuario
 que la inició. Así que solo mantiene el comando fuera del anfitrión y de
 tu red local cuando lo ejecuta el usuario propio de Testpilot, y solo
 después de que un pool arrancó y cargó el firewall.
+
+Con hyperv.ps1, cada máquina tiene reglas propias que mantienen el
+comando fuera del anfitrión y de tu red local, sin importar quién lo
+ejecute.
 
 El agente en sí se ejecuta fuera de la máquina, con el usuario que lo
 inició. Quien pueda usar Docker controla todo el anfitrión, así que
