@@ -45,7 +45,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     testpilot setup github my-org    GitHub に接続する
     testpilot run file...            プールを起動する
     testpilot try file command       専用のマシンでコマンドを実行する
-    testpilot split 2/4 command      テストを4分割した1つを実行する
+    testpilot split 2/4 command      テストを4つのパートに分割し、1つを実行する
     testpilot check file...          設定と接続を確認する
     testpilot check --boot file...   マシンも1台起動して確認する
     testpilot config [file...]       すべての設定を表示する
@@ -79,7 +79,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     labels     プールが受け取るジョブを選ぶ
     logs       何が実行されたかを見る
     security   マシンを安全に保つしくみ
-    split      遅いテストを複数のマシンに分ける
+    split      遅いテストを複数のマシンに分割する
     agents     AIエージェントに自分の作業をテストさせる
     badge      テストの結果を見せる
     cloud      Testpilot Cloudで、ご自身のクラウドアカウントで実行する
