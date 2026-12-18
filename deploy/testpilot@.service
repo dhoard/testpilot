@@ -13,6 +13,13 @@ WorkingDirectory=/var/lib/testpilot
 Environment=TMPDIR=/var/lib/testpilot/tmp
 ExecStartPre=+/usr/bin/install -d -o testpilot -g testpilot /var/lib/testpilot/tmp
 ExecStartPre=+/usr/sbin/nft -f /opt/testpilot/testpilot.nft
+# The firewall is told the networks of this host's own IPv4 addresses, as
+# the kernel has them. A default route with no gateway is none of them.
+# The largest goes first, as an older nft refuses one that holds another.
+ExecStartPre=-+/bin/sh -c 'ip -4 route show proto kernel scope link | cut -d" " -f1 | grep -v default | sed "s|^[^/]*$$|&/32|" | sort -t/ -k2,2n | while read -r n; do nft add element inet testpilot links4 "{ $$n }"; done'
+# The firewall learns this host's resolvers from what its other programs
+# ask, so root asks once, for a name that no resolver has kept.
+ExecStartPre=-+/usr/bin/timeout 5 /bin/sh -c 'getent hosts "$$(date +%%s%%N).test" >/dev/null'
 ExecStart=/usr/local/bin/testpilot run /etc/testpilot/host.env /etc/testpilot/pools/%i.env
 Restart=always
 RestartSec=10

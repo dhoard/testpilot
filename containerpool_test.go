@@ -73,7 +73,7 @@ func TestServiceImageStarts(t *testing.T) {
 // image with a Podman in it, which gives the start script the word docker,
 // and the four words that the help names, in its pool file.
 func TestPodmanInsideImage(t *testing.T) {
-	const words = `--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=ALL`
+	const words = `--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/*`
 	b, _ := os.ReadFile("images/linux/podman.Dockerfile")
 	image := string(b)
 	for _, line := range []string{"ARG IMAGE\nFROM ${IMAGE}\n", " podman fuse-overlayfs slirp4netns uidmap netavark aardvark-dns iptables ", "\nUSER runner\n", "\nCMD [\"docker\"]\n"} {
@@ -82,11 +82,13 @@ func TestPodmanInsideImage(t *testing.T) {
 		}
 	}
 	// The runner's user is given every other user of the pool's container,
-	// whatever its own number is.
+	// whatever its own number is. The container's users end at 65,535 when
+	// it has users of its own, as podman.sh gives it, so the last range
+	// ends there and not one further.
 	if runtime.GOOS != "windows" {
-		for u, want := range map[string]string{"1000": "runner:1:999\nrunner:1001:64536\n", "1001": "runner:1:1000\nrunner:1002:64535\n"} {
-			out, err := exec.Command("bash", "-c", `u=$1; printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65536 - u))"`, "_", u).Output()
-			if err != nil || string(out) != want || !strings.Contains(image, `printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65536 - u))"`) {
+		for u, want := range map[string]string{"1000": "runner:1:999\nrunner:1001:64535\n", "1001": "runner:1:1000\nrunner:1002:64534\n"} {
+			out, err := exec.Command("bash", "-c", `u=$1; printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65535 - u))"`, "_", u).Output()
+			if err != nil || string(out) != want || !strings.Contains(image, `printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65535 - u))"`) {
 				t.Errorf("for the user %s the ranges are %q, %v", u, out, err)
 			}
 		}

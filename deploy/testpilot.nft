@@ -3,11 +3,16 @@
 # reach the internet and nothing else. testpilot@.service loads it whenever a
 # pool starts. Containers are known by their bridge, tp0. QEMU guests are known
 # by their owner, because user mode networking runs inside the qemu process as
-# the testpilot user.
+# the testpilot user, and so are the jobs of rootless Podman.
 
 define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
 # fec0::/10 was site-local, and some networks and QEMU still use it.
 define private6 = { fc00::/7, fe80::/10, fec0::/10 }
+# Where devices nearby answer whoever asks. mDNS, LLMNR and their like at
+# 224.0.0.x, SLP at 224.0.1.x, SSDP and WS-Discovery, and broadcast. Any
+# other group is left alone, as a person may join QEMU guests by one.
+define discovery4 = { 224.0.0.0/23, 239.255.255.250, 255.255.255.255 }
+define discovery6 = { ff02::/16, ff05::/16 }
 
 # Jobs in containers stay away from each other too.
 table bridge testpilot
@@ -22,25 +27,75 @@ table bridge testpilot {
 table inet testpilot
 delete table inet testpilot
 table inet testpilot {
+  # The networks this host is on with a public IPv6 address, where a neighbour
+  # looks like the internet. Each is the first half of an address that this
+  # host speaks from, so it follows the host when its addresses change.
+  set links6 { type ipv6_addr; flags dynamic,timeout; timeout 1d; size 256; }
+  # The networks of this host's own IPv4 addresses, where a neighbour with a
+  # public address looks like the internet, as on a rented server.
+  # testpilot@.service fills it as a pool starts.
+  set links4 { type ipv4_addr; flags interval; auto-merge; }
+  # This host's own resolvers, which are the addresses of a local network, or
+  # of its own, that its other programs ask on port 53.
+  set resolvers4 { type ipv4_addr; flags dynamic,timeout; timeout 2d; size 64; }
+  set resolvers6 { type ipv6_addr; flags dynamic,timeout; timeout 2d; size 64; }
+  # Holds port 53 once any of them has asked. Until then nothing is known of
+  # the resolvers, and a job may ask any address, so that it can resolve.
+  set asked { type inet_service; flags dynamic,timeout; timeout 1d; size 2; }
+
+  # What this host's other programs ask on port 53. A question to a resolver
+  # on loopback shows nothing, as that one asks the next in its own time.
+  chain learn {
+    ip daddr 127.0.0.0/8 return
+    ip6 daddr ::1 return
+    update @asked { th dport }
+    ip daddr $private4 update @resolvers4 { ip daddr }
+    ip daddr @links4 update @resolvers4 { ip daddr }
+    fib daddr type local update @resolvers4 { ip daddr }
+    ip6 daddr $private6 update @resolvers6 { ip6 daddr }
+    ip6 daddr & ffff:ffff:ffff:ffff:: @links6 update @resolvers6 { ip6 daddr }
+    fib daddr type local update @resolvers6 { ip6 daddr }
+  }
+  # What a job asks on port 53. Any other address goes on to the rules for
+  # every port, so a resolver on the internet is reached as before.
+  chain dns {
+    ip daddr 127.0.0.0/8 accept
+    ip6 daddr ::1 accept
+    ip daddr @resolvers4 accept
+    ip6 daddr @resolvers6 accept
+    th dport != @asked accept
+  }
   chain forward {
     type filter hook forward priority filter - 10; policy accept;
-    iifname "tp0" meta l4proto { tcp, udp } th dport 53 accept
+    iifname "tp0" meta l4proto { tcp, udp } th dport 53 jump dns
     iifname "tp0" ip daddr $private4 drop
     iifname "tp0" ip6 daddr $private6 drop
+    iifname "tp0" ip daddr @links4 drop
+    iifname "tp0" ip6 daddr & ffff:ffff:ffff:ffff:: @links6 drop
   }
   chain input {
     type filter hook input priority filter - 10; policy accept;
-    iifname "tp0" meta l4proto { tcp, udp } th dport 53 accept
+    iifname "tp0" meta l4proto { tcp, udp } th dport 53 jump dns
     iifname "tp0" drop
   }
+  # Only what the user testpilot sends goes to the rules for jobs. What the
+  # kernel sends of its own, as when it answers a neighbour, has no user.
   chain output {
     type filter hook output priority filter - 10; policy accept;
-    meta skuid != "testpilot" accept
+    ip6 saddr 2000::/3 ct state new update @links6 { ip6 saddr & ffff:ffff:ffff:ffff:: }
+    meta skuid "testpilot" goto job
+    meta l4proto { tcp, udp } th dport 53 jump learn
+  }
+  chain job {
     ct state established,related accept
-    meta l4proto { tcp, udp } th dport 53 accept
+    meta l4proto { tcp, udp } th dport 53 jump dns
     ip daddr 127.0.0.0/8 tcp dport 2200-2999 accept   # testpilot reaching guest sshd
     fib daddr type local drop   # every address this host has
     ip daddr $private4 drop
     ip6 daddr $private6 drop
+    ip daddr @links4 drop
+    ip6 daddr & ffff:ffff:ffff:ffff:: @links6 drop
+    ip daddr $discovery4 drop
+    ip6 daddr $discovery6 drop
   }
 }
