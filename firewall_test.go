@@ -17,7 +17,7 @@ func TestFirewallRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	var private []netip.Prefix
-	for _, m := range regexp.MustCompile(`(?m)^define (?:private|discovery)[46] = \{(.*)\}`).FindAllStringSubmatch(string(rules), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^define (?:private|multicast)[46] = \{(.*)\}`).FindAllStringSubmatch(string(rules), -1) {
 		for _, p := range strings.Split(m[1], ",") {
 			if p = strings.TrimSpace(p); !strings.Contains(p, "/") {
 				p += map[bool]string{true: "/128", false: "/32"}[strings.Contains(p, ":")]
@@ -36,17 +36,23 @@ func TestFirewallRanges(t *testing.T) {
 	for _, addr := range []string{"10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.1", "100.64.0.1", "100.100.100.200",
 		"169.254.169.254", "fd00:ec2::254", "fd12:3456::1", "fe80::1", "fec0::2", "fec0:77::2", "feff::1",
 		// where devices nearby answer whoever asks, by mDNS, LLMNR, SLP, SSDP and broadcast
-		"224.0.0.251", "224.0.0.252", "224.0.1.22", "239.255.255.250", "255.255.255.255", "ff02::fb", "ff02::1", "ff02::1:3", "ff05::c"} {
+		"224.0.0.251", "224.0.0.252", "224.0.1.22", "239.255.255.250", "255.255.255.255", "ff02::fb", "ff02::1", "ff02::1:3", "ff05::c",
+		// and every other group, where a device may listen too, until a person names one
+		"230.0.0.1", "239.192.0.1", "238.255.255.255", "ff0e::1", "ff12::1"} {
 		if !dropped(addr) {
 			t.Errorf("a job could reach %s", addr)
 		}
 	}
-	for _, addr := range []string{"1.1.1.1", "172.32.0.1", "100.128.0.1", "140.82.112.3", "2606:4700:4700::1111", "2001:db8::1",
-		// groups that a person may join QEMU guests by
-		"230.0.0.1", "239.192.0.1", "ff0e::1"} {
+	for _, addr := range []string{"1.1.1.1", "172.32.0.1", "100.128.0.1", "140.82.112.3", "223.255.255.254", "2606:4700:4700::1111", "2001:db8::1"} {
 		if dropped(addr) {
 			t.Errorf("a job could not reach %s", addr)
 		}
+	}
+	// A person names a group for QEMU guests by a line that the help shows,
+	// which goes above the private addresses and so above these.
+	job := nftChain(t, "job")
+	if place(t, job, "ip daddr $multicast4 drop") < place(t, job, "ip daddr $private4 drop") || place(t, job, "ip6 daddr $multicast6 drop") < 0 {
+		t.Error("a person's line for a group would not come before the rule that drops multicast")
 	}
 }
 

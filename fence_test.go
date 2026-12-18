@@ -197,7 +197,8 @@ func TestQemuFenced(t *testing.T) {
 
 // Every rule of the fence is for QEMU's group alone, and a connection to a
 // local address is cut only as it begins. Port 53 passes to the resolvers
-// in the table that the daemon fills, and to no address besides.
+// in the table that the daemon fills, and to no address besides. The help
+// shows the line that lets a service through.
 func TestFenceRules(t *testing.T) {
 	b, err := os.ReadFile("deploy/testpilot.pf")
 	if err != nil {

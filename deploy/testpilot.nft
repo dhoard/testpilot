@@ -8,11 +8,12 @@
 define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
 # fec0::/10 was site-local, and some networks and QEMU still use it.
 define private6 = { fc00::/7, fe80::/10, fec0::/10 }
-# Where devices nearby answer whoever asks. mDNS, LLMNR and their like at
-# 224.0.0.x, SLP at 224.0.1.x, SSDP and WS-Discovery, and broadcast. Any
-# other group is left alone, as a person may join QEMU guests by one.
-define discovery4 = { 224.0.0.0/23, 239.255.255.250, 255.255.255.255 }
-define discovery6 = { ff02::/16, ff05::/16 }
+# A job sends to no multicast group and no broadcast, where devices nearby
+# answer whoever asks, as by mDNS and SSDP. A group by which a person joins
+# QEMU guests is named by a line of its own in the chain job, above the
+# rules that drop private4, as testpilot help services shows.
+define multicast4 = { 224.0.0.0/4, 255.255.255.255 }
+define multicast6 = { ff00::/8 }
 
 # Jobs in containers stay away from each other too.
 table bridge testpilot
@@ -95,7 +96,7 @@ table inet testpilot {
     ip6 daddr $private6 drop
     ip daddr @links4 drop
     ip6 daddr & ffff:ffff:ffff:ffff:: @links6 drop
-    ip daddr $discovery4 drop
-    ip6 daddr $discovery6 drop
+    ip daddr $multicast4 drop
+    ip6 daddr $multicast6 drop
   }
 }
