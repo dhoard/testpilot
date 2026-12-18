@@ -66,6 +66,23 @@ func pretend(play string) int {
 	return 0
 }
 
+// pretender puts this test program in dir as the program named name, which
+// does as TESTPILOT_PRETEND says when that is set. It runs on every system,
+// where a shell script would not run on Windows.
+func pretender(t *testing.T, dir, name string) {
+	self, _ := os.Executable()
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // windowsGuest makes a folder with this test program as the runner named
 // program, and a command that runs script from images/guest in Windows
 // PowerShell there, as a pool's GUEST_CMD does.
@@ -74,12 +91,7 @@ func windowsGuest(t *testing.T, script, program, play string) (*exec.Cmd, func(s
 		t.Skip("the Windows guest's scripts need Windows")
 	}
 	bin := t.TempDir()
-	self, _ := os.Executable()
-	b, err := os.ReadFile(self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(filepath.Join(bin, program+".exe"), b, 0o755)
+	pretender(t, bin, program)
 	here, _ := filepath.Abs(filepath.Join("images", "guest", script))
 	cmd := exec.CommandContext(t.Context(), "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", here)
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "RUNNER_DIR="+bin, "NOTES="+bin, "TESTPILOT_PRETEND="+play)

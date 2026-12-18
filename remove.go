@@ -189,10 +189,12 @@ func survey() *removal {
 	e := env{vars: vars}
 	svc := e.service(config{Host: hostName()})
 	// A pool deletes its runners as it stops, but not the ones that an
-	// earlier crash left. A script is asked about those now, while it and
-	// its settings are still here.
+	// earlier crash left. Those it noted are its own beyond doubt, so they
+	// are deleted now, as its next start would have. A script is then asked
+	// about any others, while it and its settings are still here.
 	if s, ok := svc.(*script); ok && e.errs == nil {
 		r.add("", func() error {
+			dropNoted(s, filepath.Join(hostEtc, "host.env"), pools, filepath.Join(hostHome, "logs"))
 			r.left = s.left(context.Background(), hostName())
 			return nil
 		})
@@ -308,4 +310,24 @@ func (g *GitHub) uninstall(ctx context.Context) (string, error) {
 		err = nil // it is already gone
 	}
 	return page, err
+}
+
+// dropNoted deletes the runners that each pool noted in its LOG_DIR, or in
+// logs when it names none, as the pool's next start would have.
+func dropNoted(s *script, hostEnv string, pools []string, logs string) {
+	for _, pool := range pools {
+		vars, _ := readFiles([]string{hostEnv, pool})
+		dir := cmp.Or(vars["LOG_DIR"], logs)
+		if dir == "off" || vars["POOL"] == "" {
+			continue
+		}
+		noted := openMade(config{Host: hostName(), Pool: vars["POOL"], LogDir: dir})
+		for _, left := range noted.left() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if s.Stop(ctx, left) == nil {
+				noted.drop(left.name)
+			}
+			cancel()
+		}
+	}
 }

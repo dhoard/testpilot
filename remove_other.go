@@ -103,10 +103,11 @@ func carryOut(r *removal, stays string, in io.Reader, out io.Writer) error {
 	return nil
 }
 
-// atService adds what is at the service, as remove does on Linux. A script
-// is asked about runners an earlier crash left, while it and its settings
-// are still here, and the App's installation comes off GitHub.
-func atService(r *removal, etc string) {
+// atService adds what is at the service, as remove does on Linux. The
+// runners that a killed pool noted in its LOG_DIR, or in logs, are deleted,
+// a script is asked about any others while it and its settings are still
+// here, and the App's installation comes off GitHub.
+func atService(r *removal, etc, logs string) {
 	hostEnv := filepath.Join(etc, "host.env")
 	// A pool's scale set goes as on Linux, before the App that deletes it.
 	pools, _ := filepath.Glob(filepath.Join(etc, "pools", "*.env"))
@@ -136,6 +137,7 @@ func atService(r *removal, etc string) {
 	svc := e.service(config{Host: hostName()})
 	if s, ok := svc.(*script); ok && e.errs == nil {
 		r.add("", func() error {
+			dropNoted(s, hostEnv, pools, logs)
 			r.left = s.left(context.Background(), hostName())
 			return nil
 		})
@@ -190,7 +192,7 @@ func surveyMac() *removal {
 			return errors.Join(unloaded(agent), os.Remove(agent))
 		})
 	}
-	atService(r, macEtc)
+	atService(r, macEtc, filepath.Join(macVar, "logs"))
 
 	// Tart's machines of ours are the image that setup builds, and those
 	// of this host's pools that a crash or KEEP_FAILED left.
@@ -280,7 +282,7 @@ func surveyWindows() *removal {
 			return change("schtasks", "/delete", "/tn", name, "/f")
 		})
 	}
-	atService(r, winDir)
+	atService(r, winDir, filepath.Join(winDir, "logs"))
 
 	// Hyper-V's machines of this host's pools that a crash left, and their
 	// disks.

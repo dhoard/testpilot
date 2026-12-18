@@ -34,7 +34,18 @@ own() { [ -O "$ours" ] && [ -O "${ours%/*}" ]; }
 if [ -n "${TESTPILOT_SWEEP:-}" ] && own; then
   for old in "$ours"/*; do
     left "$(cat "$old/made" 2>/dev/null)" || continue
-    ! runs "$(cat "$old/qemu" 2>/dev/null)" || kill "$mark_pid" 2>/dev/null || true
+    # QEMU lets go of its port only once it is gone, and this slot's machine
+    # may want that port. So it is waited for, five seconds after it is
+    # asked to stop and five more after it is made to.
+    q=$(cat "$old/qemu" 2>/dev/null) || q=
+    if runs "$q"; then
+      kill "$mark_pid" 2>/dev/null || true
+      for i in $(seq 100); do
+        runs "$q" || break
+        [ "$i" != 50 ] || kill -9 "$mark_pid" 2>/dev/null || true
+        sleep 0.1
+      done
+    fi
     ! rm -rf "$old" || echo "removed the folder of ${old##*/}, which an earlier run of this pool left behind"
   done
 fi

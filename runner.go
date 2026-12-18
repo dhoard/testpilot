@@ -99,7 +99,24 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if err != nil {
 		return err
 	}
-	reg, err := svc.Start(ctx, name, cfg.Labels)
+	// The service may be making the runner just as the pool is told to
+	// stop. Cut off there, the runner would stay at the service, and no one
+	// would know it. So its making is heard out, and it is taken away again.
+	reg, err := svc.Start(context.WithoutCancel(ctx), name, cfg.Labels)
+	if err == nil {
+		p.made.add(reg)
+	}
+	if err == nil && ctx.Err() != nil {
+		reg.gone = true
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		if err := svc.Stop(sctx, reg); err != nil {
+			slog.Warn("could not delete runner", "runner", name, "err", err)
+		} else {
+			p.made.drop(name)
+		}
+		cancel()
+		err = ctx.Err()
+	}
 	done()
 	if err != nil {
 		return err
@@ -297,9 +314,14 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 			removed = w.Heard(ctx, &rec, ended)
 		}
 		if !removed {
-			if err := svc.Stop(ctx, reg); err != nil {
+			err := svc.Stop(ctx, reg)
+			if err != nil {
 				slog.Warn("could not delete runner", "runner", name, "err", err)
 			}
+			removed = err == nil
+		}
+		if removed {
+			p.made.drop(name)
 		}
 		log.close(&rec)
 		slog.Info("runner finished", "runner", name, "result", rec.Result, "repository", rec.Repository,
