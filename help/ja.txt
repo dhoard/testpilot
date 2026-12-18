@@ -887,12 +887,11 @@ linux.session のようなファイルに記録し、スケールセットを li
 記録します。LOG_DIR=off では、強制終了されたプールはGitHubが古い接続を切るま
 でジョブを受け取れず、設定をオフにしてもスケールセットが残ります。
 
-== 8abcd072 images
+== 009231b8 images
 すべてのジョブはイメージのコピーから始まるので、イメージ自体は変わりません。
-GitHubは古いランナーにジョブを送らなくなるので、月に1回ほど、
-Dockerなら --no-cache を付けて作り直してください。イメージのランナーが古い
-と、Testpilotが警告します。次のコマンドは、ダウンロードしたフォルダで実行し
-ます。
+GitHubは古いランナーにジョブを送らなくなるので、月に1回ほど、Dockerなら
+--no-cache を付けて作り直してください。イメージのランナーが古いと、Testpilot
+が警告します。次のコマンドは、ダウンロードしたフォルダで実行します。
 
 Linuxコンテナー
 
@@ -903,10 +902,10 @@ Linuxコンテナー
 
     docker build -t testpilot/runner-tools -f images/linux/tools.Dockerfile images
 
-GitHubのランナー向けのジョブが前提とするもの、たとえばMaven、Node、
-ブラウザを追加します。上のイメージのあとにビルドし、IMAGE に設定します。
-Linuxマシンでは、下の build-qemu.sh のコマンドに images/guest/setup-tools.sh
-を加えます。
+GitHubのランナー向けのジョブが前提とするもの、たとえばMaven、Node、ブラウザ
+を追加します。上のイメージのあとにビルドし、IMAGE に設定します。Linuxマシン
+では、下の build-qemu.sh のコマンドに images/guest/setup-tools.sh を加えま
+す。
 
 Linuxマシン
 
@@ -914,29 +913,53 @@ Linuxのホストで、イメージを作り、それを使うプールを起動
 
     sudo apt-get install -y qemu-system-x86 qemu-utils
     sudo mkdir -p /var/lib/testpilot/images
-    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2 images/guest/setup-docker.sh
     sudo chown testpilot /etc/testpilot/vm_key
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
 
-別のイメージにするには、build-qemu.sh に別のファイルを指定し、
-IMAGE にそれを設定します。
+setup-docker.sh はイメージにDockerを入れ、ジョブの container と services、
+docker コマンドが動くようにします。イメージは約300 MB大きくなり、ビルドは数
+秒長くなります。Dockerのないイメージにするなら、これを省きます。
+build-qemu.sh はイメージのあとに続くスクリプトを順にすべて実行するので、
+images/guest/setup-tools.sh や自分のスクリプトはこのあとに加えます。
+
+別のイメージにするには、build-qemu.sh に別のファイルを指定し、IMAGE にそれを
+設定します。
 
 macOSマシン
 
-testpilot help setup のMacの手順で、このイメージを作ります。
-build-qemu.sh も build-tart.sh も、キーがなければ作ります。
-ジョブに必要なものを入れるには、どちらかのコマンドの末尾に自分のスクリプトを
-加えます。作り直すときは、もう一度実行します。
+testpilot help setup のMacの手順で、このイメージを作ります。build-qemu.sh も
+build-tart.sh も、キーがなければ作ります。ジョブに必要なものを入れるには、ど
+ちらかのコマンドの末尾に自分のスクリプトを加えます。作り直すときは、もう一度
+実行します。
+
+MacでのLinuxマシン
+
+tart.sh はLinuxマシンも動かせます。LinuxマシンはmacOSより早く起動し、Appleの
+2台の制限にも数えられません。build-tart.sh に元にするLinuxのイメージと、
+build-qemu.sh と同じく、ジョブに必要なもののスクリプトを渡します。次のコマン
+ドで、GitHubとGitLab用のイメージを作り、それを使うプールを追加します。
+
+    BASE=ghcr.io/cirruslabs/ubuntu:latest images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-linux images/guest/setup-gitlab.sh
+    cp deploy/pools/linux-tart.env /usr/local/etc/testpilot/pools/
+
+Forgejoでは images/guest/setup-forgejo.sh を加え、testpilot help services の
+とおり GUEST_CMD を設定します。マシンはMacと同じくARMです。Atlassianの
+LinuxShellランナーは x86_64 用しかないので、BitbucketのLinuxのステップは
+x64のホストのプールに送ってください。
 
 Windowsマシン
 
-    1. virtio ドライバーを接続した qcow2 ディスクに、Windowsをインストールし
-       ます。
+    1. virtio ドライバーを接続した qcow2 ディスクに、Windowsをインストールしま
+       す。
     2. images/guest をその中にコピーします。管理者として開いたPowerShellで、
        -PublicKey のあとに公開キーを付けて setup-windows.ps1 を実行します。
     3. ジョブに必要なものをインストールし、シャットダウンします。
     4. IMAGE にそのファイルを設定します。
+
+GitLabかBitbucketでは、手順2のあとに setup-gitlab.ps1 か
+setup-bitbucket.ps1を実行します。testpilot help services を見てください。
 
 まだキーがない場合は、作ります。
 
@@ -944,10 +967,10 @@ Windowsマシン
 
 その他のLinuxシステム
 
-    1. qcow2 ディスクにシステムをインストールし、パスワードなしで
-       sudo を使える runner という名前のユーザーを作ります。
-    2. images/guest をその中にコピーし、公開キーを付けて setup-unix.sh を実
-       行します。
+    1. qcow2 ディスクにシステムをインストールし、パスワードなしで sudo を使える
+       runner という名前のユーザーを作ります。
+    2. images/guest をその中にコピーし、公開キーを付けて setup-unix.sh を実行し
+       ます。
     3. シャットダウンし、IMAGE にそのファイルを設定します。
 
 Hyper-V
@@ -957,8 +980,8 @@ Hyper-V統合サービスも必要です。
 
 Appleのデバイス
 
-macOSのイメージには、iPhone、iPad、Apple Watch、Apple TV、
-Vision Proのシミュレーターが入っています。ジョブでそのどれかを指定します。
+macOSのイメージには、iPhone、iPad、Apple Watch、Apple TV、Vision Proのシミュ
+レーターが入っています。ジョブでそのどれかを指定します。
 
     - run: xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'
 
@@ -968,8 +991,8 @@ Vision Proのシミュレーターが入っています。ジョブでそのど�
 
 Android
 
-Androidには、入れ子の仮想化に対応したLinuxのホストが必要です。
-次を android.sh として保存します。
+Androidには、入れ子の仮想化に対応したLinuxのホストが必要です。次を
+android.sh として保存します。
 
     #!/bin/bash
     set -e
@@ -987,10 +1010,9 @@ Androidには、入れ子の仮想化に対応したLinuxのホストが必要�
     done
     echo no | latest/bin/avdmanager create avd -n phone -k "$system"
 
-sdkmanager --licenses の行は、SDKに必要なGoogleのSDKライセンスに、
-ご自身の名前で同意します。先に sdkmanager --licenses だけを実行して、
-内容を読んでください。イメージを作り、qemu.sh のプールの IMAGE に設定し
-ます。
+sdkmanager --licenses の行は、SDKに必要なGoogleのSDKライセンスに、ご自身の名
+前で同意します。先に sdkmanager --licenses だけを実行して、内容を読んでくだ
+さい。イメージを作り、qemu.sh のプールの IMAGE に設定します。
 
     sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/android.qcow2 android.sh
 
@@ -1000,8 +1022,8 @@ sdkmanager --licenses の行は、SDKに必要なGoogleのSDKライセンスに�
         ~/android/emulator/emulator -avd phone -no-window -no-audio -no-snapshot >emulator.log 2>&1 &
         until [ "$(~/android/platform-tools/adb shell getprop sys.boot_completed)" = 1 ]; do sleep 2; done
 
-テレビ、ウォッチ、車載向けなら、sdkmanager --list から別のシステムを選び
-ます。
+テレビ、ウォッチ、車載向けなら、sdkmanager --list から別のシステムを選びま
+す。
 
 ブラウザ
 
@@ -1014,8 +1036,8 @@ PlaywrightとPuppeteerは、/usr/local/bin/chromium でそれを見つけます�
 
 ジョブを速くする
 
-プロジェクトのツールとライブラリをイメージに入れておきます。
-次はRustの例です。
+プロジェクトのツールとライブラリをイメージに入れておきます。次はRustの例で
+す。
 
     FROM testpilot/runner-linux
     ENV PATH=/home/runner/.cargo/bin:$PATH CARGO_TARGET_DIR=/home/runner/target
@@ -1035,15 +1057,15 @@ PlaywrightとPuppeteerは、/usr/local/bin/chromium でそれを見つけます�
 
 チェックアウトを速くする
 
-actions/checkout が探す場所にクローンをイメージに入れておくと、
-ジョブは変わった分だけを取得します。
+actions/checkout が探す場所にクローンをイメージに入れておくと、ジョブは変
+わった分だけを取得します。
 
     FROM testpilot/runner-linux
     RUN git clone -q -c core.checkStat=minimal -c core.trustctime=false https://github.com/you/app _work/app/app
 
 フォルダはリポジトリの名前を2回重ねたもので、仮想マシンのイメージでは
-~/actions-runner/_work/app/app です。新しくクローンし直すには、
---no-cache を付けてビルドします。
+~/actions-runner/_work/app/app です。新しくクローンし直すには、--no-cache を
+付けてビルドします。
 
 イメージにはコードが入るので、イメージとそのプールは、コードを読んでよい人と
 だけ共有してください。非公開リポジトリでは、クローンに使うトークンをビルド
@@ -1055,17 +1077,16 @@ actions/checkout が探す場所にクローンをイメージに入れておく
 
     docker build -q -t registry.example.com/ci . && docker push -q registry.example.com/ci
 
-すべてのホストで IMAGE にそれを設定し、cron で pull させます。
-ダウンロードされるのは、変わったレイヤーだけです。
+すべてのホストで IMAGE にそれを設定し、cron で pull させます。ダウンロードさ
+れるのは、変わったレイヤーだけです。
 
     30 4 * * * docker pull -q registry.example.com/ci && docker image prune -f
 
 キャッシュ
 
-GitHubのキャッシュはそのまま動き、すべてのマシンで共有されます。
-もっと必要なら、ストレージのバケットにキャッシュするアクションを使うか、
-testpilot help backends のとおり、信頼できるジョブの間でフォルダを共有し
-ます。
+GitHubのキャッシュはそのまま動き、すべてのマシンで共有されます。もっと必要な
+ら、ストレージのバケットにキャッシュするアクションを使うか、testpilot
+helpbackends のとおり、信頼できるジョブの間でフォルダを共有します。
 
 == 80add81c labels
 ラベルは、ランナーが受け取るジョブを決めます。ジョブは必要なラベルをワークフ

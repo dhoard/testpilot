@@ -946,7 +946,7 @@ LOG_DIR=off bekommt ein hart beendeter Pool keine Jobs, bis GitHub die
 alte Verbindung fallen lässt, und wer die Einstellung ausschaltet, lässt
 das Scale Set zurück.
 
-== 8abcd072 images
+== 009231b8 images
 Jeder Job startet aus einer Kopie eines Images, also ändert sich das
 Image nie. Erstelle es etwa monatlich neu, bei Docker mit --no-cache,
 denn GitHub schickt alten Runnern keine Jobs mehr. Testpilot warnt, wenn
@@ -974,10 +974,17 @@ es nutzt.
 
     sudo apt-get install -y qemu-system-x86 qemu-utils
     sudo mkdir -p /var/lib/testpilot/images
-    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2 images/guest/setup-docker.sh
     sudo chown testpilot /etc/testpilot/vm_key
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
+
+setup-docker.sh legt Docker ins Image, damit der Container und die
+Services eines Jobs laufen, und seine docker-Befehle. Es macht das Image
+etwa 300 MB größer und den Bau ein paar Sekunden länger. Lass es weg für
+ein Image ohne Docker. build-qemu.sh führt jedes Skript, das nach dem
+Image folgt, der Reihe nach aus, also häng images/guest/setup-tools.sh
+oder dein eigenes danach an.
 
 Für ein anderes Image gibst du build-qemu.sh eine andere Datei und setzt
 IMAGE darauf.
@@ -990,6 +997,23 @@ hast. Hänge ein eigenes Skript an einen der beiden Befehle an, um zu
 installieren, was Jobs brauchen, und führe ihn erneut aus, um das Image
 neu zu bauen.
 
+Linux-Maschinen auf einem Mac
+
+tart.sh startet auch Linux-Maschinen, die schneller hochfahren als macOS
+und nicht zu Apples zwei zählen. Gib build-tart.sh ein Linux-Image als
+Ausgangspunkt und die Skripte für das, was Jobs brauchen, wie bei
+build-qemu.sh. Dies erstellt eines für GitHub und GitLab und fügt einen
+Pool hinzu, der es nutzt.
+
+    BASE=ghcr.io/cirruslabs/ubuntu:latest images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-linux images/guest/setup-gitlab.sh
+    cp deploy/pools/linux-tart.env /usr/local/etc/testpilot/pools/
+
+Für Forgejo fügst du images/guest/setup-forgejo.sh hinzu und setzt
+GUEST_CMD, wie testpilot help services zeigt. Die Maschinen sind ARM,
+wie der Mac. Atlassian bietet seinen Linux-Shell-Runner nur für x86_64
+an, also schick die Linux-Schritte von Bitbucket an einen Pool auf einem
+x64-Host.
+
 Windows-Maschinen
 
     1. Installiere Windows auf einem qcow2-Datenträger, mit
@@ -999,6 +1023,9 @@ Windows-Maschinen
        -PublicKey aus.
     3. Installiere, was deine Jobs brauchen, und fahre es herunter.
     4. Setze IMAGE auf die Datei.
+
+Für GitLab oder Bitbucket führst du nach Schritt 2 setup-gitlab.ps1 oder
+setup-bitbucket.ps1 aus, wie testpilot help services zeigt.
 
 Wenn du noch keinen Schlüssel hast, erstelle einen.
 

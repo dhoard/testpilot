@@ -23,10 +23,16 @@ On a Linux host, this builds the image and starts a pool that uses it.
 
     sudo apt-get install -y qemu-system-x86 qemu-utils
     sudo mkdir -p /var/lib/testpilot/images
-    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2 images/guest/setup-docker.sh
     sudo chown testpilot /etc/testpilot/vm_key
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
+
+setup-docker.sh puts Docker in the image, so that a job's container and
+services run, and its docker commands. It adds about 300 MB to the
+image and a few seconds to the build. Leave it out for an image without
+Docker. build-qemu.sh runs every script that follows the image, in
+turn, so add images/guest/setup-tools.sh or your own after it.
 
 For another image, give build-qemu.sh another file and set IMAGE to it.
 
@@ -37,6 +43,21 @@ and build-tart.sh make the key if you have none. Add your own script to
 the end of either to install what jobs need, and run it again to
 rebuild.
 
+Linux machines on a Mac
+
+tart.sh runs Linux machines too, which start sooner than macOS and do
+not count toward Apple's two. Give build-tart.sh a Linux image to start
+from, and the scripts for what jobs need, as for build-qemu.sh. This
+builds one for GitHub and GitLab and adds a pool that uses it.
+
+    BASE=ghcr.io/cirruslabs/ubuntu:latest images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-linux images/guest/setup-gitlab.sh
+    cp deploy/pools/linux-tart.env /usr/local/etc/testpilot/pools/
+
+For Forgejo, add images/guest/setup-forgejo.sh, and set GUEST_CMD as
+testpilot help services shows. The machines are ARM, as the Mac is.
+Atlassian offers its Linux Shell runner for x86_64 alone, so send
+Bitbucket's Linux steps to a pool on an x64 host.
+
 Windows machines
 
     1. Install Windows on a qcow2 disk, with the virtio drivers attached.
@@ -44,6 +65,9 @@ Windows machines
        setup-windows.ps1 with your public key after -PublicKey.
     3. Install what your jobs need, and shut it down.
     4. Set IMAGE to the file.
+
+For GitLab or Bitbucket, run setup-gitlab.ps1 or setup-bitbucket.ps1
+after step 2, as testpilot help services shows.
 
 If you have no key yet, make one.
 

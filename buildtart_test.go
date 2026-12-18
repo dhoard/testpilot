@@ -80,4 +80,8 @@ esac
 	if err != nil || vars["IMAGE"] != "testpilot-linux" || vars["GUEST_USER"] != "admin" || !strings.HasSuffix(vars["BACKEND"], "/tart.sh") {
 		t.Errorf("deploy/pools/linux-tart.env is %v, %v", vars, err)
 	}
+	help, _ := os.ReadFile("help/images.txt")
+	if !strings.Contains(string(help), "\n    BASE=ghcr.io/cirruslabs/ubuntu:latest images/build-tart.sh ") {
+		t.Error("the help does not say how to build a Linux image on a Mac")
+	}
 }
