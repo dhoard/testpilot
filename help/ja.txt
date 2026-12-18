@@ -1723,13 +1723,14 @@ Dockerならそれを避けられ、testpilot help setup の「ルートレスPo
 ちません。ただし、1台のホストのジョブは外から見ると同じユーザーなので、ほか
 のジョブには届く可能性があります。
 
-== 2221a36d split
-遅いテストは、複数のマシンで同時に動かすと速くなります。testpilot split
-は各マシンに担当のテストを渡し、すべてがほぼ同時に終わるようにします。
+== 1d78ae1a split
+遅いテストスイートは、複数のマシンで同時に動かすと速くなります。testpilot
+split は各マシンにテストのパートを1つずつ渡し、すべてがほぼ同時に終わるよう
+にします。
 
 ワークフローでの使い方
 
-同じジョブを4つ起動し、それぞれに担当を渡します。
+同じジョブを4つ起動し、それぞれにパートを渡します。
 
     strategy:
       fail-fast: false
@@ -1738,34 +1739,47 @@ Dockerならそれを避けられ、testpilot help setup の「ルートレスPo
     steps:
       - run: go list ./... | testpilot split ${{ matrix.part }}/4 go test
 
-すべてのテストの名前を1行に1つずつ読み、担当する分の名前を付けてコマンド
-を実行します。名前は、お使いのテストツールが受け付けるファイル、パッケー
-ジ、テストのどれでもかまいません。
+すべてのテストの名前を1行に1つずつ読み、1つのパートの名前を付けてコマンドを
+実行します。名前は、お使いのテストツールが受け付けるものなら、ファイル、パッ
+ケージ、テストのどれでもかまいません。
 
     find tests -name 'test_*.py' | testpilot split 2/4 pytest
     find src -name '*.test.ts' | testpilot split 2/4 npx vitest run
 
-名前は最後か、{} と書いた場所に入ります。コマンドがなければ、名前を表示
-します。
+名前は最後か、{} と書いた場所に入ります。コマンドがなければ、名前を表示しま
+す。
 
-PowerShell では、引用符を付けて '{}' と書いてください。名前に é のような
-文字がある場合は pwsh を使ってください。古い Windows PowerShell では失われ
-ます。
+PowerShell では、引用符を付けて '{}' と書いてください。名前に é のような文字
+がある場合は pwsh を使ってください。古い Windows PowerShell ではその文字が失
+われます。
 
-GitLabでは、ジョブに parallel: 4 と書けば番号を数えてくれます。
+上のワークフローは、ForgejoとCodebergでもそのまま動きます。GitLabでは、ジョ
+ブに parallel: 4 と書けばパートを数えてくれます。
 
     go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
 
+Bitbucketでは、parallel の下に同じステップを4回書きます。パートを0から数える
+ので、1を足します。
+
+    - parallel:
+        steps:
+          - step: &part
+              runs-on: [self.hosted, linux.shell]
+              script:
+                - go list ./... | testpilot split $((BITBUCKET_PARALLEL_STEP + 1))/$BITBUCKET_PARALLEL_STEP_COUNT go test
+          - step: *part
+          - step: *part
+          - step: *part
+
 遅いテストを知る方法
 
-ほとんどのテストツールはJUnitレポートを書き出せます。それを
-testpilot split に学習させ、書き出された testpilot.times をコミットして
-ください。
+ほとんどのテストツールはJUnitレポートを書き出せます。それを testpilot split
+に学習させ、書き出されたファイル testpilot.times をコミットしてください。
 
     find tests -name 'test_*.py' | testpilot split --learn reports/*.xml
 
-分け方が偏ってきたら、もう一度学習させてください。学習するまでは、テスト
-の数が同じになるように分けます。別のファイルを使うには、--times FILE を
+パートの長さが偏ってきたら、もう一度学習させてください。学習するまでは、どの
+パートにも同じ数のテストが入ります。別のファイルを使うには、--times FILE を
 最初に書きます。
 
     pytest       --junitxml=reports/all.xml
@@ -1774,31 +1788,32 @@ testpilot split に学習させ、書き出された testpilot.times をコミ�
     Go           gotestsum --junitfile reports/all.xml ./...
     Jest         jest-junit, with JEST_JUNIT_ADD_FILE_ATTRIBUTE=true
 
-テストは漏れません
+漏れるテストはありません
 
-どのテストも、必ず1つの担当だけに入ります。各マシンは同じ名前と同じファ
-イルから自分で分け方を計算するので、同じコミットのすべての分を動かしてく
-ださい。それぞれが担当を表示します。
+どのテストも、必ず1つのパートだけに入ります。各マシンは同じ名前と同じファイ
+ルから自分でパートを計算するので、同じコミットのすべてのパートを実行してくだ
+さい。それぞれが自分のパートを表示します。
 
     Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
 
-最後の印は、1回の実行のどのマシンでも同じです。違う場合は、どれかのマシ
-ンのテストか時間が異なり、漏れたテストがあるかもしれません。
+最後の印は、1回の実行のどのマシンでも同じです。違う場合は、どれかのマシンの
+テストか時間が異なり、漏れたテストがあるかもしれません。
 
-テストを分けられないときは何も実行せず、125で終わります。それ以外は、コ
-マンドと同じ終わり方をします。
+テストを分割できないときは何も実行せず、125で終了します。それ以外は、コマン
+ドと同じ終了コードで終了します。
 
 Vitest、Jest、Playwrightは名前をパターンとして読みます。Jestには
---runTestsByPath を付け、名前に角かっこのあるファイルが実行されているか
-確かめてください。
+--runTestsByPath を付け、名前に角かっこのあるファイルが実行されているか確か
+めてください。
 
-新しいテストに準備は要りません。次に学習するまでは、普通の長さのテストと
-して数えます。長いテストは分けられないので、それが限界になります。
+新しいテストに準備は要りません。次に学習するまでは、普通の長さのテストとして
+数えます。長いテストは分割できないので、最も長いテスト1つの時間が、全体にか
+かる時間の下限になります。
 
 ジョブに入れる方法
 
-ジョブにも testpilot が必要です。マシンの元になるイメージに入れておくか、
-同じステップの中でダウンロードしてください。
+ジョブにも testpilot が必要です。マシンの元になるイメージに入れておくか、同
+じステップの中でダウンロードしてください。
 
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
     export PATH=$PATH:$PWD/testpilot-linux-amd64

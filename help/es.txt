@@ -1812,12 +1812,12 @@ testpilot, y no tiene ninguna clave del pool. Las tareas de un anfitrión
 son el mismo usuario por fuera, así que una todavía podría llegar a otra
 tarea.
 
-== 2221a36d split
+== 1d78ae1a split
 Una suite de tests lenta va más rápido en varias máquinas a la vez.
 testpilot split le da a cada máquina su parte de los tests, para que
 todas terminen casi al mismo tiempo.
 
-En tu workflow
+En tu flujo de trabajo
 
 Inicia la misma tarea cuatro veces y dale a cada una su parte.
 
@@ -1840,9 +1840,23 @@ Los nombres van al final, o donde escribas {}. Sin comando, se imprimen.
 En PowerShell, escribe '{}' con sus comillas. Si los nombres tienen letras
 como é, usa pwsh, porque el Windows PowerShell más antiguo las pierde.
 
+El flujo de trabajo de arriba funciona igual en Forgejo y Codeberg.
 GitLab cuenta las partes por ti, con parallel: 4 en la tarea.
 
     go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+En Bitbucket, pon el mismo paso cuatro veces bajo parallel. Cuenta las
+partes desde 0, así que suma 1.
+
+    - parallel:
+        steps:
+          - step: &part
+              runs-on: [self.hosted, linux.shell]
+              script:
+                - go list ./... | testpilot split $((BITBUCKET_PARALLEL_STEP + 1))/$BITBUCKET_PARALLEL_STEP_COUNT go test
+          - step: *part
+          - step: *part
+          - step: *part
 
 Cómo sabe qué es lento
 
@@ -1870,11 +1884,12 @@ ejecuta todas las partes del mismo commit. Cada una dice lo que tiene.
 
     Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
 
-La marca del final es la misma en cada máquina de una ejecución. Si no
-lo es, una tenía otros tests u otros tiempos, y puede faltar un test.
+La marca del final es la misma en todas las máquinas de una ejecución.
+Si no lo es, una tenía otros tests u otros tiempos, y puede faltar un
+test.
 
-Cuando los tests no se pueden repartir, no se ejecuta nada y termina con
-125. Si no, termina como tu comando.
+Cuando los tests no se pueden dividir, no se ejecuta nada y sale con
+125. Si no, sale como salga tu comando.
 
 Vitest, Jest y Playwright leen un nombre como un patrón. Dale
 --runTestsByPath a Jest, y revisa que se ejecuten los archivos con

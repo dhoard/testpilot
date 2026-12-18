@@ -26,9 +26,23 @@ printed.
 In PowerShell, write '{}' with its quotes. If names have letters such as é,
 use pwsh, as the older Windows PowerShell loses them.
 
-GitLab counts the parts for you, with parallel: 4 in the job.
+The workflow above works the same on Forgejo and Codeberg. GitLab counts
+the parts for you, with parallel: 4 in the job.
 
     go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+On Bitbucket, give the same step four times under parallel. It counts
+the parts from 0, so add 1.
+
+    - parallel:
+        steps:
+          - step: &part
+              runs-on: [self.hosted, linux.shell]
+              script:
+                - go list ./... | testpilot split $((BITBUCKET_PARALLEL_STEP + 1))/$BITBUCKET_PARALLEL_STEP_COUNT go test
+          - step: *part
+          - step: *part
+          - step: *part
 
 How it knows what is slow
 

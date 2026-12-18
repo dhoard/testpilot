@@ -1785,7 +1785,7 @@ que escapa do contêiner não é root nem o usuário testpilot, e não tem
 nenhuma chave do pool. Os jobs de um host são o mesmo usuário do lado de
 fora, então um ainda poderia alcançar outro job.
 
-== 2221a36d split
+== 1d78ae1a split
 Uma suíte de testes lenta fica mais rápida em várias máquinas ao mesmo
 tempo. O testpilot split dá a cada máquina a sua parte dos testes, para
 que todas terminem quase juntas.
@@ -1801,7 +1801,7 @@ Inicie o mesmo job quatro vezes e dê a cada um a sua parte.
     steps:
       - run: go list ./... | testpilot split ${{ matrix.part }}/4 go test
 
-Ele lê os nomes de todos os seus testes, um por linha, e roda o seu
+Ele lê os nomes de todos os seus testes, um por linha, e executa o seu
 comando com os de uma parte. Um nome pode ser um arquivo, um pacote ou
 um teste, o que a sua ferramenta de testes aceitar.
 
@@ -1814,9 +1814,23 @@ impressos.
 No PowerShell, escreva '{}' com as aspas. Se os nomes tiverem letras como
 é, use o pwsh, pois o Windows PowerShell mais antigo as perde.
 
-O GitLab conta as partes para você, com parallel: 4 no job.
+O workflow acima funciona igual no Forgejo e no Codeberg. O GitLab conta
+as partes para você, com parallel: 4 no job.
 
     go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+No Bitbucket, coloque a mesma etapa quatro vezes sob parallel. Ele conta
+as partes a partir de 0, então some 1.
+
+    - parallel:
+        steps:
+          - step: &part
+              runs-on: [self.hosted, linux.shell]
+              script:
+                - go list ./... | testpilot split $((BITBUCKET_PARALLEL_STEP + 1))/$BITBUCKET_PARALLEL_STEP_COUNT go test
+          - step: *part
+          - step: *part
+          - step: *part
 
 Como ele sabe o que é lento
 
@@ -1826,8 +1840,8 @@ ele escreve, testpilot.times.
 
     find tests -name 'test_*.py' | testpilot split --learn reports/*.xml
 
-Faça isso de novo quando as partes não estiverem mais iguais. Até ele
-aprender, cada parte recebe a mesma quantidade de testes. Para usar
+Faça isso de novo quando as partes não estiverem mais equilibradas. Até
+ele aprender, cada parte recebe a mesma quantidade de testes. Para usar
 outro arquivo, coloque --times FILE primeiro.
 
     pytest       --junitxml=reports/all.xml
@@ -1839,29 +1853,29 @@ outro arquivo, coloque --times FILE primeiro.
 Nenhum teste fica de fora
 
 Cada teste está em uma parte, e só em uma. Cada máquina calcula as
-partes sozinha, com os mesmos nomes e o mesmo arquivo, então rode todas
-as partes do mesmo commit. Cada uma diz o que tem.
+partes sozinha, com os mesmos nomes e o mesmo arquivo, então execute
+todas as partes do mesmo commit. Cada uma diz o que tem.
 
     Part 2 of 4 has 31 of 157 tests, about 68 of 270 seconds. Split 3f9a1c.
 
-A marca no fim é a mesma em cada máquina de uma execução. Se não for,
-uma tinha outros testes ou outros tempos, e um teste pode estar
+A marca no fim é a mesma em todas as máquinas de uma execução. Se não
+for, uma tinha outros testes ou outros tempos, e um teste pode estar
 faltando.
 
-Quando os testes não podem ser divididos, nada roda e ele termina com
-125. Senão, ele termina como o seu comando.
+Quando os testes não podem ser divididos, nada é executado e ele sai com
+125. Senão, ele sai como o seu comando sair.
 
-Vitest, Jest e Playwright leem um nome como um padrão. Dê
---runTestsByPath ao Jest, e veja se os arquivos com colchetes no nome
-rodam.
+Vitest, Jest e Playwright leem um nome como um padrão. Passe
+--runTestsByPath ao Jest, e confira se os arquivos com colchetes no nome
+são executados.
 
 Um teste novo não precisa de nada. Ele conta como um de duração comum
 até você aprender de novo. Um teste longo define o limite, pois não pode
 ser dividido.
 
-Como ter isso no job
+Como colocar no job
 
-O job também precisa do testpilot. Coloque-o na imagem de que suas
+O job também precisa do testpilot. Coloque-o na imagem de que as suas
 máquinas partem, ou baixe-o na mesma etapa.
 
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
