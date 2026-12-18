@@ -54,18 +54,28 @@ function left($mark) {
   try { $t = $p.StartTime.ToUniversalTime().Ticks } catch { return $false }
   [Math]::Abs($t - $began) -ge 10000000
 }
+# machines lists this host's machines. Hyper-V fails a listing when a
+# machine is removed while it reads, as another slot's may be at any time,
+# so the list is read again, five times at most. Any other error stands.
+function machines {
+  for ($try = 1; ; $try++) {
+    try { return @(Get-VM) }
+    catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound' -or $try -ge 5) { throw } }
+    Start-Sleep -Milliseconds 200
+  }
+}
 # drop turns a machine off and removes it with its disk, and reports whether
 # it did. One that is gone by then is done, as the cleaner of a killed
 # backend may remove it at the same time. Any other error stands.
 function drop($v) {
   $did = $true
   try { Stop-VM $v -TurnOff -Force; Remove-VM $v -Force }
-  catch { if (Get-VM | Where-Object Name -eq $v.Name) { throw }; $did = $false }
+  catch { if (machines | Where-Object Name -eq $v.Name) { throw }; $did = $false }
   Remove-Item (Join-Path $env:TEMP "$($v.Name).vhdx") -ErrorAction SilentlyContinue
   $did
 }
 function sweep($pattern, $who) {
-  Get-VM | Where-Object { $_.Name -match $pattern -and (left $_.Notes) } | ForEach-Object {
+  machines | Where-Object { $_.Name -match $pattern -and (left $_.Notes) } | ForEach-Object {
     if (drop $_) { [Console]::Error.WriteLine("removed the machine $($_.Name), which $who left behind") }
   }
 }
@@ -129,7 +139,7 @@ try {
     # earlier run of this slot left, by the name it shares with this one. The
     # name must end right after the next word, or it is some other pool's.
     $slot = '^' + [regex]::Escape(($name -replace '-[^-]+$', '-')) + '[^-]+$'
-    Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object { $null = drop $_ }
+    machines | Where-Object { $_.Name -match $slot } | ForEach-Object { $null = drop $_ }
     if ($env:TESTPILOT_SWEEP) { sweep "^$pool-\d+-[^-]+$" 'an earlier run of this pool' }
   }
 

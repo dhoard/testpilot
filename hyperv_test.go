@@ -25,7 +25,19 @@ function said($s) { Add-Content (Join-Path $env:HV said) $s }
 function Get-VM {
   [CmdletBinding()] param([Parameter(Position = 0)] $Name)
   $all = Get-ChildItem (vms) -File | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }
-  if (-not $Name) { return $all }
+  if (-not $Name) {
+    # VANISH is the listing, counted from 1, that a machine removed meanwhile
+    # breaks halfway, as Hyper-V's does, or always for a Hyper-V that is down.
+    $count = Join-Path $env:HV listings
+    $n = [int](Get-Content $count -ErrorAction SilentlyContinue) + 1
+    Set-Content $count $n
+    if ($env:VANISH -eq 'always' -or $env:VANISH -eq "$n") {
+      $all | Select-Object -First 1
+      Write-Error -Category ObjectNotFound "Hyper-V encountered an error trying to access an object on computer 'host' because the object was not found."
+      return
+    }
+    return $all
+  }
   $v = $all | Where-Object Name -eq $Name
   if (-not $v) { Write-Error "Hyper-V was unable to find a virtual machine with name $Name" }
   $v
@@ -267,6 +279,48 @@ func TestHypervMachineGoneMeanwhile(t *testing.T) {
 	out, code = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new002", "TESTPILOT_SWEEP=yes", "REFUSED=srv-a.linux-7-left07"}, "")
 	if code == 0 || !strings.Contains(out, "Hyper-V could not stop srv-a.linux-7-left07") {
 		t.Errorf("a machine that would not stop gave %d and said %s", code, out)
+	}
+}
+
+// A listing of machines that Hyper-V breaks, as a machine went while it
+// read, is read again, in each place that lists. A Hyper-V that is down
+// still fails the start in its own words.
+func TestHypervListingBroken(t *testing.T) {
+	h := newHyperV(t)
+	_, dead, _ := hypervMarks(t, h.ps)
+	for _, c := range []struct {
+		name, vanish, gone string
+		sweep              bool
+	}{
+		{"the slot's own removal", "1", "", false},
+		{"the sweep", "2", "", true},
+		{"the look after a machine went", "3", "srv-a.linux-7-left07", true},
+	} {
+		os.Remove(filepath.Join(h.dir, "listings"))
+		h.machine("srv-a.linux-0-left00", "")
+		h.machine("srv-a.linux-7-left07", dead)
+		env := []string{"TESTPILOT_NAME=srv-a.linux-0-new000", "VANISH=" + c.vanish, "GONE=" + c.gone}
+		if c.sweep {
+			env = append(env, "TESTPILOT_SWEEP=yes")
+		}
+		out, code := h.run(env, "")
+		left := "srv-a.linux-7-left07 srv-a.linux-7-left07.vhdx"
+		if c.sweep {
+			left = ""
+		}
+		if code != 0 || h.there() != left {
+			t.Errorf("%s with a broken listing gave %d and said %s\nand left %s", c.name, code, out, h.there())
+		}
+		for _, m := range []string{"srv-a.linux-7-left07", "srv-a.linux-7-left07.vhdx"} {
+			os.Remove(filepath.Join(h.dir, "vm", m))
+			os.Remove(filepath.Join(h.dir, "temp", m))
+		}
+	}
+	os.Remove(filepath.Join(h.dir, "listings"))
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new001", "VANISH=always"}, "")
+	tries, _ := os.ReadFile(filepath.Join(h.dir, "listings"))
+	if code == 0 || !strings.Contains(out, "because the object was not found") || strings.TrimSpace(string(tries)) != "5" {
+		t.Errorf("a Hyper-V that is down gave %d after %s listings and said %s", code, tries, out)
 	}
 }
 
