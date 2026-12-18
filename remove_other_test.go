@@ -32,9 +32,11 @@ func TestRemoveMac(t *testing.T) {
 
 	agents := filepath.Join(dir, "LaunchAgents")
 	os.MkdirAll(agents, 0o755)
-	defer func(etc, opt, v, b string, a func() string) {
-		macEtc, macOpt, macVar, macBin, macAgents = etc, opt, v, b, a
-	}(macEtc, macOpt, macVar, macBin, macAgents)
+	defer func(etc, opt, v, b, f string, a func() string) {
+		macEtc, macOpt, macVar, macBin, macFence, macAgents = etc, opt, v, b, f, a
+	}(macEtc, macOpt, macVar, macBin, macFence, macAgents)
+	macFence = filepath.Join(dir, "fence.plist")
+	os.WriteFile(macFence, nil, 0o644)
 	macEtc, macOpt, macVar, macBin = filepath.Join(dir, "etc"), filepath.Join(dir, "opt"), filepath.Join(dir, "var"), filepath.Join(dir, "testpilot")
 	macAgents = func() string { return agents }
 	for _, d := range []string{macEtc, macOpt, macVar} {
@@ -46,6 +48,7 @@ func TestRemoveMac(t *testing.T) {
 	os.WriteFile(filepath.Join(agents, "testpilot.other.plist"), []byte("<string>/opt/else/run</string>"), 0o644)
 	os.WriteFile(filepath.Join(agents, "com.example.plist"), []byte(ours), 0o644)
 	os.MkdirAll(filepath.Join(dir, "testpilot-qemu"), 0o755)
+	os.WriteFile(filepath.Join(macOpt, "testpilot-fence.sh"), []byte("#!/bin/sh\nrm "+macFence+"\n"), 0o755)
 
 	r := surveyMac()
 	var out strings.Builder
@@ -58,6 +61,7 @@ func TestRemoveMac(t *testing.T) {
 		"tart delete testpilot-macos",
 		"tart delete " + hostName() + ".mac-0-abc123",
 		"tart delete kept-" + hostName() + ".mac-1-def456",
+		"sudo " + filepath.Join(dir, "opt", "testpilot-fence.sh") + " off",
 		"sudo rm -rf " + macEtc, "sudo rm -rf " + macOpt, "sudo rm -rf " + macVar, "sudo rm -rf " + macBin,
 	}
 	if strings.TrimSpace(string(b)) != strings.Join(want, "\n") {
@@ -111,5 +115,80 @@ esac
 	got := strings.Join(what, "|")
 	if !strings.Contains(got, "the pool linux, the task testpilot-linux") || strings.Contains(got, "testpilot-x") || !strings.Contains(got, "Hyper-V's machines "+hostName()+".linux-0-abc123") {
 		t.Errorf("remove found %q", got)
+	}
+}
+
+// On a Mac, remove gives back only the softnet that the help had Homebrew
+// install and the person make root's. One that is root's elsewhere, as a
+// program of another's may keep, stays as it is.
+func TestRemoveMacSoftnet(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in commands are shell scripts")
+	}
+	defer func(etc, opt, v, b, f string, a func() string) {
+		macEtc, macOpt, macVar, macBin, macFence, macAgents = etc, opt, v, b, f, a
+	}(macEtc, macOpt, macVar, macBin, macFence, macAgents)
+	for where, listed := range map[string]bool{
+		"Cellar/softnet/0.19.0/bin": true,
+		"local/opt/softnet-0.19.0":  false,
+	} {
+		dir := t.TempDir()
+		macEtc, macOpt, macVar, macBin, macFence = filepath.Join(dir, "etc"), filepath.Join(dir, "opt"), filepath.Join(dir, "var"), filepath.Join(dir, "testpilot"), filepath.Join(dir, "fence.plist")
+		macAgents = func() string { return filepath.Join(dir, "LaunchAgents") }
+		real := filepath.Join(dir, where, "softnet")
+		os.MkdirAll(filepath.Dir(real), 0o755)
+		os.WriteFile(real, []byte("#!/bin/sh\n"), 0o755)
+		os.Chmod(real, 0o755|os.ModeSetuid)
+		bin := filepath.Join(dir, "bin")
+		os.MkdirAll(bin, 0o755)
+		os.Symlink(real, filepath.Join(bin, "softnet"))
+		t.Setenv("PATH", bin)
+		t.Setenv("TMPDIR", dir)
+		if fi, err := os.Stat(real); err != nil || fi.Mode()&os.ModeSetuid == 0 {
+			t.Skip("this file system keeps no setuid bit")
+		}
+		var whats []string
+		for _, s := range surveyMac().steps {
+			whats = append(whats, s.what)
+		}
+		if got := strings.Contains(strings.Join(whats, "\n"), "softnet"); got != listed {
+			t.Errorf("with softnet in %s, remove would take %q", where, whats)
+		}
+	}
+}
+
+// A pool's agent that was copied and never loaded, which launchctl cannot
+// unload, is removed without a word. One that stays loaded is named.
+func TestRemoveMacAgentNotLoaded(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in commands are shell scripts")
+	}
+	defer func(etc, opt, v, b, f string, a func() string) {
+		macEtc, macOpt, macVar, macBin, macFence, macAgents = etc, opt, v, b, f, a
+	}(macEtc, macOpt, macVar, macBin, macFence, macAgents)
+	for _, loaded := range []bool{false, true} {
+		dir := t.TempDir()
+		macEtc, macOpt, macVar, macBin, macFence = filepath.Join(dir, "etc"), filepath.Join(dir, "opt"), filepath.Join(dir, "var"), filepath.Join(dir, "testpilot"), filepath.Join(dir, "fence.plist")
+		agents := filepath.Join(dir, "LaunchAgents")
+		macAgents = func() string { return agents }
+		os.MkdirAll(agents, 0o755)
+		os.WriteFile(filepath.Join(agents, "testpilot.mac.plist"), []byte("<string>"+macBin+"</string>"), 0o644)
+		bin := filepath.Join(dir, "bin")
+		os.MkdirAll(bin, 0o755)
+		state := "exit 113"
+		if loaded {
+			state = "exit 0"
+		}
+		os.WriteFile(filepath.Join(bin, "launchctl"), []byte("#!/bin/sh\ncase $1 in unload) exit 1 ;; list) [ \"$2\" = testpilot.mac ] && "+state+" ;; esac\nexit 2\n"), 0o755)
+		t.Setenv("PATH", bin)
+		t.Setenv("TMPDIR", dir)
+		var out strings.Builder
+		err := carryOut(surveyMac(), "", strings.NewReader("y\n"), &out)
+		if (err != nil) != loaded {
+			t.Errorf("with the agent loaded %v, remove gave %v\n%s", loaded, err, out.String())
+		}
+		if _, gone := os.Stat(filepath.Join(agents, "testpilot.mac.plist")); gone == nil {
+			t.Errorf("with the agent loaded %v, its file is still there", loaded)
+		}
 	}
 }
