@@ -389,11 +389,12 @@ macOS coinciden cuando el script les quita las firmas. Dice lo que
 demostró para cada sistema, pero no de quién son las firmas. Eso lo
 muestran los comandos de arriba.
 
-== 1e42a211 backends
+== 73859732 backends
 Un backend es el script que crea una máquina para cada tarea y la
 elimina después. Cada pool indica el suyo en BACKEND.
 
     docker.sh    contenedores Linux en Linux, listos en segundos
+    podman.sh    lo mismo con Podman sin root, en lugar de Docker
     qemu.sh      máquinas Linux y Windows, en Linux o en una Mac
     hyperv.ps1   máquinas Linux y Windows, en Windows
     tart.sh      máquinas macOS y Linux, en una Mac
@@ -403,6 +404,25 @@ una tarea necesita Windows, macOS o más de lo que permite un contenedor.
 
 Al principio de cada script están sus ajustes. Para llevar un pool a
 otro sistema, cambia BACKEND y la imagen, y reinicia el pool.
+
+Contenedores en una tarea
+
+Una tarea puede iniciar contenedores propios, como hacen container y
+services en GitHub, o un paso que ejecuta docker. Eso pide un pool de
+máquinas virtuales cuya imagen tenga Docker, como la crea Máquinas Linux
+en testpilot help images, o un pool de Podman sin root cuya imagen tenga
+un Podman propio, como muestra Podman sin root en testpilot help setup.
+Los contenedores se ejecutan dentro de la máquina de la tarea, comparten
+sus CPU y su memoria, y se eliminan con ella. Una tarea sin ellos se
+ejecuta como antes.
+
+Una tarea en un pool de Docker no puede iniciar contenedores, porque su
+root es el de este anfitrión, salvo que Docker reasigne los usuarios,
+como muestra Contenedores en un pool de Docker en testpilot help setup
+para GitHub. En los demás casos, una tarea así de GitHub falla de
+inmediato, y su registro dice por qué. Para GitLab, Forgejo y Bitbucket,
+testpilot help services dice lo que piden la imagen y los services de
+una tarea.
 
 Compartir un anfitrión
 
@@ -417,10 +437,10 @@ al anfitrión sin memoria, y reserva una décima parte para el anfitrión.
 Dales a todos los pools el mismo LOG_DIR, porque así es como se
 encuentran entre sí.
 
-Docker limita la memoria y los procesos de un contenedor, pero no su
-disco, así que una tarea puede llenar el almacenamiento de Docker del
-anfitrión. El disco de una máquina virtual no pasa del tamaño de su
-imagen.
+Docker y Podman limitan la memoria y los procesos de un contenedor,
+pero no su disco, así que una tarea puede llenar el almacenamiento de
+contenedores del anfitrión. El disco de una máquina virtual no pasa del
+tamaño de su imagen.
 
 Hay dos ajustes más que evitan que los pools se estorben.
 
@@ -450,6 +470,8 @@ anfitrión. Crea una y dásela a un pool.
 Las tareas de Linux la encuentran en /share, y las de macOS en
 /Volumes/My Shared Files/share. Puede ser cualquier almacenamiento
 montado en el anfitrión, como una unidad de red o un object store.
+hyperv.ps1 no puede compartir una carpeta, porque Hyper-V no tiene forma
+de compartir una con una máquina Linux.
 
 Cualquier tarea del pool puede cambiar estos archivos, así que comparte
 solo entre tareas en las que confías. Dales carpetas separadas a los
@@ -476,18 +498,18 @@ try.
 
 Ejecuta estos comandos con el usuario propio de Testpilot. Una máquina
 conservada puede guardar los secretos de la tarea, y ocupa disco hasta
-que otras más nuevas la reemplazan. Con qemu.sh, una IMAGE nueva deja
-inservibles las máquinas conservadas antes. hyperv.ps1 no conserva
-ninguna. Una Mac solo puede abrir una máquina macOS mientras ejecuta
-menos de dos.
+que otras más nuevas la reemplazan. Con qemu.sh y hyperv.ps1, una
+IMAGE nueva deja inservibles las máquinas conservadas antes. Una Mac
+solo puede abrir una máquina macOS mientras ejecuta menos de dos.
 
 Lo que queda atrás
 
 Un pool detenido a la fuerza, como por un corte de luz, deja atrás sus
 máquinas y discos. Los quita la próxima vez que arranca, y lo avisa.
 Solo quita lo que creó, nunca una máquina de testpilot try o de open, ni
-una conservada. hyperv.ps1 limpia cada lugar cuando arranca su siguiente
-runner.
+una conservada. En Windows, hyperv.ps1 quita la máquina de un backend
+que se detuvo, como cuando se vacía un pool, en cuanto ese backend
+termina.
 
 Arranque instantáneo
 
@@ -519,13 +541,19 @@ Tu propio backend
 Un backend puede ser cualquier programa. Testpilot lo inicia con tus
 ajustes y con estas variables.
 
-    TESTPILOT_NAME   un nombre para la máquina
-    TESTPILOT_KEY    la clave de un solo uso que necesita su runner
-    TESTPILOT_SLOT   su lugar en el pool, contando desde 0
-    MEMORY_MB        la memoria de MEMORY, en MB
-    TESTPILOT_SWEEP  definida para la primera máquina después de que el
-                     pool arranca, que es cuando hay que quitar lo que
-                     dejó atrás una ejecución anterior del pool
+    TESTPILOT_NAME    un nombre para la máquina
+    TESTPILOT_KEY     la clave de un solo uso que necesita su runner
+    TESTPILOT_SLOT    su lugar en el pool, contando desde 0
+    MEMORY_MB         la memoria de MEMORY, en MB
+    TESTPILOT_SWEEP   definida para la primera máquina después de que el
+                      pool arranca, que es cuando hay que quitar lo que
+                      dejó atrás una ejecución anterior del pool
+    TESTPILOT_RESULT  con GitLab y Forgejo, un archivo donde el pool
+                      escribe el resultado de la tarea como lo dio el
+                      servicio, una vez que la máquina imprimió ENDED.
+                      Decide por este archivo si conservas una máquina
+                      que falló, porque una tarea puede imprimir
+                      cualquier línea
 
 El runner termina cuando el programa sale. Tiene BOOT_TIMEOUT para
 imprimir Listening for Jobs, como hace el runner de GitHub. Pasado

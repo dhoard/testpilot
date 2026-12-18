@@ -2,6 +2,7 @@ A backend is the script that makes a machine for each job and deletes it
 afterwards. Each pool names one in BACKEND.
 
     docker.sh    Linux containers on Linux, ready in seconds
+    podman.sh    the same with rootless Podman, in place of Docker
     qemu.sh      Linux and Windows machines, on Linux or a Mac
     hyperv.ps1   Linux and Windows machines, on Windows
     tart.sh      macOS and Linux machines, on a Mac
@@ -11,6 +12,22 @@ Windows, macOS, or more than a container allows.
 
 The top of each script lists its settings. To move a pool to another
 system, change BACKEND and the image, then restart the pool.
+
+Containers in a job
+
+A job may start containers of its own, as container and services do on
+GitHub, or a step that runs docker. That takes a virtual machine pool
+whose image has Docker, as Linux machines in testpilot help images
+builds it, or a pool of rootless Podman whose image has a Podman of its
+own, as Rootless Podman in testpilot help setup shows. The containers
+run inside the job's machine, share its CPUs and memory, and are
+deleted with it. A job without them runs as before.
+
+A job in a Docker pool cannot start containers, as its root is this
+host's, unless Docker remaps users, as Containers in a Docker pool in
+testpilot help setup shows for GitHub. Elsewhere such a GitHub job
+fails at once, and its log says why. For GitLab, Forgejo and Bitbucket,
+testpilot help services says what a job's image and services take.
 
 Sharing a host
 
@@ -24,9 +41,9 @@ This pool can use 16 GB. Testpilot will not start a pool that could
 run the host out of memory, and keeps a tenth for the host. Give all
 pools the same LOG_DIR, as that is how they find each other.
 
-Docker limits a container's memory and processes but not its disk, so a
-job can fill the host's Docker storage. A virtual machine's disk stops
-at the size of its image.
+Docker and Podman limit a container's memory and processes but not its
+disk, so a job can fill the host's container storage. A virtual
+machine's disk stops at the size of its image.
 
 Two more settings keep pools out of each other's way.
 
@@ -54,7 +71,8 @@ and give it to a pool.
 
 Linux jobs find it at /share, and macOS jobs at /Volumes/My Shared
 Files/share. It can be any storage mounted on the host, such as a
-network drive or an object store.
+network drive or an object store. hyperv.ps1 cannot share a folder, as
+Hyper-V has no way to share one with a Linux machine.
 
 Any job in the pool can change these files, so share only between jobs
 you trust. Give Docker and virtual machine pools separate folders, and
@@ -77,17 +95,17 @@ it exits with 125, as testpilot try does.
     testpilot open host.env pools/linux.env
 
 Run these as Testpilot's own user. A kept machine may hold the job's
-secrets, and takes up disk until newer ones replace it. With qemu.sh, a
-new IMAGE makes old kept machines useless. hyperv.ps1 keeps none. A Mac
-can open a macOS machine only while it runs fewer than two.
+secrets, and takes up disk until newer ones replace it. With qemu.sh
+and hyperv.ps1, a new IMAGE makes old kept machines useless. A Mac can
+open a macOS machine only while it runs fewer than two.
 
 Left behind
 
 A pool stopped by force, such as by a power cut, leaves its machines
 and disks behind. It removes them when it next starts, and says so. It
 removes only what it made, never a machine of testpilot try or open, or
-one that is kept. hyperv.ps1 cleans up each slot as its next runner
-starts.
+one that is kept. On Windows, hyperv.ps1 removes the machine of a
+backend that was stopped, such as when a pool drains, once it is gone.
 
 Instant start
 
@@ -117,13 +135,18 @@ Your own backend
 A backend can be any program. Testpilot starts it with your settings and
 these variables.
 
-    TESTPILOT_NAME   a name for the machine
-    TESTPILOT_KEY    the one-time key its runner needs
-    TESTPILOT_SLOT   its place in the pool, counting from 0
-    MEMORY_MB        the memory of MEMORY, in MB
-    TESTPILOT_SWEEP  set for the first machine after the pool starts,
-                     which is when to remove what an earlier run of
-                     the pool left behind
+    TESTPILOT_NAME    a name for the machine
+    TESTPILOT_KEY     the one-time key its runner needs
+    TESTPILOT_SLOT    its place in the pool, counting from 0
+    MEMORY_MB         the memory of MEMORY, in MB
+    TESTPILOT_SWEEP   set for the first machine after the pool starts,
+                      which is when to remove what an earlier run of
+                      the pool left behind
+    TESTPILOT_RESULT  with GitLab and Forgejo, a file where the pool
+                      writes the job's result as the service said it,
+                      once the machine has printed ENDED. Decide by
+                      this file whether to keep a failed machine, as a
+                      job can print any line
 
 The runner is done when the program exits. It has BOOT_TIMEOUT to print
 Listening for Jobs, as GitHub's runner does. Past JOB_TIMEOUT it is asked

@@ -406,11 +406,12 @@ Windows et macOS le sont une fois que le script a retiré leurs
 signatures. Il dit ce qu'il a prouvé pour chaque système, mais pas à qui
 sont les signatures. Les commandes ci-dessus le montrent.
 
-== 1e42a211 backends
+== 73859732 backends
 Un backend est le script qui crée une machine pour chaque job et la
 supprime ensuite. Chaque pool en nomme un dans BACKEND.
 
     docker.sh    conteneurs Linux sous Linux, prêts en quelques secondes
+    podman.sh    la même chose avec Podman sans root, au lieu de Docker
     qemu.sh      machines Linux et Windows, sous Linux ou sur un Mac
     hyperv.ps1   machines Linux et Windows, sous Windows
     tart.sh      machines macOS et Linux, sur un Mac
@@ -422,6 +423,24 @@ conteneur permet.
 Le haut de chaque script liste ses paramètres. Pour passer un pool à un
 autre système, changez BACKEND et l'image, puis redémarrez le pool.
 
+Des conteneurs dans un job
+
+Un job peut démarrer ses propres conteneurs, comme le font container et
+services sur GitHub, ou une étape qui lance docker. Il faut pour cela un
+pool de machines virtuelles dont l'image a Docker, comme la crée
+Machines Linux dans testpilot help images, ou un pool de Podman sans
+root dont l'image a son propre Podman, comme le montre Podman sans root
+dans testpilot help setup. Les conteneurs tournent dans la machine du
+job, partagent ses CPU et sa mémoire, et sont supprimés avec elle. Un
+job qui n'en a pas tourne comme avant.
+
+Un job dans un pool Docker ne peut pas démarrer de conteneurs, car son
+root est celui de cet hôte, sauf si Docker remappe les utilisateurs,
+comme le montre Conteneurs dans un pool Docker dans testpilot help setup
+pour GitHub. Ailleurs, un tel job GitHub échoue aussitôt, et son journal
+dit pourquoi. Pour GitLab, Forgejo et Bitbucket, testpilot help services
+dit ce que demandent l'image et les services d'un job.
+
 Partager un hôte
 
 Dites combien de machines un pool lance à la fois, et ce que chacune
@@ -431,14 +450,15 @@ reçoit.
     CPUS=2
     MEMORY=4GB
 
-Ce pool peut utiliser 16 GB. Testpilot ne démarre pas un pool qui
+Ce pool peut utiliser 16 Go. Testpilot ne démarre pas un pool qui
 pourrait épuiser la mémoire de l'hôte, et en garde un dixième pour
 l'hôte. Donnez à tous les pools le même LOG_DIR, car c'est ainsi qu'ils
 se trouvent.
 
-Docker limite la mémoire et les processus d'un conteneur mais pas son
-disque, donc un job peut remplir le stockage Docker de l'hôte. Le disque
-d'une machine virtuelle s'arrête à la taille de son image.
+Docker et Podman limitent la mémoire et les processus d'un conteneur
+mais pas son disque, donc un job peut remplir le stockage de conteneurs
+de l'hôte. Le disque d'une machine virtuelle s'arrête à la taille de son
+image.
 
 Deux autres paramètres évitent que les pools se gênent.
 
@@ -468,6 +488,8 @@ Créez-en un, et donnez-le à un pool.
 Les jobs Linux le trouvent dans /share, et les jobs macOS dans
 /Volumes/My Shared Files/share. Ce peut être n'importe quel stockage
 monté sur l'hôte, comme un disque réseau ou un stockage d'objets.
+hyperv.ps1 ne peut pas partager de dossier, car Hyper-V n'a aucun moyen
+d'en partager un avec une machine Linux.
 
 Tout job du pool peut modifier ces fichiers, donc ne partagez qu'entre
 des jobs de confiance. Donnez aux pools Docker et aux pools de machines
@@ -486,7 +508,7 @@ les paramètres du pool.
 
 testpilot open lance un shell dans une copie de l'une d'elles, avec les
 fichiers tels que le job les a laissés, mais sans ses programmes en
-cours. Si le shell ne peut pas démarrer, il sort avec 125, comme
+cours. Si le shell ne peut pas démarrer, il se termine avec 125, comme
 testpilot try.
 
     testpilot why host.env pools/linux.env
@@ -494,18 +516,18 @@ testpilot try.
 
 Lancez-les sous l'utilisateur de Testpilot. Une machine conservée peut
 contenir les secrets du job, et occupe du disque jusqu'à ce que de plus
-récentes la remplacent. Avec qemu.sh, une nouvelle IMAGE rend
-inutilisables les anciennes machines conservées. hyperv.ps1 n'en garde
-aucune. Un Mac ne peut ouvrir une machine macOS que tant qu'il en fait
-tourner moins de deux.
+récentes la remplacent. Avec qemu.sh et hyperv.ps1, une nouvelle IMAGE
+rend inutilisables les anciennes machines conservées. Un Mac ne peut
+ouvrir une machine macOS que tant qu'il en fait tourner moins de deux.
 
 Ce qui reste
 
 Un pool arrêté de force, par exemple par une coupure de courant, laisse
 ses machines et ses disques derrière lui. Il les retire à son prochain
 démarrage, et le dit. Il ne retire que ce qu'il a créé, jamais une
-machine de testpilot try ou open, ni une machine conservée. hyperv.ps1
-nettoie chaque place au démarrage de son runner suivant.
+machine de testpilot try ou open, ni une machine conservée. Sous
+Windows, hyperv.ps1 retire la machine d'un backend arrêté, par exemple
+quand un pool se vide, une fois ce backend terminé.
 
 Démarrage instantané
 
@@ -537,13 +559,19 @@ Votre propre backend
 Un backend peut être n'importe quel programme. Testpilot le lance avec
 vos paramètres et ces variables.
 
-    TESTPILOT_NAME   un nom pour la machine
-    TESTPILOT_KEY    la clé à usage unique dont son runner a besoin
-    TESTPILOT_SLOT   sa place dans le pool, en comptant à partir de 0
-    MEMORY_MB        la mémoire de MEMORY, en Mo
-    TESTPILOT_SWEEP  définie pour la première machine après le démarrage du
-                     pool, c'est le moment de retirer ce qu'une exécution
-                     précédente du pool a laissé
+    TESTPILOT_NAME    un nom pour la machine
+    TESTPILOT_KEY     la clé à usage unique dont son runner a besoin
+    TESTPILOT_SLOT    sa place dans le pool, en comptant à partir de 0
+    MEMORY_MB         la mémoire de MEMORY, en Mo
+    TESTPILOT_SWEEP   définie pour la première machine après le
+                      démarrage du pool, c'est le moment de retirer ce
+                      qu'une exécution précédente du pool a laissé
+    TESTPILOT_RESULT  avec GitLab et Forgejo, un fichier où le pool
+                      écrit le résultat du job tel que le service l'a
+                      donné, une fois que la machine a affiché ENDED.
+                      Décidez d'après ce fichier s'il faut garder une
+                      machine en échec, car un job peut afficher
+                      n'importe quelle ligne
 
 Le runner a fini quand le programme se termine. Le programme a
 BOOT_TIMEOUT pour afficher Listening for Jobs, comme le runner de
@@ -562,9 +590,9 @@ le même TESTPILOT_NAME.
 
 Pour testpilot try, Testpilot le lance avec le mot try et une commande.
 Exécutez la commande dans le shell d'une machine neuve, transmettez
-l'entrée standard, et sortez comme la commande. Si la machine ne démarre
-pas, pour try ou open, sortez avec 125, pour que cet échec ne soit pas
-pris pour celui de la commande.
+l'entrée standard, et terminez comme la commande. Si la machine ne
+démarre pas, pour try ou open, terminez avec 125, pour que cet échec ne
+soit pas pris pour celui de la commande.
 
 == 6ff326de services
 Un service est l'endroit d'où viennent les jobs. GitHub est intégré.
