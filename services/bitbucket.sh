@@ -71,8 +71,12 @@ case ${1:-} in
       done <<<"$left"
       printf '%s\n' "$pool" "$ids" >"$memo"
     fi
+    # A pool whose GUEST_CMD gives start-bitbucket the word docker runs its
+    # steps in Docker, which Bitbucket calls linux.
+    kind=linux.shell
+    case ${GUEST_CMD:-} in *"start-bitbucket docker"*) kind=linux ;; esac
     # The guest's start-bitbucket takes this line apart.
-    ask "$runners" -d "$(jq -n --arg name "$TESTPILOT_NAME" --argjson labels "$labels" '{name: $name, labels: (["linux.shell"] + $labels)}')" |
+    ask "$runners" -d "$(jq -n --arg name "$TESTPILOT_NAME" --arg kind "$kind" --argjson labels "$labels" '{name: $name, labels: ([$kind] + $labels)}')" |
       jq -er --arg ids "$ids" '[.uuid[1:-1], .oauth_client.id, .oauth_client.secret, $ids] | select(all(. != null and . != "")) | join(" ")' ;;
   stop)
     runner=$runners/%7B${TESTPILOT_KEY%% *}%7D
