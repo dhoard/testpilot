@@ -20,4 +20,8 @@ for dir in $(ls "$signed"); do
   case $archive in *.zip) zip -qr "$archive" "$dir" ;; *) tar -czf "$archive" "$dir" ;; esac
   rm -r "$dir"
 done
-sha256sum *.tar.gz *.zip > checksums.txt
+# The signature of checksums.txt covers windows-unsigned.txt too, if
+# release/unsigned.sh wrote it.
+files=(*.tar.gz *.zip)
+[ -f windows-unsigned.txt ] && files+=(windows-unsigned.txt)
+sha256sum "${files[@]}" > checksums.txt
