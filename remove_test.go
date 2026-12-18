@@ -389,3 +389,29 @@ func TestRemoveAsksTheService(t *testing.T) {
 		t.Errorf("got %v and\n%s\nwant it to end with%s", err, out, want)
 	}
 }
+
+// A pool that was killed left its runners at the service and its note of
+// them, as was seen on December 18, 2026, with a pool under systemd that
+// was killed and then removed. testpilot remove named the runner for a
+// person to delete by hand. It deletes those a pool of this host noted, by
+// the service's own stop, before it asks what else is left, and none that
+// another host noted.
+func TestRemoveDeletesNotedRunners(t *testing.T) {
+	answer, _ := fakeHost(t)
+	dir, _ := os.Getwd()
+	script := writeScript(t, `case $1 in
+		stop) echo "stop $TESTPILOT_NAME key=$TESTPILOT_KEY gone=$TESTPILOT_GONE" >> `+dir+`/asked; [ "$TESTPILOT_KEY" != busy ] ;;
+		left) n=0; while read -r _; do n=$((n + 1)); done < `+dir+`/asked; echo "asked what is left after $n stops" ;;
+		*) exit 2 ;;
+		esac`, "")
+	os.WriteFile("etc/host.env", []byte("SERVICE="+script+"\nSERVICE_TOKEN=s3cret\nLOG_DIR="+dir+"/home/logs\n"), 0o600)
+	os.WriteFile("etc/pools/linux.env", []byte("POOL=linux\n"), 0o600)
+	host := hostName()
+	os.WriteFile("home/logs/linux.runners", []byte(host+".linux-0-abc123\tid-1 one\n"+host+".linux-1-def456\tbusy\nother.linux-0-zzz999\tid-3\n"), 0o600)
+	out, err := answer("y\n")
+	asked, _ := os.ReadFile("asked")
+	want := "stop " + host + ".linux-0-abc123 key=id-1 one gone=yes\nstop " + host + ".linux-1-def456 key=busy gone=yes\n"
+	if err != nil || string(asked) != want || !strings.Contains(out, "asked what is left after 2 stops") {
+		t.Errorf("got %v, the service was asked\n%sand remove said\n%s", err, asked, out)
+	}
+}

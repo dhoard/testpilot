@@ -1800,6 +1800,70 @@ func TestQemuSweep(t *testing.T) {
 	}
 }
 
+// The QEMU that the sweep stops may still hold the port of the slot whose
+// machine starts next, so the sweep waits until it is gone, and ends one
+// that does not stop when asked. Here the QEMU that was left holds the port
+// and pays no heed to TERM.
+func TestQemuSweepWaits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, tmp := t.TempDir(), t.TempDir()
+	for name, text := range map[string]string{
+		"qemu-img":           `: > "$9"`,
+		"qemu-system-x86_64": `: > "$RAN.up"; exec sleep 30`,
+		"ssh":                `case $* in *'exit 0') [ -e "$RAN.up" ] && rm "$RAN.up" ;; *) echo "Job test completed with result: Succeeded" ;; esac`,
+	} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755)
+	}
+	key, ran := filepath.Join(bin, "key"), filepath.Join(bin, "ran")
+	os.WriteFile(key, nil, 0o600)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(free.Addr().String())
+	free.Close()
+	left := exec.Command("python3", "-c", `import signal, socket, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen()
+print("up", flush=True)
+time.sleep(300)`, port)
+	up, _ := left.StdoutPipe()
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan error, 1)
+	go func() { gone <- left.Wait() }()
+	defer left.Process.Kill()
+	if _, err := up.Read(make([]byte, 3)); err != nil {
+		t.Fatal(err)
+	}
+	_, dead := marks(t)
+	its, _ := exec.Command("bash", "-c", `. backends/lib.sh; mark "$1"`, "bash", fmt.Sprint(left.Process.Pid)).Output()
+	old := filepath.Join(tmp, "testpilot-qemu", "linux", "srv-a-linux-0-left00")
+	os.MkdirAll(old, 0o700)
+	os.WriteFile(filepath.Join(old, "made"), []byte(dead+"\n"), 0o600)
+	os.WriteFile(filepath.Join(old, "qemu"), its, 0o600)
+
+	cmd := exec.Command("bash", "backends/qemu.sh")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+tmp, "RAN="+ran, "LOG_DIR=off",
+		"IMAGE="+key, "SSH_KEY="+key, "ARCH=x64", "POOL=linux", "BASE_PORT="+port, "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k",
+		"TESTPILOT_NAME=srv-a-linux-0-new001", "TESTPILOT_SWEEP=yes")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "removed the folder of srv-a-linux-0-left00") || strings.Contains(string(out), "in use") {
+		t.Errorf("the pool's first machine gave %v\n%s", err, out)
+	}
+	select {
+	case <-gone:
+	case <-time.After(time.Second):
+		t.Error("the QEMU that was left still runs")
+	}
+}
+
 // When a pool starts, tart.sh removes the machines that an earlier run of the
 // same pool left behind, and says so. It removes no other. Here tart keeps
 // each machine as a folder, fails as tart does for one that is not there or
@@ -2705,22 +2769,20 @@ func TestServices(t *testing.T) {
 
 // The cloud word hands its line to the other program and ends as it ends.
 func TestCloud(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in is a shell script")
-	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	if err := cloud([]string{"status"}); err == nil || !strings.Contains(err.Error(), "not on this computer") || !strings.Contains(err.Error(), "cloud.testpilot.ci") {
 		t.Errorf("without the program it said %v", err)
 	}
-	said := filepath.Join(dir, "said")
-	os.WriteFile(filepath.Join(dir, "testpilot-cloud"), []byte("#!/bin/sh\necho \"$@\" > "+said+"\nexit 7\n"), 0o755)
+	pretender(t, dir, "testpilot-cloud")
+	t.Setenv("NOTES", dir)
+	t.Setenv("TESTPILOT_PRETEND", "+exit 7")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 	err := cloud([]string{"scan", "--fail-on", "high", "a folder"})
 	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 7 {
 		t.Errorf("it ended with %v, and the program ended with 7", err)
 	}
-	if got, _ := os.ReadFile(said); string(got) != "scan --fail-on high a folder\n" {
+	if got, _ := os.ReadFile(filepath.Join(dir, "started")); string(got) != "scan\n--fail-on\nhigh\na folder\n" {
 		t.Errorf("the program was given %q", got)
 	}
 }
@@ -2792,31 +2854,46 @@ func (d *dropService) said(t *testing.T) []string {
 // script. UP in it brings a machine's runner online. JOB gives it a job, at
 // the end of which it prints that it is leaving, and goes when its standard
 // input ends.
-func dropPool(t *testing.T, script string, tweak func(*config)) (*pool, *dropService, chan error) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in is a shell script")
-	}
+func dropPool(t *testing.T, script, scriptPS string, tweak func(*config)) (*pool, *dropService, chan error) {
 	d := &dropService{events: filepath.Join(t.TempDir(), "events")}
 	job := `echo "Running job: test"; sleep 0.2; echo "::testpilot:: LEAVING"; cat >/dev/null; echo "left $TESTPILOT_NAME" >> ` + d.events + `; echo "Job test completed with result: Succeeded"`
 	up := `echo "up $TESTPILOT_NAME" >> ` + d.events + `; echo "Listening for Jobs"`
-	cfg := testConfig(writeScript(t, strings.NewReplacer("UP", up, "JOB", job).Replace(script), ""))
+	// Each machine and the pool write to the file at once. On Windows that
+	// needs a shared file that is opened only to append to, as Go opens it,
+	// or one line is written over another.
+	notePS := `function note($s) { $f = New-Object IO.FileStream '` + d.events + `', ([IO.FileMode]'Append'), ([Security.AccessControl.FileSystemRights]'AppendData'), ([IO.FileShare]'ReadWrite'), 4096, ([IO.FileOptions]'None'); $b = [Text.Encoding]::ASCII.GetBytes($s + [char]10); $f.Write($b, 0, $b.Length); $f.Close() }; `
+	jobPS := `"Running job: test"; Start-Sleep -Milliseconds 200; "::testpilot:: LEAVING"; [Console]::OpenStandardInput().CopyTo([IO.Stream]::Null); note "left $env:TESTPILOT_NAME"; "Job test completed with result: Succeeded"`
+	upPS := `note "up $env:TESTPILOT_NAME"; "Listening for Jobs"`
+	cfg := testConfig(writeScript(t, strings.NewReplacer("UP", up, "JOB", job).Replace(script), notePS+strings.NewReplacer("UP", upPS, "JOB", jobPS).Replace(scriptPS)))
 	cfg.Size, cfg.LogDir = 2, ""
 	if tweak != nil {
 		tweak(&cfg)
 	}
 	p := newPool(cfg, d)
-	done := make(chan error, 1)
-	go func() { done <- p.run(t.Context()) }()
+	done, ended := make(chan error, 1), make(chan struct{})
+	go func() { done <- p.run(t.Context()); close(ended) }()
+	// The pool's machines end before their files are removed, which on
+	// Windows cannot be while a program has them open.
+	t.Cleanup(func() {
+		p.drain()
+		select {
+		case <-ended:
+		case <-time.After(30 * time.Second):
+			t.Error("the pool never drained")
+		}
+	})
 	return p, d, done
 }
 
 // The machines of a pool whose service drops jobs all finish at once, over
 // and over, and one runner is online all the same.
 func TestLastOnlineStays(t *testing.T) {
-	p, d, done := dropPool(t, "UP; JOB", nil)
-	time.Sleep(3 * time.Second)
-	if events := d.said(t); len(events) < 12 {
-		t.Errorf("the machines did not take turns, %v", events)
+	p, d, done := dropPool(t, "UP; JOB", "UP; JOB", nil)
+	// Windows PowerShell takes longer to start a machine than a shell does.
+	for start := time.Now(); len(d.said(t)) < 12; time.Sleep(50 * time.Millisecond) {
+		if time.Since(start) > 15*time.Second {
+			t.Fatalf("the machines did not take turns, %v", d.said(t))
+		}
 	}
 	p.drain()
 	select {
@@ -2826,34 +2903,46 @@ func TestLastOnlineStays(t *testing.T) {
 	}
 }
 
-// Idle runners that expire together are replaced one after the other.
+// Idle runners that expire together are replaced one after the other. The
+// time to idle is longer than a machine takes to start, also in Windows
+// PowerShell, as a runner that expires while the other is not yet online is
+// not let go before another ten seconds.
 func TestLastOnlineDoesNotExpire(t *testing.T) {
-	p, d, _ := dropPool(t, "UP; exec sleep 60", func(cfg *config) { cfg.Idle = 200 * time.Millisecond })
-	time.Sleep(2 * time.Second)
-	if events := d.said(t); !slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "down:") }) {
-		t.Errorf("no idle runner was replaced, %v", events)
+	p, d, _ := dropPool(t, "UP; exec sleep 60", "UP; Start-Sleep 60", func(cfg *config) { cfg.Idle = 2 * time.Second })
+	defer p.drain()
+	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		events := d.said(t)
+		if slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "down:") }) {
+			return
+		}
+		if time.Since(start) > 8*time.Second {
+			t.Fatalf("no idle runner was replaced, %v", events)
+		}
 	}
-	p.drain()
 }
 
 // A machine waits no longer than another may take to start, and a pool of
 // one is refused.
 func TestLastOnlineWaitsSoLong(t *testing.T) {
 	start := time.Now()
-	p, d, _ := dropPool(t, `[ $TESTPILOT_SLOT = 1 ] && exec sleep 60; UP; JOB; exec sleep 60`, func(cfg *config) { cfg.Boot = time.Second })
+	// The time to boot is longer than Windows PowerShell may take to start a
+	// machine that does.
+	boot := 3 * time.Second
+	p, d, _ := dropPool(t, `[ $TESTPILOT_SLOT = 1 ] && exec sleep 60; UP; JOB; exec sleep 60`,
+		`if ($env:TESTPILOT_SLOT -eq 1) { Start-Sleep 60; exit }; UP; JOB; Start-Sleep 60`, func(cfg *config) { cfg.Boot = boot })
 	left := func() bool { b, _ := os.ReadFile(d.events); return strings.Contains(string(b), "\nleft ") }
 	for !left() {
-		if time.Since(start) > 20*time.Second {
+		if time.Since(start) > 30*time.Second {
 			t.Fatal("the last machine online was never let go")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if held := time.Since(start); held < time.Second {
+	if held := time.Since(start); held < boot {
 		t.Errorf("the last machine online went after %v, with no other online", held)
 	}
 	p.drain()
 
-	_, _, done := dropPool(t, "UP; JOB", func(cfg *config) { cfg.Size = 1 })
+	_, _, done := dropPool(t, "UP; JOB", "UP; JOB", func(cfg *config) { cfg.Size = 1 })
 	select {
 	case err := <-done:
 		if err != errLone {
@@ -2867,10 +2956,7 @@ func TestLastOnlineWaitsSoLong(t *testing.T) {
 // testpilot check refuses a pool of one for a service that drops jobs, as
 // testpilot run does.
 func TestCheckRefusesAPoolOfOne(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in is a shell script")
-	}
-	service := writeScript(t, `case $1 in check) echo fine ;; online) ;; *) exit 2 ;; esac`, "")
+	service := writeScript(t, `case $1 in check) echo fine ;; online) ;; *) exit 2 ;; esac`, `switch ($args[0]) { 'check' { 'fine' } 'online' { } default { exit 2 } }`)
 	file := filepath.Join(t.TempDir(), "pool.env")
 	for size, want := range map[string]error{"1": errLone, "2": nil} {
 		os.WriteFile(file, []byte("SERVICE="+service+"\nBACKEND="+service+"\nPOOL=linux\nLABELS=linux\nLOG_DIR=off\nMEMORY=64MB\nSIZE="+size+"\n"), 0o600)
@@ -2884,7 +2970,8 @@ func TestCheckRefusesAPoolOfOne(t *testing.T) {
 // goes once the other's slot has an idle runner online.
 func TestLastOnlineGoesWhenAnotherIs(t *testing.T) {
 	lock := filepath.Join(t.TempDir(), "job")
-	p, d, _ := dropPool(t, `UP; if mkdir `+lock+`1 2>/dev/null || mkdir `+lock+`2 2>/dev/null; then JOB; else exec sleep 60; fi`, nil)
+	p, d, _ := dropPool(t, `UP; if mkdir `+lock+`1 2>/dev/null || mkdir `+lock+`2 2>/dev/null; then JOB; else exec sleep 60; fi`,
+		`UP; if ((New-Item -ItemType Directory '`+lock+`1' -ErrorAction SilentlyContinue) -or (New-Item -ItemType Directory '`+lock+`2' -ErrorAction SilentlyContinue)) { JOB } else { Start-Sleep 60 }`, nil)
 	defer p.drain()
 	for start := time.Now(); ; time.Sleep(50 * time.Millisecond) {
 		events := d.said(t)
@@ -3887,5 +3974,44 @@ func TestGuestStartScriptsOldBash(t *testing.T) {
 		if m := bare.Find(b); m != nil {
 			t.Errorf("%s has %s", name, m)
 		}
+	}
+}
+
+// A pool that is told to stop while its service makes a runner lets the
+// service finish, and takes the runner away again, so that none is left at
+// the service that no one knows.
+func TestStopWhileARunnerIsMade(t *testing.T) {
+	dir := t.TempDir()
+	calls, ran := filepath.Join(dir, "calls"), filepath.Join(dir, "ran")
+	path := writeScript(t, `case $1 in
+		start) : > `+dir+`/making; sleep 1; echo "made $TESTPILOT_NAME" >> `+calls+`; echo "one job key" ;;
+		stop) echo "stop $TESTPILOT_NAME key=$TESTPILOT_KEY gone=$TESTPILOT_GONE" >> `+calls+` ;;
+		esac`, `$n = [char]10
+		switch ($args[0]) {
+			'start' { [IO.File]::WriteAllText('`+filepath.Join(dir, "making")+`', ''); Start-Sleep 1; [IO.File]::AppendAllText('`+calls+`', "made $env:TESTPILOT_NAME$n"); 'one job key' }
+			'stop' { [IO.File]::AppendAllText('`+calls+`', "stop $env:TESTPILOT_NAME key=$env:TESTPILOT_KEY gone=$env:TESTPILOT_GONE$n") }
+		}`)
+	cfg, svc, err := load(map[string]string{"SERVICE": path, "SERVICE_TOKEN": "s3cret", "POOL": "linux", "LABELS": "linux", "LOG_DIR": "off",
+		"BACKEND": writeScript(t, `echo ran > `+ran, `'ran' | Set-Content '`+ran+`'`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPool(cfg, svc)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for {
+			if _, err := os.Stat(filepath.Join(dir, "making")); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		cancel()
+	}()
+	err = p.once(ctx, "srv-a-linux-0-abc", 0)
+	p.tidying.Wait()
+	got, _ := os.ReadFile(calls)
+	want := "made srv-a-linux-0-abc\nstop srv-a-linux-0-abc key=one job key gone=yes\n"
+	if _, none := os.Stat(ran); err == nil || string(got) != want || none == nil {
+		t.Errorf("it gave %v, ran a machine %v, and the service was asked\n%s", err, none == nil, got)
 	}
 }

@@ -89,22 +89,15 @@ func TestRemoveMac(t *testing.T) {
 	}
 }
 
-// On Windows, remove takes only the tasks that run our program.
+// On Windows, remove takes only the tasks that run our program. The
+// stand-in for PowerShell gives every question both answers, and remove
+// must take from each only what it asked for.
 func TestRemoveWindowsTasks(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in commands are shell scripts")
-	}
 	dir := t.TempDir()
-	said := filepath.Join(dir, "said")
-	os.WriteFile(filepath.Join(dir, "powershell"), []byte(`#!/bin/sh
-case "$*" in
-  *Get-ScheduledTask*) printf 'testpilot-linux\t"C:\\testpilot\\testpilot.exe"\r\ntestpilot-x\tC:\\else\\x.exe\r\n' ;;
-  *Get-VM*) printf '`+hostName()+`.linux-0-abc123\r\nmine\r\n' ;;
-  *) echo "powershell $*" >> `+said+` ;;
-esac
-`), 0o755)
-	os.WriteFile(filepath.Join(dir, "schtasks"), []byte("#!/bin/sh\necho \"schtasks $*\" >> "+said+"\n"), 0o755)
+	pretender(t, dir, "powershell")
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("NOTES", dir)
+	t.Setenv("TESTPILOT_PRETEND", "testpilot-linux\t\"C:\\testpilot\\testpilot.exe\"\ntestpilot-x\tC:\\else\\x.exe\n"+hostName()+".linux-0-abc123\nmine\n")
 	defer func(w string) { winDir = w }(winDir)
 	winDir = `C:\testpilot`
 	r := surveyWindows()
@@ -113,8 +106,48 @@ esac
 		what = append(what, s.what)
 	}
 	got := strings.Join(what, "|")
-	if !strings.Contains(got, "the pool linux, the task testpilot-linux") || strings.Contains(got, "testpilot-x") || !strings.Contains(got, "Hyper-V's machines "+hostName()+".linux-0-abc123") {
+	if !strings.Contains(got, "the pool linux, the task testpilot-linux") || strings.Contains(got, "testpilot-x") || strings.Contains(got, "mine") || !strings.Contains(got, "Hyper-V's machines "+hostName()+".linux-0-abc123") {
 		t.Errorf("remove found %q", got)
+	}
+}
+
+// On Windows too, remove deletes the runners that a killed pool noted, as
+// its next start would have, before it asks what else is left.
+func TestRemoveWindowsDeletesNotedRunners(t *testing.T) {
+	dir := t.TempDir()
+	// The stand-in answers powershell, and so no task or machine of this
+	// computer is found or removed. The service, a script, still runs in
+	// powershell.exe, which on Windows is not powershell.cmd.
+	if runtime.GOOS == "windows" {
+		os.WriteFile(filepath.Join(dir, "powershell.cmd"), []byte("@exit /b 0\r\n"), 0o755)
+	} else {
+		os.WriteFile(filepath.Join(dir, "powershell"), []byte("#!/bin/sh\n"), 0o755)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	defer func(w string) { winDir = w }(winDir)
+	winDir = filepath.Join(dir, "testpilot")
+	os.MkdirAll(filepath.Join(winDir, "pools"), 0o700)
+	os.MkdirAll(filepath.Join(winDir, "logs"), 0o700)
+	asked := filepath.Join(dir, "asked")
+	script := writeScript(t, `case $1 in
+		stop) echo "stop $TESTPILOT_NAME key=$TESTPILOT_KEY gone=$TESTPILOT_GONE" >> `+asked+` ;;
+		left) n=0; while read -r _; do n=$((n + 1)); done < `+asked+`; echo "asked what is left after $n stops" ;;
+		*) exit 2 ;;
+		esac`, `$n = [char]10
+		switch ($args[0]) {
+			'stop' { [IO.File]::AppendAllText('`+asked+`', "stop $env:TESTPILOT_NAME key=$env:TESTPILOT_KEY gone=$env:TESTPILOT_GONE$n") }
+			'left' { "asked what is left after $(@(Get-Content '`+asked+`').Count) stops" }
+			default { exit 2 }
+		}`)
+	os.WriteFile(filepath.Join(winDir, "host.env"), []byte("SERVICE="+script+"\nSERVICE_TOKEN=s3cret\n"), 0o600)
+	os.WriteFile(filepath.Join(winDir, "pools", "windows.env"), []byte("POOL=windows\n"), 0o600)
+	host := hostName()
+	os.WriteFile(filepath.Join(winDir, "logs", "windows.runners"), []byte(host+".windows-0-abc123\tid-1\nother.windows-0-zzz999\tid-3\n"), 0o600)
+	var out strings.Builder
+	err := carryOut(surveyWindows(), "", strings.NewReader("y\n"), &out)
+	got, _ := os.ReadFile(asked)
+	if err != nil || string(got) != "stop "+host+".windows-0-abc123 key=id-1 gone=yes\n" || !strings.Contains(out.String(), "asked what is left after 1 stops") {
+		t.Errorf("got %v, the service was asked\n%sand remove said\n%s", err, got, out.String())
 	}
 }
 

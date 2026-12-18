@@ -64,6 +64,9 @@ type pool struct {
 
 	// cache keeps what jobs cache, with CACHE.
 	cache *cache
+
+	// made notes the runners the pool has at a service that is a script.
+	made *made
 }
 
 // A slot is what one runner is doing, as testpilot status shows it.
@@ -242,6 +245,12 @@ func (p *pool) run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	if t, ok := p.svc.(tidier); ok {
 		wg.Go(func() { t.Tidy(ctx) })
+	}
+	// No other pool of the name runs, so what one noted and did not remove
+	// is left over.
+	if _, ok := p.svc.(*script); ok {
+		p.made = openMade(p.cfg)
+		wg.Go(func() { p.sweep(ctx) })
 	}
 	for n := range p.cfg.Size {
 		wg.Go(func() { p.keepAlive(ctx, n) })
