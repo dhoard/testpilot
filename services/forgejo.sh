@@ -49,7 +49,9 @@ case ${1:-} in
     out=$(call -w '\n%{http_code}' "$runners" -d '{"name": "testpilot-check", "ephemeral": true}') || exit 1
     status=${out##*$'\n'}
     [[ $status = 20? ]] || { echo "Forgejo answered $status when asked to make a runner, so give the token the scope write:$need." >&2; exit 1; }
-    call -f -X DELETE "$runners/$(jq -r .id <<<"${out%$'\n'*}")"
+    id=$(jq -r .id <<<"${out%$'\n'*}")
+    call -f -o /dev/null -X DELETE "$runners/$id" 2>/dev/null ||
+      { echo "Forgejo did not let the token delete the runner testpilot-check that it made to try it, so delete it under Actions, Runners, in the settings of $SERVICE_SCOPE." >&2; exit 1; }
     echo "To say how a job ended, Testpilot reads its repository's tasks, which needs the scope read:repository." >&2
     setup_done "Forgejo lets us manage runners for $SERVICE_SCOPE." "SERVICE_URL=$url" "SERVICE_TOKEN=$SERVICE_TOKEN" "SERVICE_SCOPE=$SERVICE_SCOPE" ;;
   left)

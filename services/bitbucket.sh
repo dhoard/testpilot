@@ -39,6 +39,12 @@ named() {
   done
 }
 
+# unmake deletes the runner $1 that check or setup made, or names it.
+unmake() {
+  ask -X DELETE "$runners/%7B$1%7D" >/dev/null 2>&1 || [ $? = 4 ] ||
+    { echo "Bitbucket did not let the token delete the runner testpilot-check that it made to try it, so delete it under Runners, in the Pipelines settings of $scope." >&2; return 1; }
+}
+
 # away keeps new steps from the runner in TESTPILOT_KEY, and the step it has
 # goes on. Only a runner's labels do that. So it is left with the label of
 # another kind of runner, which no step for a machine of ours asks for.
@@ -98,7 +104,7 @@ case ${1:-} in
     # Making a runner and deleting it needs no more permission than the rest.
     ask "$api" >/dev/null
     id=$(ask "$runners" -d '{"name": "testpilot-check", "labels": ["linux.shell"]}' | jq -er '.uuid[1:-1]')
-    ask -X DELETE "$runners/%7B$id%7D" >/dev/null
+    unmake "$id"
     echo "Bitbucket lets us manage runners for $scope." ;;
   setup)
     out=$(call -w '\n%{http_code}' "$api") || exit 1
@@ -111,7 +117,7 @@ case ${1:-} in
     esac
     id=$(ask "$runners" -d '{"name": "testpilot-check", "labels": ["linux.shell"]}' | jq -er '.uuid[1:-1]') ||
       { echo "Bitbucket did not let the token make a runner, so it needs read:runner:bitbucket and write:runner:bitbucket, and its owner must be an admin of $scope." >&2; exit 1; }
-    ask -X DELETE "$runners/%7B$id%7D" >/dev/null
+    unmake "$id" || exit 1
     setup_done "Bitbucket lets us manage runners for $scope." "SERVICE_TOKEN=$SERVICE_TOKEN" "SERVICE_SCOPE=$scope" ;;
   left)
     names=$(named "$TESTPILOT_HOST." '^[^.]+-[0-9]+-[a-z0-9]+$' | cut -d' ' -f2-)

@@ -53,9 +53,6 @@ func fakeForgejo(t *testing.T, tasks []map[string]any) (url string, read func() 
 // forgejo.sh told says what Forgejo says of a task, reading no more pages
 // than it must, and only of a repository in its scope.
 func TestForgejoTold(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the scripts need bash")
-	}
 	var tasks []map[string]any
 	for id := 300; id > 100; id-- {
 		task := map[string]any{"id": id, "name": "other", "status": "success", "event": "push", "head_branch": "main", "head_sha": "aaa"}
@@ -68,7 +65,7 @@ func TestForgejoTold(t *testing.T) {
 		tasks = append(tasks, task)
 	}
 	url, read := fakeForgejo(t, tasks)
-	s := &script{path: "services/forgejo.sh", env: []string{"SERVICE_URL=" + url, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=orgs/Acme"}}
+	s := &script{path: serviceScript(t, "forgejo"), env: []string{"SERVICE_URL=" + url, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=orgs/Acme"}}
 	ctx := t.Context()
 	if !s.Tells(ctx) || read() != "" {
 		t.Errorf("forgejo.sh does not say it tells, or asked Forgejo to say so")
@@ -230,9 +227,6 @@ if read -r x; then echo "the runner read $x"; fi
 // gitlab.sh told says how a GitLab job ended, and that it is of the
 // project's own branches only when its branch or tag is protected.
 func TestGitLabTold(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the scripts need bash")
-	}
 	answers := map[string]string{
 		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/9":                      `{"name": "build", "status": "failed", "ref": "main", "tag": false, "commit": {"id": "abc"}, "pipeline": {"source": "push"}}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/repository/branches/main":    `{"name": "main", "protected": true}`,
@@ -250,7 +244,7 @@ func TestGitLabTold(t *testing.T) {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
-	s := &script{path: "services/gitlab.sh", env: []string{"SERVICE_URL=" + srv.URL, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=groups/7"}}
+	s := &script{path: serviceScript(t, "gitlab"), env: []string{"SERVICE_URL=" + srv.URL, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=groups/7"}}
 	for id, want := range map[string]string{
 		"9":  "EVENT_NAME=push JOB=build REF=main RESULT=Failed SHA=abc TRUSTED=yes",
 		"10": "EVENT_NAME=merge_request_event JOB=test REF=fix/x TRUSTED=no",
