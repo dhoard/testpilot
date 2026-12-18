@@ -27,6 +27,10 @@ var (
 	hostUnit = "/etc/systemd/system/testpilot@.service"
 	hostBin  = "/usr/local/bin/testpilot"
 	isRoot   = func() bool { return os.Geteuid() == 0 }
+
+	// A pool of podman.sh has these too. The user's own systemd is kept
+	// running by lingering, which this file marks.
+	hostLinger = "/var/lib/systemd/linger/testpilot"
 )
 
 // A step removes one thing that setup made, or that a pool did. One
@@ -50,7 +54,8 @@ func (r *removal) add(what string, do func() error) {
 }
 
 // remove takes Testpilot off a Linux host. It undoes what testpilot help
-// setup has people do, and leaves Docker, QEMU and images of their own.
+// setup has people do, and leaves Docker, Podman, QEMU and images of their
+// own.
 func remove(args []string, in io.Reader, out io.Writer) error {
 	switch {
 	case runtime.GOOS != "linux":
@@ -71,7 +76,7 @@ func remove(args []string, in io.Reader, out io.Writer) error {
 			fmt.Fprintln(out, "    "+s.what)
 		}
 	}
-	fmt.Fprintln(out, "\nDocker and QEMU stay, and so do images that are not Testpilot's.")
+	fmt.Fprintln(out, "\nDocker, Podman and QEMU stay, and so do images that are not Testpilot's.")
 	if r.busy > 0 {
 		jobs, them := fmt.Sprint(r.busy, " jobs are"), "them"
 		if r.busy == 1 {
@@ -162,6 +167,24 @@ func survey() *removal {
 		})
 	}
 
+	// A pool of podman.sh had a drop-in of its own, and the user's systemd
+	// one that gave it the controllers. A folder goes only if that leaves
+	// it empty, as a person may keep drop-ins of their own there.
+	uid := words("id", "-u", "testpilot")
+	dropIns, _ := filepath.Glob(strings.TrimSuffix(hostUnit, ".service") + "*.service.d/podman.conf")
+	if uid != nil {
+		dropIns = append(dropIns, filepath.Join(filepath.Dir(hostUnit), "user@"+uid[0]+".service.d", "delegate.conf"))
+	}
+	for _, path := range dropIns {
+		if _, err := os.Lstat(path); err == nil {
+			r.add("the drop-in "+path, func() error {
+				err := os.Remove(path)
+				os.Remove(filepath.Dir(path)) // which fails unless it is empty
+				return errors.Join(err, change("systemctl", "daemon-reload"))
+			})
+		}
+	}
+
 	vars, _ := readFiles([]string{filepath.Join(hostEtc, "host.env")})
 	e := env{vars: vars}
 	svc := e.service(config{Host: hostName()})
@@ -219,7 +242,14 @@ func survey() *removal {
 		})
 	}
 
-	if words("id", "-u", "testpilot") != nil {
+	// Lingering keeps the user's own systemd running, with Podman's
+	// containers under it, and a user with a process cannot be deleted.
+	if _, err := os.Lstat(hostLinger); err == nil && uid != nil {
+		r.add("lingering for the user testpilot, and its own systemd", func() error {
+			return errors.Join(change("loginctl", "disable-linger", "testpilot"), change("systemctl", "stop", "user@"+uid[0]+".service"))
+		})
+	}
+	if uid != nil {
 		r.add("the user testpilot", func() error { return change("userdel", "testpilot") })
 	}
 	for _, path := range []string{hostEtc, hostOpt, hostHome, hostBin} {

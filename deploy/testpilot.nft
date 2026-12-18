@@ -6,7 +6,8 @@
 # the testpilot user.
 
 define private4 = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 }
-define private6 = { fc00::/7, fe80::/10 }
+# fec0::/10 was site-local, and some networks and QEMU still use it.
+define private6 = { fc00::/7, fe80::/10, fec0::/10 }
 
 # Jobs in containers stay away from each other too.
 table bridge testpilot

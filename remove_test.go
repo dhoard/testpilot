@@ -46,9 +46,11 @@ func fakeHost(t *testing.T) (answer func(string) (string, error), calls func() s
 	if runtime.GOOS != "linux" {
 		t.Skip("testpilot remove is for Linux")
 	}
-	etc, opt, home, unit, bin, root := hostEtc, hostOpt, hostHome, hostUnit, hostBin, isRoot
-	t.Cleanup(func() { hostEtc, hostOpt, hostHome, hostUnit, hostBin, isRoot = etc, opt, home, unit, bin, root })
-	hostEtc, hostOpt, hostHome, hostUnit, hostBin = "etc", "opt", "home", "testpilot@.service", "testpilot"
+	etc, opt, home, unit, bin, linger, root := hostEtc, hostOpt, hostHome, hostUnit, hostBin, hostLinger, isRoot
+	t.Cleanup(func() {
+		hostEtc, hostOpt, hostHome, hostUnit, hostBin, hostLinger, isRoot = etc, opt, home, unit, bin, linger, root
+	})
+	hostEtc, hostOpt, hostHome, hostUnit, hostBin, hostLinger = "etc", "opt", "home", "testpilot@.service", "testpilot", "linger"
 	isRoot = func() bool { return true }
 
 	// The path of a socket must be short.
@@ -60,7 +62,7 @@ func fakeHost(t *testing.T) (answer func(string) (string, error), calls func() s
 	os.WriteFile(hostBin, nil, 0o700)
 
 	fakes := t.TempDir()
-	for _, name := range []string{"systemctl", "nft", "docker", "id", "userdel", "du"} {
+	for _, name := range []string{"systemctl", "nft", "docker", "id", "userdel", "du", "loginctl"} {
 		os.WriteFile(filepath.Join(fakes, name), []byte(fakeProgram), 0o700)
 	}
 	t.Setenv("PATH", fakes)
@@ -138,7 +140,7 @@ func TestRemoveListsWhatIsThere(t *testing.T) {
 	os.RemoveAll("home")
 	os.Remove(hostUnit)
 	out, err := answer("n\n")
-	if err != nil || !strings.Contains(out, "It removes\n\n    opt\n    testpilot\n\nDocker and QEMU stay") || strings.Contains(out, "running") {
+	if err != nil || !strings.Contains(out, "It removes\n\n    opt\n    testpilot\n\nDocker, Podman and QEMU stay") || strings.Contains(out, "running") {
 		t.Errorf("got %v and\n%s", err, out)
 	}
 }
@@ -178,7 +180,7 @@ func TestRemove(t *testing.T) {
     home, 41G
     testpilot, 41G
 
-Docker and QEMU stay, and so do images that are not Testpilot's.
+Docker, Podman and QEMU stay, and so do images that are not Testpilot's.
 1 job is running and will be cut off. To let it finish, run testpilot drain first.
 
 Remove all of this? [y/N] Removing the pools testpilot@linux.service, testpilot@vm.service.
@@ -204,11 +206,11 @@ Testpilot is removed.
 	}
 	// What it looked for comes first, and then what it changed.
 	want = `systemctl list-units --all --plain --no-legend testpilot@*
+id -u testpilot
 nft list table inet testpilot
 nft list table bridge testpilot
 docker network inspect --format {{.Name}} testpilot
 docker images --format {{.Repository}}:{{.Tag}} --filter reference=testpilot/*
-id -u testpilot
 du -sh etc
 du -sh opt
 du -sh home
@@ -239,6 +241,40 @@ userdel testpilot
 	out, err = answer("")
 	if err != nil || out != "There is nothing of Testpilot's to remove from this host.\n" {
 		t.Errorf("a second run gave %v and\n%s", err, out)
+	}
+}
+
+// A host that ran a pool of podman.sh has drop-ins for systemd and a user
+// that lingers. They go, the user's own systemd before the user, and a
+// drop-in of a person's own stays.
+func TestRemovePodman(t *testing.T) {
+	answer, calls := fakeHost(t)
+	for _, path := range []string{"testpilot@podman.service.d/podman.conf", "user@998.service.d/delegate.conf", "user@998.service.d/own.conf", "linger"} {
+		os.MkdirAll(filepath.Dir(path), 0o700)
+		os.WriteFile(path, nil, 0o600)
+	}
+	out, err := answer("y\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"\n    the drop-in testpilot@podman.service.d/podman.conf\n    the drop-in user@998.service.d/delegate.conf\n",
+		"\n    lingering for the user testpilot, and its own systemd\n    the user testpilot\n",
+		"\nDocker, Podman and QEMU stay, and so do images that are not Testpilot's.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("it said\n%s\nwithout %q", out, want)
+		}
+	}
+	if !strings.HasSuffix(calls(), "loginctl disable-linger testpilot\nsystemctl stop user@998.service\nuserdel testpilot\n") {
+		t.Errorf("it ran\n%s", calls())
+	}
+	// The fake loginctl leaves its mark.
+	if left() != "linger user@998.service.d" {
+		t.Errorf("it left %q", left())
+	}
+	if _, err := os.Stat("user@998.service.d/own.conf"); err != nil {
+		t.Errorf("a person's own drop-in went, %v", err)
 	}
 }
 
