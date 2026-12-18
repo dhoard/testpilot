@@ -92,10 +92,36 @@ func (s *script) setup(ctx context.Context, target string) ([]string, error) {
 	return lines, nil
 }
 
+// enterprise reads a target that starts with the address of a GitHub
+// Enterprise Server, such as https://github.example.com/my-org, and returns
+// the server's web address and the target after it. A target with no address
+// is github.com's, and ok is false.
+func enterprise(target string) (web, rest string, ok bool, err error) {
+	if !strings.Contains(target, "://") {
+		return "", target, false, nil
+	}
+	u, err := url.Parse(target)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", true, errors.New("testpilot setup github takes the address of your GitHub Enterprise Server over https, then your organization, such as https://github.example.com/my-org")
+	}
+	return "https://" + strings.ToLower(u.Host), strings.Trim(u.Path, "/"), true, nil
+}
+
 // setupGitHub makes a GitHub App for the user to own, and puts its key in dir.
+// The target may start with the address of a GitHub Enterprise Server.
 func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
+	web, target, server, err := enterprise(target)
+	if err != nil {
+		return nil, err
+	}
 	if !validTarget.MatchString(target) {
 		return nil, errors.New("testpilot setup github takes your organization, or owner/repo for a personal account")
+	}
+	api := "https://api.github.com"
+	if server {
+		api = web + "/api/v3"
+	} else {
+		web = "https://github.com"
 	}
 	keyFile := filepath.Join(dir, "app.pem")
 	if _, err := os.Lstat(keyFile); err == nil {
@@ -109,8 +135,8 @@ func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
 	fmt.Printf("If this host has none, connect to it with ssh -L 8066:%s first.\n\n", setupAddr)
 	openBrowser("http://" + setupAddr)
 
-	g := &GitHub{API: "https://api.github.com", Target: target, HTTP: &http.Client{Timeout: 30 * time.Second}}
-	key, err := g.create(ctx, ln, "https://github.com")
+	g := &GitHub{API: api, Target: target, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	key, err := g.create(ctx, ln, web)
 	if err != nil {
 		return nil, err
 	}
@@ -124,12 +150,16 @@ func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
 	if err := g.waitInstalled(ctx, 3*time.Second); err != nil {
 		return nil, err
 	}
-	return []string{
+	lines := []string{
 		"GITHUB_SCOPE=" + g.Target,
 		"GITHUB_APP_ID=" + g.AppID,
 		"GITHUB_INSTALLATION_ID=" + g.InstallID,
 		"GITHUB_APP_KEY=" + keyFile,
-	}, nil
+	}
+	if server {
+		lines = append(lines, "GITHUB_URL="+api)
+	}
+	return lines, nil
 }
 
 // create has the user make an App on GitHub, and returns its private key.

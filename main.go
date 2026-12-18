@@ -220,8 +220,11 @@ func bootOne(cfg config, svc service) error {
 			cancel()
 		}
 	})
-	if !ready.Load() {
+	if !ready.Load() && err != nil {
 		return fmt.Errorf("the runner never connected. Its output is above.\n%v", err)
+	}
+	if !ready.Load() {
+		return errors.New("the runner never connected. Its output is above.")
 	}
 	fmt.Println("A machine booted, its runner connected, and both are gone again.")
 	return nil

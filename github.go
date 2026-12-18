@@ -161,7 +161,12 @@ func (g *GitHub) Check(ctx context.Context) (string, error) {
 	var out struct {
 		Total int `json:"total_count"`
 	}
-	if _, err := g.call(ctx, "GET", g.runnersPath()+"?per_page=1", nil, &out); err != nil {
+	status, err := g.call(ctx, "GET", g.runnersPath()+"?per_page=1", nil, &out)
+	// Enterprise Server has no runners to list until Actions is on.
+	if status == http.StatusNotFound && g.site() != "https://github.com" {
+		return "", fmt.Errorf("GitHub refused the App. Enterprise Server says so until GitHub Actions is turned on in its Management Console\n%w", err)
+	}
+	if err != nil {
 		return "", fmt.Errorf("GitHub refused the App\n%w", err)
 	}
 	return fmt.Sprintf("The App can manage runners for %s, which has %d registered right now.", g.Target, out.Total), nil

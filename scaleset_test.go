@@ -880,6 +880,17 @@ func TestScaleSetCheckBoot(t *testing.T) {
 	}
 }
 
+// A runner that stops at once with no error, as one that cannot start does,
+// is said to have never connected, with nothing after it.
+func TestCheckBootNeverConnected(t *testing.T) {
+	s := testScaleSet(newGitHub(t, &fakeGitHub{}))
+	cfg := testConfig(writeScript(t, `echo "it cannot start"`, `"it cannot start"`))
+	err := bootOne(cfg, s)
+	if err == nil || err.Error() != "the runner never connected. Its output is above." {
+		t.Errorf("it said %v", err)
+	}
+}
+
 func keys(m map[string]*fakeSet) []string {
 	return slices.Sorted(maps.Keys(m))
 }
