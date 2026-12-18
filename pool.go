@@ -54,6 +54,10 @@ type pool struct {
 	// with what lets its machine go, or nil once it may.
 	keeps   bool
 	leaving map[int]func()
+
+	// tells is set for a service that can say how a job ended where its
+	// machine cannot, which a machine then reads from its standard input.
+	tells bool
 }
 
 // A slot is what one runner is doing, as testpilot status shows it.
@@ -209,6 +213,9 @@ func (p *pool) run(ctx context.Context) error {
 		p.keeps = true
 		// A pool that drains lets every machine go.
 		go func() { <-p.draining.Done(); p.settle() }()
+	}
+	if t, ok := p.svc.(teller); ok && t.Tells(ctx) {
+		p.tells = true
 	}
 	if l, ok := p.svc.(listener); ok {
 		// It outlasts the slots, to hear how their last jobs ended.

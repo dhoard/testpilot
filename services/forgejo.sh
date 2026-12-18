@@ -31,5 +31,37 @@ case ${1:-} in
     [ "$status" != 404 ] || { echo "Forgejo has no runners for $SERVICE_SCOPE. Check the name, and that Actions is turned on there" >&2; exit 1; }
     [ "$status" = 200 ] || { echo "Forgejo answered $status" >&2; exit 1; }
     echo "Forgejo lets us manage runners for $SERVICE_SCOPE." ;;
-  *) echo "usage: forgejo.sh start|stop|check" >&2; exit 2 ;;
+  told)
+    # What Forgejo says of the task TESTPILOT_RUN_ID of TESTPILOT_REPOSITORY,
+    # from the repository's list of tasks, newest first. That is a call for
+    # each 50 tasks that began after it, 4 at most. Only a push, a schedule
+    # or a run by hand is of the repository's own branches. A pull request
+    # may come from anyone's fork.
+    id=${TESTPILOT_RUN_ID:-}
+    [ -n "$id" ] || exit 0
+    repo=${TESTPILOT_REPOSITORY:-}
+    [[ $id =~ ^[0-9]{1,18}$ && $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "there is no task $id of $repo to ask about" >&2; exit 1; }
+    case $SERVICE_SCOPE in
+      orgs/*) [ "$(tr '[:upper:]' '[:lower:]' <<<"${repo%%/*}")" = "$(tr '[:upper:]' '[:lower:]' <<<"${SERVICE_SCOPE#orgs/}")" ] ;;
+      repos/*) [ "$(tr '[:upper:]' '[:lower:]' <<<"$repo")" = "$(tr '[:upper:]' '[:lower:]' <<<"${SERVICE_SCOPE#repos/}")" ] ;;
+    esac || { echo "$repo is not in $SERVICE_SCOPE" >&2; exit 1; }
+    for page in 1 2 3 4; do
+      found=$(call -f "$url/api/v1/repos/$repo/actions/tasks?limit=50&page=$page" | jq -er --argjson id "$id" '
+        (.workflow_runs // []) as $all | ($all | map(select(.id == $id)) | first) as $t |
+        if $t then
+          ($t | "JOB=\(.name // "")", "SHA=\(.head_sha // "")", "REF=\(.head_branch // "")", "EVENT_NAME=\(.event // "")",
+            "TRUSTED=\(if (.event | IN("push", "schedule", "workflow_dispatch")) then "yes" else "no" end)",
+            ({success: "Succeeded", failure: "Failed", cancelled: "Canceled", skipped: "Skipped"}[.status // ""] // empty | "RESULT=\(.)")
+          | gsub("[\\r\\n]"; " "))
+        elif ($all | length) < 50 or ($all | last | .id) < $id then "NONE"
+        else "MORE" end') || exit 1
+      case $found in
+        NONE) break ;;
+        MORE) ;;
+        *) printf '%s\n' "$found"; exit 0 ;;
+      esac
+    done
+    echo "Forgejo's list of the tasks of $repo has no task $id" >&2
+    exit 1 ;;
+  *) echo "usage: forgejo.sh start|stop|check|told" >&2; exit 2 ;;
 esac
