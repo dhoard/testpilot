@@ -1149,18 +1149,17 @@ Pour aller plus loin, utilisez une action qui met en cache dans un
 bucket de stockage, ou partagez un dossier entre jobs de confiance,
 comme le montre testpilot help backends.
 
-== 80add81c labels
+== 54935e3b labels
 Les étiquettes décident quels jobs reçoit un runner. Un job liste les
-étiquettes dont il a besoin dans son fichier de workflow, et va à tout
-runner libre qui les a toutes.
+étiquettes dont il a besoin dans son fichier de workflow, et va à
+n'importe quel runner libre qui les a toutes.
 
     runs-on: [self-hosted, linux, x64]
 
 Un runner a les étiquettes du LABELS de son pool, plus self-hosted, le
 nom de l'hôte et celui du pool.
 
-Pour réserver un pool spécial à certains jobs, donnez-lui une étiquette
-bien à lui.
+Pour réserver un pool à certains jobs, donnez-lui une étiquette à lui.
 
     pools/linux.env      LABELS=linux,x64
     pools/linux-vm.env   LABELS=vm
@@ -1180,6 +1179,16 @@ Erreurs courantes
     3. Un pool de machines virtuelles qui a aussi linux et x64 se remplit
        de jobs ordinaires.
     4. Un pool nommé linux a l'étiquette linux, quoi que dise LABELS.
+
+Chaque service a son propre endroit pour les étiquettes.
+
+    GitHub      .github/workflows/      runs-on: [self-hosted, vm]
+    GitLab      .gitlab-ci.yml          tags: [self-hosted, vm]
+    Forgejo     .forgejo/workflows/     runs-on: [self-hosted, vm]
+    Bitbucket   bitbucket-pipelines.yml runs-on: [self.hosted, linux.shell, vm]
+
+Bitbucket a ses propres étiquettes, comme le montre testpilot help
+services.
 
 Un pool avec GITHUB_SCALE_SET=on reçoit les mêmes jobs par ses
 étiquettes. Un job peut aussi nommer son scale set, comme le montre

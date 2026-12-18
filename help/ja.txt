@@ -1088,14 +1088,14 @@ GitHubのキャッシュはそのまま動き、すべてのマシンで共有�
 ら、ストレージのバケットにキャッシュするアクションを使うか、testpilot
 helpbackends のとおり、信頼できるジョブの間でフォルダを共有します。
 
-== 80add81c labels
+== 54935e3b labels
 ラベルは、ランナーが受け取るジョブを決めます。ジョブは必要なラベルをワークフ
 ローファイルに書き、そのすべてを持つ空いたランナーのどれかに渡されます。
 
     runs-on: [self-hosted, linux, x64]
 
-ランナーは、プールの LABELS にあるラベルに加えて、self-hosted、
-ホストの名前、プールの名前を持ちます。
+ランナーは、プールの LABELS にあるラベルに加えて、self-hosted、ホストの名
+前、プールの名前を持ちます。
 
 一部のジョブ専用のプールを用意するには、そのプールだけのラベルを付けます。
 
@@ -1110,17 +1110,27 @@ helpbackends のとおり、信頼できるジョブの間でフォルダを共�
 
 よくある間違い
 
-    1. self-hosted だけを指定するジョブは、どのプールに渡るかわかりません。
-    2. linux と vm の両方を指定するジョブは、両方を持つプールがないので、
-       いつまでも待ちます。
-    3. linux と x64 も持つ仮想マシンのプールは、通常のジョブでいっぱいになり
-       ます。
-    4. linux という名前のプールには、LABELS に何を書いても
-       linux というラベルが付きます。
+    1. self-hosted だけを指定するジョブは、どのプールにも渡る可能性があります。
+    2. linux と vm の両方を指定するジョブは、両方を持つプールがないので、いつま
+       でも待ちます。
+    3. linux と x64 も持つ仮想マシンのプールは、通常のジョブでいっぱいになりま
+       す。
+    4. linux という名前のプールには、LABELS に何を書いても linux というラベルが
+       付きます。
+
+ラベルを書く場所は、サービスごとに決まっています。
+
+    GitHub      .github/workflows/      runs-on: [self-hosted, vm]
+    GitLab      .gitlab-ci.yml          tags: [self-hosted, vm]
+    Forgejo     .forgejo/workflows/     runs-on: [self-hosted, vm]
+    Bitbucket   bitbucket-pipelines.yml runs-on: [self.hosted, linux.shell, vm]
+
+Bitbucketには独自のラベルがあります。testpilot help services を見てくださ
+い。
 
 GITHUB_SCALE_SET=on のプールも、ラベルで同じジョブを受け取ります。
-testpilot help services の「GitHubの大規模なフリート」のとおり、
-ジョブはスケールセットを名前で指定することもできます。
+testpilothelp services の「GitHubの大規模なフリート」のとおり、ジョブはス
+ケールセットを名前で指定することもできます。
 
 == 942d7ad3 logs
 Testpilotは、すべてのランナーを LOG_DIR に、日ごとのフォルダで記録します。

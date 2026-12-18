@@ -1157,7 +1157,7 @@ teilen ihn. Für mehr nimmst du eine Action, die in einem Storage-Bucket
 cacht, oder teilst einen Ordner zwischen vertrauenswürdigen Jobs, wie
 testpilot help backends zeigt.
 
-== 80add81c labels
+== 54935e3b labels
 Labels entscheiden, welche Jobs ein Runner bekommt. Ein Job listet die
 Labels, die er braucht, in seiner Workflow-Datei auf und geht an jeden
 freien Runner, der sie alle hat.
@@ -1167,8 +1167,8 @@ freien Runner, der sie alle hat.
 Ein Runner hat die Labels aus LABELS seines Pools, dazu self-hosted, den
 Namen des Hosts und den Namen des Pools.
 
-Um einen besonderen Pool für bestimmte Jobs zu reservieren, gib ihm ein
-eigenes Label.
+Um einen Pool für bestimmte Jobs zu reservieren, gib ihm ein eigenes
+Label.
 
     pools/linux.env      LABELS=linux,x64
     pools/linux-vm.env   LABELS=vm
@@ -1187,6 +1187,15 @@ Häufige Fehler
     3. Ein Pool mit virtuellen Maschinen, der auch linux und x64 hat,
        füllt sich mit gewöhnlichen Jobs.
     4. Ein Pool namens linux hat das Label linux, egal was LABELS sagt.
+
+Jeder Dienst hat seinen eigenen Ort für die Labels.
+
+    GitHub      .github/workflows/      runs-on: [self-hosted, vm]
+    GitLab      .gitlab-ci.yml          tags: [self-hosted, vm]
+    Forgejo     .forgejo/workflows/     runs-on: [self-hosted, vm]
+    Bitbucket   bitbucket-pipelines.yml runs-on: [self.hosted, linux.shell, vm]
+
+Bitbucket hat eigene Labels, wie testpilot help services zeigt.
 
 Ein Pool mit GITHUB_SCALE_SET=on bekommt dieselben Jobs über seine
 Labels. Ein Job kann auch sein Scale Set nennen, wie Große Flotten auf

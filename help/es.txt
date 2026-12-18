@@ -1120,7 +1120,7 @@ Para más, usa una action que guarde la caché en un bucket de
 almacenamiento, o comparte una carpeta entre tareas de confianza, como
 muestra testpilot help backends.
 
-== 80add81c labels
+== 54935e3b labels
 Las etiquetas deciden qué tareas recibe un runner. Una tarea indica las
 etiquetas que necesita en su archivo de flujo de trabajo, y va a
 cualquier runner libre que las tenga todas.
@@ -1151,6 +1151,15 @@ Errores comunes
        llena de tareas comunes.
     4. Un pool llamado linux tiene la etiqueta linux, diga lo que diga
        LABELS.
+
+Cada servicio tiene su propio lugar para ellas.
+
+    GitHub      .github/workflows/      runs-on: [self-hosted, vm]
+    GitLab      .gitlab-ci.yml          tags: [self-hosted, vm]
+    Forgejo     .forgejo/workflows/     runs-on: [self-hosted, vm]
+    Bitbucket   bitbucket-pipelines.yml runs-on: [self.hosted, linux.shell, vm]
+
+Bitbucket tiene etiquetas propias, como muestra testpilot help services.
 
 Un pool con GITHUB_SCALE_SET=on recibe las mismas tareas por sus
 etiquetas. Una tarea también puede nombrar su scale set, como muestra
