@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -223,5 +224,48 @@ if read -r x; then echo "the runner read $x"; fi
 			want == "" && strings.Contains(string(out), "completed with result") {
 			t.Errorf("answered %q, it printed\n%s", answer, out)
 		}
+	}
+}
+
+// gitlab.sh told says how a GitLab job ended, and that it is of the
+// project's own branches only when its branch or tag is protected.
+func TestGitLabTold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	answers := map[string]string{
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/9":                      `{"name": "build", "status": "failed", "ref": "main", "tag": false, "commit": {"id": "abc"}, "pipeline": {"source": "push"}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/repository/branches/main":    `{"name": "main", "protected": true}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/10":                     `{"name": "test", "status": "running", "ref": "fix/x", "tag": false, "pipeline": {"source": "merge_request_event"}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/repository/branches/fix%2Fx": `{"name": "fix/x", "protected": false}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/11":                     `{"name": "release", "status": "success", "ref": "v1", "tag": true}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/12":                     `{"name": "release", "status": "success", "ref": "v2", "tag": true}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/protected_tags/v2":           `{"name": "v2"}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := answers[r.URL.EscapedPath()]; ok && r.Header.Get("PRIVATE-TOKEN") == "s3cret" {
+			io.WriteString(w, a)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	s := &script{path: "services/gitlab.sh", env: []string{"SERVICE_URL=" + srv.URL, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=groups/7"}}
+	for id, want := range map[string]string{
+		"9":  "EVENT_NAME=push JOB=build REF=main RESULT=Failed SHA=abc TRUSTED=yes",
+		"10": "EVENT_NAME=merge_request_event JOB=test REF=fix/x TRUSTED=no",
+		"11": "JOB=release REF=v1 RESULT=Succeeded TRUSTED=no",
+		"12": "JOB=release REF=v2 RESULT=Succeeded TRUSTED=yes",
+	} {
+		got, err := s.Told(t.Context(), "acme/team/api", id)
+		if err != nil || told(got) != want {
+			t.Errorf("job %s gave %q, %v, want %q", id, told(got), err, want)
+		}
+	}
+	if _, err := s.Told(t.Context(), "acme/team/api", "404"); err == nil {
+		t.Error("a job GitLab does not know gave no error")
+	}
+	if !s.Tells(t.Context()) {
+		t.Error("gitlab.sh does not say it tells")
 	}
 }
