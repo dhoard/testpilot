@@ -1808,6 +1808,9 @@ func TestQemuSweepWaits(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the backends need bash")
 	}
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("the stand-in for the QEMU that was left needs python3")
+	}
 	bin, tmp := t.TempDir(), t.TempDir()
 	for name, text := range map[string]string{
 		"qemu-img":           `: > "$9"`,
