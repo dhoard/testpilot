@@ -69,6 +69,15 @@ switch ($args[0]) {
       foreach ($need in 'create_runner', 'manage_runner') {
         if ($scopes -cnotcontains $need -and $scopes -cnotcontains 'api') { fail "The token needs the scope $need, and has $($scopes -join ' ')." }
       }
+      # A GitLab under a path of its host, such as https://example.com/gitlab,
+      # takes manage_runner for nothing, and answers 403 to a runner paused
+      # or deleted by it. It allows that scope where a request's path begins
+      # with /api/v4/runners/, which no path does there. So the token needs
+      # api there.
+      # https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/api/ci/runners.rb
+      if (($url -replace '^[a-z]+://', '') -like '*/*' -and $scopes -cnotcontains 'api') {
+        fail "A GitLab under a path of its host, as $url is, takes the scope manage_runner for nothing, so the token needs the scope api there, and has $($scopes -join ' ')."
+      }
       if ($scopes -cnotcontains 'read_api' -and $scopes -cnotcontains 'api') {
         [Console]::Error.WriteLine('Without the scope read_api, a canceled job shows as Failed, and every job counts as one of an unprotected branch for its cache.')
       }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -217,5 +218,33 @@ func TestCheckLeavesNoRunner(t *testing.T) {
 	s = bbScript(t, b)
 	if _, err := s.Check(t.Context()); err == nil || !strings.Contains(err.Error(), "delete it under Runners, in the Pipelines settings of workspaces/acme") {
 		t.Errorf("Bitbucket's check gave %v", err)
+	}
+}
+
+// A GitLab under a path of its host takes the scope manage_runner for
+// nothing, as a real one of GitLab 19.7 answered 403 to a runner deleted by
+// it. So setup asks for the scope api there, before it makes a runner that
+// it could not delete, and passes with it.
+func TestGitLabUnderAPathNeedsApi(t *testing.T) {
+	answers := map[string]string{
+		"GET /gitlab/api/v4/personal_access_tokens/self": `200 {"scopes": ["create_runner", "manage_runner", "read_api"]}`,
+		"GET /gitlab/api/v4/groups/7":                    `200 {"id": 7}`,
+		"POST /gitlab/api/v4/user/runners":               `201 {"id": 5, "token": "glrt-x"}`,
+		"DELETE /gitlab/api/v4/runners/5":                `204 `,
+	}
+	g, url := newForge(t, answers)
+	lines, said, err := setupScript(t, serviceScript(t, "gitlab"), "groups/7", "SERVICE_URL="+url+"/gitlab/", "SERVICE_TOKEN=s3cret")
+	if want := "A GitLab under a path of its host, as " + url + "/gitlab is, takes the scope manage_runner for nothing, so the token needs the scope api there, and has create_runner manage_runner read_api."; err == nil || len(lines) != 0 || strings.TrimSpace(said) != want {
+		t.Errorf("without api it printed %v and said %q, %v", lines, said, err)
+	}
+	if asked := strings.Join(g.calls(), ","); strings.Contains(asked, "POST") {
+		t.Errorf("a runner was made that could not be deleted: %s", asked)
+	}
+	with := maps.Clone(answers)
+	with["GET /gitlab/api/v4/personal_access_tokens/self"] = `200 {"scopes": ["api"]}`
+	g, url = newForge(t, with)
+	lines, said, err = setupScript(t, serviceScript(t, "gitlab"), "groups/7", "SERVICE_URL="+url+"/gitlab", "SERVICE_TOKEN=s3cret")
+	if err != nil || strings.Join(lines, " ") != "SERVICE_URL="+url+"/gitlab SERVICE_TOKEN=s3cret SERVICE_SCOPE=groups/7" || !strings.Contains(strings.Join(g.calls(), ","), "DELETE /gitlab/api/v4/runners/5") {
+		t.Errorf("with api it printed %v and said %q, %v", lines, said, err)
 	}
 }

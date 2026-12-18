@@ -12,6 +12,30 @@ fi
 key=${TESTPILOT_KEY:-}
 [ -n "$key" ] || read -r key
 unset TESTPILOT_KEY
+# A pool with SERVICE_CA ends the line with ca=CERTIFICATES, the authority
+# that a GitHub Enterprise Server of your own has its certificate from. It
+# is written to a file here, by which GitHub's runner, git and what a job's
+# actions run in check the server, as GitHub's own page for the runner
+# says, and the public ones that this machine has stay trusted beside it.
+# No checking is turned off. A Mac's runner reads the keychain alone, so
+# there the image has the authority in its System keychain, as a trusted root.
+# https://github.com/actions/runner/blob/main/docs/checks/sslcert.md
+read -r key more <<<"$key"
+for word in $more; do
+  case $word in
+    ca=?*)
+      trust=$(mktemp -d)
+      for one in ${word//,/ }; do
+        printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(fold -w 64 <<<"${one#ca=}")"
+      done > "$trust/authority.pem"
+      for public in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
+        [ ! -r "$public" ] || { cat "$public" && echo; break; }
+      done > "$trust/trusted.pem"
+      cat "$trust/authority.pem" >> "$trust/trusted.pem"
+      chmod 755 "$trust" && chmod 644 "$trust"/*.pem
+      export SSL_CERT_FILE=$trust/trusted.pem GIT_SSL_CAINFO=$trust/trusted.pem NODE_EXTRA_CA_CERTS=$trust/authority.pem ;;
+  esac
+done
 
 export TESTPILOT_JOB_FILE=${TESTPILOT_JOB_FILE:-/tmp/testpilot-job}
 export ACTIONS_RUNNER_HOOK_JOB_STARTED=${TESTPILOT_HOOK:-/usr/local/bin/testpilot-job-hook.sh}

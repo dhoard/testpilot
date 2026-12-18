@@ -38,6 +38,7 @@ type config struct {
 	Backend string
 	Image   string
 	Env     []string // the settings files' variables, for the backend
+	Trusts  string   // what a machine's line ends with, where SERVICE_CA names an authority
 }
 
 type setting struct{ key, def, about string }
@@ -67,6 +68,7 @@ var settings = []setting{
 	{"LOG_SIZE", "512MB", "longest one runner's log may get, 0 for no limit"},
 	{"LOG_TOTAL", "10GB", "space for all run logs, where the oldest go first, 0 for no limit"},
 	{"LOG_RETENTION", "30d", "delete run logs older than this, 0 to keep them"},
+	{"SERVICE_CA", "", "file of the authority that a git server of your own has its certificate from"},
 	{"CACHE", "", "folder that keeps the caches of GitLab and Forgejo jobs, each project's apart"},
 	{"CACHE_SIZE", "10GB", "most that one project's cache keeps, where the least used go first"},
 }
@@ -146,6 +148,15 @@ func (e *env) config() config {
 		}
 	}
 	cfg.Backend = filepath.Base(cfg.Run)
+	if path := vars["SERVICE_CA"]; path != "" {
+		if a, err := readAuthority(path); err == errAuthorityBig {
+			e.fail("%v", err)
+		} else if err != nil {
+			e.fail("SERVICE_CA names %s, which cannot be used (%v)", path, err)
+		} else {
+			e.trusts, cfg.Trusts = a, a.word
+		}
+	}
 
 	if cfg.Pool != "" && !poolName.MatchString(cfg.Pool) {
 		e.fail("POOL must be 1 to 32 letters, digits, hyphens or underscores")
@@ -210,6 +221,10 @@ func (e *env) service(cfg config) service {
 		}
 		s := &script{path: path}
 		for k, v := range e.vars {
+			// A script may run in another folder, so it is told the whole path.
+			if k == "SERVICE_CA" {
+				v, _ = filepath.Abs(v)
+			}
 			s.env = append(s.env, k+"="+v)
 		}
 		return s
@@ -242,6 +257,9 @@ func (e *env) github() *GitHub {
 		InstallID: e.str("GITHUB_INSTALLATION_ID"),
 		GroupID:   e.num("GITHUB_RUNNER_GROUP_ID"),
 		HTTP:      &http.Client{Timeout: 30 * time.Second},
+	}
+	if e.trusts != nil {
+		gh.HTTP = e.trusts.client(30 * time.Second)
 	}
 	if path := e.str("GITHUB_APP_KEY"); path != "" {
 		var err error
@@ -301,8 +319,9 @@ func validName(k string) bool {
 // An env reads settings and collects every problem it finds, so that a bad
 // configuration is reported all at once.
 type env struct {
-	vars map[string]string
-	errs []error
+	vars   map[string]string
+	errs   []error
+	trusts *authority // what SERVICE_CA's file held
 }
 
 // renames fails for each setting that is given by an old name.
