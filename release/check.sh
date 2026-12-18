@@ -9,7 +9,9 @@
 # and every file against checksums.txt, builds the tag here with the Go
 # that built the release, and compares each archive's files with its own.
 # The Windows and macOS programs carry signatures that a build lacks, so
-# release/unsign.go takes those off before comparing them.
+# release/unsign.go takes those off before comparing them. A release whose
+# checksums.txt lists windows-unsigned.txt has Windows programs with no
+# signature, as release/unsigned.sh says, and they must match byte for byte.
 set -euo pipefail
 export LC_ALL=C
 tag=${1:?usage: check.sh tag}
@@ -27,6 +29,11 @@ gpgv --keyring "$PWD/release/key.gpg" "$tmp/release/checksums.txt.asc" "$tmp/rel
 names=$(ls "$tmp/release" | grep -vx -e checksums.txt -e checksums.txt.asc) || die "the release has no archives"
 [ "$names" = "$(awk '{print $2}' "$tmp/release/checksums.txt" | sort)" ] || die "the files of the release are not those in checksums.txt"
 (cd "$tmp/release" && sha256sum --quiet -c checksums.txt) || die "a file does not match checksums.txt"
+unsigned=
+if grep -qx windows-unsigned.txt <<<"$names"; then
+  unsigned=yes
+  names=$(grep -vx windows-unsigned.txt <<<"$names")
+fi
 
 # The tag's own build.sh builds it, with nothing from this computer's Go
 # settings, so that it builds as the workflow did.
@@ -40,7 +47,7 @@ env -i PATH="$PATH" HOME="$HOME" GOENV=off GOTOOLCHAIN="$go" "$tmp/src/release/b
 for name in $names; do
   unpack "$tmp/src/dist/$name" "$tmp/want/$name"
   case $name in
-  *windows*) program=${name%.zip}/testpilot.exe ;;
+  *windows*) program=${name%.zip}/testpilot.exe; [ -z "$unsigned" ] || program= ;;
   *darwin*) program=${name%.tar.gz}/testpilot ;;
   *) program= ;;
   esac
@@ -51,10 +58,16 @@ for name in $names; do
   diff -rq "$tmp/want/$name" "$tmp/got/$name" || die "$name differs from what $tag builds with $go"
 done
 
+windows="Windows: testpilot.exe is the build with an Authenticode signature added, and every other file is the same."
+whose="Whose signatures those two are, Windows and macOS check, and testpilot help setup says how to see them."
+if [ -n "$unsigned" ]; then
+  windows="Windows: every file is the same byte for byte. The Windows programs carry no Authenticode signature in this release, as its windows-unsigned.txt says, so check a downloaded zip against checksums.txt, as testpilot help setup shows."
+  whose="Whose signature that is, macOS checks, and testpilot help setup says how to see it."
+fi
 cat <<END
 $tag is what $commit builds with $go, and release/key.gpg signed its checksums.txt.
 Linux: every file is the same byte for byte.
-Windows: testpilot.exe is the build with an Authenticode signature added, and every other file is the same.
+$windows
 macOS: testpilot is the build with a code signature added, in place of any Go's linker made, and every other file is the same.
-Whose signatures those two are, Windows and macOS check, and testpilot help setup says how to see them.
+$whose
 END

@@ -2,9 +2,10 @@ name: release
 # A published release is built from its tag, and then signed by the jobs that
 # name the environment release, which alone holds the keys and waits for the
 # author to approve it. Anyone can then check the release with
-# release/check.sh. Its actions are pinned by commit, not by tag as in the
-# other workflows, since these jobs hold the signing keys and a moved tag
-# must not change what runs.
+# release/check.sh. A release whose notes say so, as release/unsigned.sh
+# shows, has Windows programs with no Authenticode signature. Its actions
+# are pinned by commit, not by tag as in the other workflows, since these
+# jobs hold the signing keys and a moved tag must not change what runs.
 on:
   release:
     types: [published]
@@ -26,6 +27,14 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: release/build.sh "$TAG"
+      # The author may publish a release whose Windows programs have no
+      # Authenticode signature, by a line in its notes that unsigned.sh
+      # names. Without that line, they are signed or the release fails.
+      - name: Read the notes for unsigned Windows programs
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          NOTES: ${{ github.event.release.body }}
+        run: release/unsigned.sh "$TAG" <<<"$NOTES"
       # Artifacts are kept as long as a failed job may be run again.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -53,12 +62,19 @@ jobs:
             New-Item -ItemType Directory "signed/testpilot-windows-$a" | Out-Null
             Move-Item "unpacked/testpilot-windows-$a/testpilot.exe" "signed/testpilot-windows-$a/"
           }
+      - name: Say that they stay unsigned
+        if: hashFiles('dist/windows-unsigned.txt') != ''
+        shell: pwsh
+        run: |
+          "The notes of this release say that its Windows programs have no Authenticode signature, so they are published as built. checksums.txt lists windows-unsigned.txt, so the release's signature covers that choice." >> $env:GITHUB_STEP_SUMMARY
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        if: hashFiles('dist/windows-unsigned.txt') == ''
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        if: hashFiles('dist/windows-unsigned.txt') == ''
         with:
           endpoint: https://eus.codesigning.azure.net/
           signing-account-name: testpilot-ci
@@ -70,6 +86,7 @@ jobs:
       # The certificate lasts three days, so the signature must carry a
       # timestamp to stay valid.
       - name: Check the signatures
+        if: hashFiles('dist/windows-unsigned.txt') == ''
         shell: pwsh
         run: |
           foreach ($a in 'amd64', 'arm64') {

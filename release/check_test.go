@@ -82,19 +82,21 @@ git archive v1.0.0 | (mkdir ../evil && tar -x -C ../evil) && echo 'func init() {
 	}
 
 	// publish makes the release name as the workflow would from good's
-	// build, but for the Windows programs, taken from the build in windows,
-	// and signs its checksums.txt with key.
-	publish := func(name, windows, key string) {
+	// build and the release notes, but for the Windows programs, taken from
+	// the build in windows, and signs its checksums.txt with key.
+	publish := func(name, windows, key, notes string) {
 		t.Helper()
 		if out, err := sh(`
-mkdir $NAME $NAME.signed && cp good/dist/* $NAME
+mkdir $NAME $NAME.signed && cp -r good $NAME.build
+printf %s "$NOTES" | $NAME.build/release/unsigned.sh v1.0.0
+cp $NAME.build/dist/* $NAME
 for a in amd64 arm64; do
   unzip -q $WINDOWS/dist/testpilot-windows-$a.zip testpilot-windows-$a/testpilot.exe -d $NAME.signed
   tar -xzf good/dist/testpilot-darwin-$a.tar.gz -C $NAME.signed testpilot-darwin-$a/testpilot
 done
-sign $NAME.signed/*/testpilot*
+if [ -f $NAME/windows-unsigned.txt ]; then sign $NAME.signed/*/testpilot; else sign $NAME.signed/*/testpilot*; fi
 src/release/repack.sh $NAME.signed $NAME
-GNUPGHOME=$KEY-home gpg --armor --detach-sign $NAME/checksums.txt`, "ME="+me, "NAME="+name, "WINDOWS="+windows, "KEY="+key); err != nil {
+GNUPGHOME=$KEY-home gpg --armor --detach-sign $NAME/checksums.txt`, "ME="+me, "NAME="+name, "WINDOWS="+windows, "KEY="+key, "NOTES="+notes); err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
 	}
@@ -109,7 +111,7 @@ GNUPGHOME=$KEY-home gpg --armor --detach-sign $NAME/checksums.txt`, "ME="+me, "N
 		}
 	}
 
-	publish("published", "good", "release")
+	publish("published", "good", "release", "Fixes.\r\n")
 	if out, err := check("published", ""); err != nil || !strings.Contains(out, `Good signature from "Release Test"`) || !strings.Contains(out, "Windows: testpilot.exe is the build with an Authenticode signature added") {
 		t.Errorf("a release made by the workflow does not check: %v\n%s", err, out)
 	}
@@ -118,11 +120,65 @@ tar -xzf testpilot-linux-amd64.tar.gz && echo x >> testpilot-linux-amd64/README.
 sha256sum *.tar.gz *.zip > checksums.txt && rm checksums.txt.asc && GNUPGHOME=../release-home gpg --armor --detach-sign checksums.txt)`, "testpilot-linux-amd64.tar.gz differs from what v1.0.0 builds")
 	refused("published", "echo x >> published/testpilot-linux-arm64.tar.gz", "a file does not match checksums.txt")
 
-	publish("forged", "good", "other")
+	publish("forged", "good", "other", "")
 	refused("forged", "", "checksums.txt.asc is not a good signature by release/key.gpg")
 
-	publish("rebuilt", "evil", "release")
+	publish("rebuilt", "evil", "release", "")
 	refused("rebuilt", "", "testpilot-windows-amd64.zip holds a program that is not what v1.0.0 builds")
 
 	refused("unsigned", "cp -r good/dist unsigned && GNUPGHOME=release-home gpg --armor --detach-sign unsigned/checksums.txt", "testpilot-darwin-amd64.tar.gz holds a program that is not what v1.0.0 builds")
+
+	// A release whose notes say so has Windows programs as built, and its
+	// signature covers the file that says so.
+	line := "The Windows programs of v1.0.0 have no Authenticode signature."
+	publish("meant", "good", "release", "Fixes.\r\n"+line+"\r\n")
+	if out, err := check("meant", ""); err != nil || !strings.Contains(out, "The Windows programs carry no Authenticode signature in this release") || !strings.Contains(out, "Whose signature that is, macOS checks") {
+		t.Errorf("a release meant to have unsigned Windows programs does not check: %v\n%s", err, out)
+	}
+	if out, _ := sh("cat meant/checksums.txt"); !strings.Contains(out, " windows-unsigned.txt\n") {
+		t.Errorf("checksums.txt does not cover windows-unsigned.txt\n%s", out)
+	}
+	publish("meant-rebuilt", "evil", "release", line)
+	refused("meant-rebuilt", "", "testpilot-windows-amd64.zip differs from what v1.0.0 builds")
+
+	// Nobody but the release key can say so of a release, or take it back.
+	refused("stripped", `cp -r published stripped && cp good/dist/*.zip meant/windows-unsigned.txt stripped`, "the files of the release are not those in checksums.txt")
+	refused("stripped2", `cp -r stripped stripped2 && (cd stripped2 && sha256sum *.tar.gz *.zip windows-unsigned.txt > checksums.txt)`, "checksums.txt.asc is not a good signature")
+	refused("unmarked", `cp -r meant unmarked && (cd unmarked && rm windows-unsigned.txt && sha256sum *.tar.gz *.zip > checksums.txt && rm checksums.txt.asc && GNUPGHOME=../release-home gpg --armor --detach-sign checksums.txt)`, "testpilot-windows-amd64.zip holds a program that is not what v1.0.0 builds")
+}
+
+// Only a line of the notes that is the whole sentence, with the release's
+// own tag, leaves its Windows programs unsigned.
+func TestUnsignedNotes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("release/unsigned.sh runs on Linux")
+	}
+	line := "The Windows programs of v1.1.0 have no Authenticode signature."
+	for notes, want := range map[string]bool{
+		"Fixes.\r\n\r\n" + line + "\r\n": true,
+		line:                             true,
+		"":                               false,
+		"Fixes.\n":                       false,
+		strings.Replace(line, "v1.1.0", "v1.0.1", 1): false,
+		"- " + line:      false,
+		line + " Sorry.": false,
+	} {
+		dir := t.TempDir()
+		os.Mkdir(filepath.Join(dir, "release"), 0o755)
+		os.Mkdir(filepath.Join(dir, "dist"), 0o755)
+		script, _ := os.ReadFile("unsigned.sh")
+		os.WriteFile(filepath.Join(dir, "release", "unsigned.sh"), script, 0o755)
+		cmd := exec.Command("bash", filepath.Join(dir, "release", "unsigned.sh"), "v1.1.0")
+		cmd.Stdin = strings.NewReader(notes)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%q: %v\n%s", notes, err, out)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "dist", "windows-unsigned.txt"))
+		if got := err == nil; got != want {
+			t.Errorf("notes %q: windows-unsigned.txt written %v, want %v", notes, got, want)
+		}
+		if want && !strings.HasPrefix(string(b), line+"\n") {
+			t.Errorf("windows-unsigned.txt says %q", b)
+		}
+	}
 }
