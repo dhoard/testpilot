@@ -73,6 +73,15 @@ function Stop-VM {
   $v = Get-VM $(if ($VM) { $VM.Name } else { $Name })
   if ($v) { $v.State = 'Off'; save $v }
 }
+# Windows starts a process for WMI that is no child of the caller. Here it
+# runs in a pwsh of its own with this Hyper-V, and outlives the backend.
+function Invoke-CimMethod {
+  [CmdletBinding()] param([Parameter(Position = 0)] $ClassName, $MethodName, $Arguments)
+  $words = $Arguments.CommandLine -split ' '
+  $code = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($words[[array]::IndexOf($words, '-EncodedCommand') + 1]))
+  Set-Content (Join-Path $env:HV cleaner.ps1) (". '$(Join-Path $env:HV fakehv.ps1)'" + [Environment]::NewLine + $code)
+  $null = Start-Process pwsh -ArgumentList '-NoProfile', '-NonInteractive', '-File', (Join-Path $env:HV cleaner.ps1) -PassThru
+}
 function Remove-VM {
   [CmdletBinding()] param([Parameter(Position = 0)] $VM, $Name, [switch] $Force)
   $v = Get-VM $(if ($VM) { $VM.Name } else { $Name })
@@ -119,6 +128,7 @@ func newHyperV(t *testing.T) *hyperv {
 		os.Mkdir(filepath.Join(dir, d), 0o700)
 	}
 	backend, _ := filepath.Abs("backends/hyperv.ps1")
+	os.WriteFile(filepath.Join(dir, "fakehv.ps1"), []byte(fakeHyperV), 0o600)
 	os.WriteFile(filepath.Join(dir, "fake.ps1"), []byte(fakeHyperV+"\n& '"+backend+"' @args\nexit $LASTEXITCODE\n"), 0o600)
 	os.WriteFile(filepath.Join(dir, "bin", "ssh"), []byte(fakeGuest), 0o755)
 	h := &hyperv{t: t, dir: dir, ps: ps, image: filepath.Join(dir, "image.vhdx"), kept: filepath.Join(dir, "logs", "kept", "linux")}
@@ -470,5 +480,80 @@ func TestHypervKeepsByTheResult(t *testing.T) {
 		if strings.Contains(out, "KEPT=yes") != (told == "Failed") {
 			t.Errorf("a job that printed %s and was told %s gave\n%s", printed, told, out)
 		}
+	}
+}
+
+// The key goes to the guest on a line that ends as on Linux. Windows'
+// NewLine is CR LF, and a Linux guest's read keeps the CR in the key's last
+// word, so that Forgejo's runner refused its label and no job ran. pwsh on
+// Linux has LF for NewLine, so the script itself is read.
+func TestHypervKeyLineEndsWithLF(t *testing.T) {
+	b, err := os.ReadFile("backends/hyperv.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := regexp.MustCompile(`GetBytes\(\$line \+ ([^)]*)\)`).FindStringSubmatch(string(b))
+	if write == nil || write[1] != "\"`n\"" {
+		t.Errorf("hyperv.ps1 ends the key's line with %q", write)
+	}
+	h := newHyperV(t)
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-lf0000", "GUEST_CMD=od -c"}, "")
+	if code != 0 || strings.Contains(out, `\r`) || !strings.Contains(out, `k  \n`) {
+		t.Errorf("the guest read\n%s", out)
+	}
+}
+
+// Windows PowerShell's writer to a program's input begins with a BOM when the
+// console takes UTF-8, as under GitHub's runner, and Bitbucket's runner then
+// reads its id with the BOM in front. The writer is made as the program
+// starts, and puts its BOM in at once, so the console's encoding is set to
+// one with no BOM before ssh starts. And the line goes to ssh as bytes.
+func TestHypervKeyLineHasNoBOM(t *testing.T) {
+	b, err := os.ReadFile("backends/hyperv.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := regexp.MustCompile(`\[Console\]::InputEncoding = New-Object Text\.UTF8Encoding \$false`).FindIndex(b)
+	start := regexp.MustCompile(`\[void\]\$p\.Start\(\)`).FindIndex(b)
+	if set == nil || start == nil || set[0] > start[0] {
+		t.Error("hyperv.ps1 starts ssh while the console's encoding may begin its input with a BOM")
+	}
+	if regexp.MustCompile(`\$p\.StandardInput(\s|$|[^.]|\.[^B])`).Match(b) {
+		t.Error("hyperv.ps1 writes the key's line through the writer of the guest's input")
+	}
+	if !regexp.MustCompile(`\[Text\.Encoding\]::UTF8\.GetBytes\(\$line `).Match(b) {
+		t.Error("hyperv.ps1 does not give the key's line as bytes")
+	}
+}
+
+// Testpilot ends a backend on Windows by killing it with all it started, as
+// when a pool drains, so its own clean up never runs. A machine must not be
+// left running, so it is removed with its disk once the backend is gone.
+func TestHypervKilledLeavesNoMachine(t *testing.T) {
+	h := newHyperV(t)
+	cmd := h.cmd([]string{"TESTPILOT_NAME=srv-a.linux-0-killed", "GUEST_CMD=sleep 20"})
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	running := func() bool {
+		b, _ := os.ReadFile(filepath.Join(h.dir, "vm", "srv-a.linux-0-killed"))
+		return strings.Contains(string(b), "Running")
+	}
+	for i := 0; i < 300 && !running(); i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !running() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		t.Fatalf("the machine never ran, there is %s", h.there())
+	}
+	time.Sleep(time.Second)
+	cmd.Process.Kill()
+	cmd.Wait()
+	for i := 0; i < 300 && h.there() != ""; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := h.there(); got != "" {
+		t.Errorf("after the backend was killed there is %s", got)
 	}
 }

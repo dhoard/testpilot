@@ -135,6 +135,16 @@ try {
     if (-not (Test-Path $parent)) { throw 'that machine is no longer kept' }
     if ((Get-Item $image).LastWriteTimeUtc -gt (Get-Item (Join-Path $kept "$name.base")).LastWriteTimeUtc) { throw 'IMAGE has been rebuilt since, so that machine is lost' }
   }
+  # Testpilot ends a backend on Windows by killing it with all it started,
+  # as when a pool drains, so the clean up below never runs. A process that
+  # WMI starts is no child of this one, and it removes the machine and its
+  # disk once this backend is gone. A disk that was kept has moved by then.
+  $clean = "Wait-Process -Id $PID -ErrorAction SilentlyContinue; " +
+    "Stop-VM -Name '$($vm -replace "'", "''")' -TurnOff -Force -ErrorAction SilentlyContinue; " +
+    "Remove-VM -Name '$($vm -replace "'", "''")' -Force -ErrorAction SilentlyContinue; " +
+    "Remove-Item -LiteralPath '$($vhd -replace "'", "''")' -ErrorAction SilentlyContinue"
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($clean))
+  $null = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $encoded" }
   New-VHD -Path $vhd -ParentPath $parent -Differencing | Out-Null
   New-VM -Name $vm -Generation 2 -VHDPath $vhd -SwitchName (setting SWITCH 'Default Switch') -MemoryStartupBytes ([int64](setting MEMORY_MB 8192) * 1MB) | Out-Null
   Set-VM -Name $vm -ProcessorCount (setting CPUS 4) -AutomaticCheckpointsEnabled $false -Notes (mark)
@@ -197,11 +207,22 @@ try {
   $p.StartInfo.UseShellExecute = $false
   $p.StartInfo.RedirectStandardInput = $true
   $p.StartInfo.RedirectStandardOutput = $keep -gt 0
+  # Windows PowerShell begins a program's input with a BOM when the console
+  # takes UTF-8, as it starts the program, and Bitbucket's runner reads the
+  # first word as its id. So the console takes UTF-8 with no BOM, which is
+  # the same code page.
+  if ([Console]::InputEncoding.GetPreamble().Length) {
+    try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+  }
   [void]$p.Start()
-  $give = $p.StandardInput
+  # The line goes in as bytes, as the writer could begin it with a BOM too.
+  $give = $p.StandardInput.BaseStream
   # A guest command that has ended takes no input, which is no fault here.
-  try { $give.Write($line + [Environment]::NewLine); $give.Flush() } catch { }
-  $passing = [Console]::OpenStandardInput().CopyToAsync($give.BaseStream)
+  # The line ends as on Linux, as a Linux guest would read Windows' CR as
+  # the end of its last word, and a Windows guest reads either.
+  $bytes = [Text.Encoding]::UTF8.GetBytes($line + "`n")
+  try { $give.Write($bytes, 0, $bytes.Length); $give.Flush() } catch { }
+  $passing = [Console]::OpenStandardInput().CopyToAsync($give)
   $script:given = $false
   # pass ends the guest's input once ours has ended.
   function pass { if (-not $script:given -and $passing.IsCompleted) { try { $give.Close() } catch { }; $script:given = $true } }

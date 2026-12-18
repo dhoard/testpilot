@@ -25,6 +25,12 @@ Add-Type -Namespace Testpilot -Name Halt -MemberDefinition @'
 [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
 [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
 '@
+# Windows PowerShell reads nothing of its input that comes after the first
+# line, so the end of it is heard with Windows' own ReadFile.
+Add-Type -Namespace Testpilot -Name Input -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int which);
+[DllImport("kernel32.dll")] public static extern bool ReadFile(IntPtr file, byte[] into, int most, out int got, IntPtr overlapped);
+'@
 
 # A step can read the runner's environment and its command line, so the
 # secret reaches java in a file of options, which java reads as it starts and
@@ -109,7 +115,9 @@ while ($null -ne ($line = $java.StandardOutput.ReadLine())) {
     if (-not $told) {
       [Testpilot.Halt]::NtSuspendProcess($java.Handle) | Out-Null
       say '::testpilot:: LEAVING'
-      try { $null = [Console]::In.ReadToEnd() } catch {}
+      $in = [Testpilot.Input]::GetStdHandle(-10)
+      $piece, $got = (New-Object byte[] 4096), 0
+      while ([Testpilot.Input]::ReadFile($in, $piece, $piece.Length, [ref]$got, [IntPtr]::Zero) -and $got -gt 0) { }
       [Testpilot.Halt]::NtResumeProcess($java.Handle) | Out-Null
     }
     $told = $true
