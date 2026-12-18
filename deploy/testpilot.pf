@@ -17,5 +17,8 @@ table <testpilot_local> const { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, \
 # reads every minute into testpilot_dns, and to no other local address.
 pass out quick proto { tcp, udp } from any to <testpilot_dns> port 53 group _testpilot
 
+# A service on your local network that jobs need gets a line here, as
+# testpilot help services shows.
+
 block return out quick proto tcp from any to <testpilot_local> group _testpilot flags S/SA
 block return out quick proto udp from any to <testpilot_local> group _testpilot
