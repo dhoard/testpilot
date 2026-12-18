@@ -81,7 +81,7 @@ case ${1:-} in
         [[ " $scopes " =~ " api " ]] || { echo "A GitLab under a path of its host, as $url is, takes the scope manage_runner for nothing, so the token needs the scope api there, and has $scopes." >&2; exit 1; } ;;
       esac
       [[ " $scopes " =~ " read_api " || " $scopes " =~ " api " ]] ||
-        echo "Without the scope read_api, a canceled job shows as Failed, and every job counts as one of an unprotected branch for its cache." >&2
+        echo "Without the scope read_api, a job shows no result, KEEP_FAILED keeps no machine, and every job counts as one of an unprotected branch for its cache." >&2
     fi
     [ "$scope" = instance ] || [ "$(call -o /dev/null -w '%{http_code}' "$api/$scope")" = 200 ] ||
       { echo "GitLab shows this token no $scope, so check the ID on its page." >&2; exit 1; }

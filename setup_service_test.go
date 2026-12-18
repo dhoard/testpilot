@@ -85,6 +85,17 @@ func TestServiceSetup(t *testing.T) {
 	if err != nil || strings.Join(lines, " ") != strings.Join(want, " ") || !strings.Contains(said, "manage runners for groups/7") || !strings.Contains(strings.Join(g.calls(), ","), "DELETE /api/v4/runners/5") {
 		t.Errorf("GitLab's setup printed %v and said %q, %v, after %v", lines, said, err, g.calls())
 	}
+	// A token that may not read jobs is taken, with a word of what it costs.
+	g, gurl = newForge(t, map[string]string{
+		"GET /api/v4/personal_access_tokens/self": `200 {"scopes": ["create_runner", "manage_runner"]}`,
+		"GET /api/v4/groups/7":                    `200 {"id": 7}`,
+		"POST /api/v4/user/runners":               `201 {"id": 5, "token": "glrt-x"}`,
+		"DELETE /api/v4/runners/5":                `204 `,
+	})
+	if _, said, err := setupScript(t, serviceScript(t, "gitlab"), "groups/7", "SERVICE_URL="+gurl, "SERVICE_TOKEN=s3cret"); err != nil ||
+		!strings.Contains(said, "Without the scope read_api, a job shows no result, KEEP_FAILED keeps no machine, and every job counts as one of an unprotected branch for its cache.") {
+		t.Errorf("GitLab's setup with no read_api said %q, %v, after %v", said, err, g.calls())
+	}
 	for _, c := range []struct{ change, target, token, says string }{
 		{"", "groups/7", "wrong", "refused the token"},
 		{"GET /api/v4/personal_access_tokens/self=200 {\"scopes\": [\"read_api\"]}", "groups/7", "s3cret", "needs the scope create_runner"},

@@ -79,7 +79,7 @@ switch ($args[0]) {
         fail "A GitLab under a path of its host, as $url is, takes the scope manage_runner for nothing, so the token needs the scope api there, and has $($scopes -join ' ')."
       }
       if ($scopes -cnotcontains 'read_api' -and $scopes -cnotcontains 'api') {
-        [Console]::Error.WriteLine('Without the scope read_api, a canceled job shows as Failed, and every job counts as one of an unprotected branch for its cache.')
+        [Console]::Error.WriteLine('Without the scope read_api, a job shows no result, KEEP_FAILED keeps no machine, and every job counts as one of an unprotected branch for its cache.')
       }
     }
     if ($scope -ne 'instance' -and (call GET "$api/$scope").Status -ne 200) { fail "GitLab shows this token no $scope, so check the ID on its page." }
