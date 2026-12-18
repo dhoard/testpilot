@@ -4,6 +4,7 @@
 # Settings are SERVICE_URL, SERVICE_TOKEN and SERVICE_SCOPE, which is one of
 # groups/ID, projects/ID or instance.
 set -euo pipefail
+[ "${1:-}" != setup ] || { . "$(dirname "$0")/lib.sh"; setup_args "${2:-}" "a GitLab access token with the scopes create_runner, manage_runner and read_api"; }
 : "${SERVICE_TOKEN:?set SERVICE_TOKEN to a GitLab access token}"
 url=${SERVICE_URL:-https://gitlab.com}
 url=${url%/}
@@ -44,6 +45,47 @@ case ${1:-} in
     id=$(create -d paused=true | jq -er .id)
     call -f -X DELETE "$api/runners/$id"
     echo "GitLab lets us manage runners for $scope." ;;
+  setup)
+    # Each answer that GitLab can give is told apart, so that a person
+    # learns which of the token, the scope and the role is wrong.
+    status=$(call -o /dev/null -w '%{http_code}' "$api/personal_access_tokens/self")
+    [ "$status" != 401 ] || { echo "GitLab at $url refused the token, which may be wrong, revoked or expired." >&2; exit 1; }
+    if [ "$status" = 200 ]; then
+      scopes=$(call -f "$api/personal_access_tokens/self" | jq -r '.scopes | join(" ")')
+      for need in create_runner manage_runner; do
+        [[ " $scopes " =~ " $need " || " $scopes " =~ " api " ]] || { echo "The token needs the scope $need, and has $scopes." >&2; exit 1; }
+      done
+      [[ " $scopes " =~ " read_api " || " $scopes " =~ " api " ]] ||
+        echo "Without the scope read_api, every job counts as one of an unprotected branch for its cache." >&2
+    fi
+    [ "$scope" = instance ] || [ "$(call -o /dev/null -w '%{http_code}' "$api/$scope")" = 200 ] ||
+      { echo "GitLab shows this token no $scope, so check the ID on its page." >&2; exit 1; }
+    out=$(call -w '\n%{http_code}' "$api/user/runners" "${owner[@]}" -d paused=true) || exit 1
+    status=${out##*$'\n'} who="an owner of $scope"
+    [ "$scope" != instance ] || who="an administrator"
+    [ "$status" = 201 ] || { echo "GitLab answered $status when asked to make a runner, so the token's owner must be $who." >&2; exit 1; }
+    call -f -X DELETE "$api/runners/$(jq -r .id <<<"${out%$'\n'*}")"
+    setup_done "GitLab lets us manage runners for $scope." "SERVICE_URL=$url" "SERVICE_TOKEN=$SERVICE_TOKEN" "SERVICE_SCOPE=$scope" ;;
+  left)
+    # Runners that a crash left still have this host's name. 1,000 at most
+    # are read.
+    case $scope in
+      groups/*) list=$api/$scope/runners?type=group_type ;;
+      projects/*) list=$api/$scope/runners?type=project_type ;;
+      *) list=$api/runners/all?type=instance_type ;;
+    esac
+    names=
+    for page in {1..10}; do
+      found=$(call -f "$list&per_page=100&page=$page" | jq -r --arg start "$TESTPILOT_HOST." 'length, (.[] | .description // "" | select(startswith($start) and (.[($start | length):] | test("^[^.]+-[0-9]+-[a-z0-9]+$"))))') || exit 0
+      names+=$(tail -n +2 <<<"$found")$'\n'
+      [ "$(head -n 1 <<<"$found")" = 100 ] || break
+    done
+    names=$(sed '/^$/d' <<<"$names")
+    [ -n "$names" ] || exit 0
+    printf '%s\n' "GitLab still lists these runners with this host's name, and their keys still work." \
+      "Delete them under Runners, in the CI/CD settings of $scope." "$(head -n 20 <<<"$names")"
+    n=$(wc -l <<<"$names")
+    [ "$n" -le 20 ] || echo "and $((n - 20)) more" ;;
   told)
     # What GitLab says of the job TESTPILOT_RUN_ID of the project
     # TESTPILOT_REPOSITORY, and whether its branch or tag is protected, as
@@ -65,5 +107,5 @@ case ${1:-} in
       "EVENT_NAME=\(.pipeline.source // "")", "TRUSTED=\($trusted)",
       ({success: "Succeeded", failed: "Failed", canceled: "Canceled", skipped: "Skipped"}[.status // ""] // empty | "RESULT=\(.)")
       | gsub("[\\r\\n]"; " ")' <<<"$job" ;;
-  *) echo "usage: gitlab.sh start|stop|check|told" >&2; exit 2 ;;
+  *) echo "usage: gitlab.sh start|stop|check|setup|left|told" >&2; exit 2 ;;
 esac

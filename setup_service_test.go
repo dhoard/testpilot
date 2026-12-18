@@ -1,0 +1,189 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// A fakeForge answers the few calls that setup and left make of GitLab or
+// Forgejo, each by its method and path, and notes what it was asked.
+type fakeForge struct {
+	mu      sync.Mutex
+	answers map[string]string // "GET /path" to "status body"
+	asked   []string
+}
+
+func newForge(t *testing.T, answers map[string]string) (*fakeForge, string) {
+	f := &fakeForge{answers: answers}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := r.Method + " " + r.URL.EscapedPath()
+		if r.URL.RawQuery != "" {
+			call += "?" + r.URL.RawQuery
+		}
+		f.mu.Lock()
+		f.asked = append(f.asked, call)
+		f.mu.Unlock()
+		if a := r.Header.Get("PRIVATE-TOKEN") + r.Header.Get("Authorization"); a != "s3cret" && a != "token s3cret" {
+			http.Error(w, `{"message": "401 Unauthorized"}`, http.StatusUnauthorized)
+			return
+		}
+		answer, ok := answers[call]
+		if !ok {
+			http.Error(w, `{"message": "404 Not Found"}`, http.StatusNotFound)
+			return
+		}
+		status, body, _ := strings.Cut(answer, " ")
+		var code int
+		for _, c := range status {
+			code = code*10 + int(c-'0')
+		}
+		w.WriteHeader(code)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return f, srv.URL
+}
+
+// setupScript runs a script's setup as testpilot setup does, and returns
+// what it printed for host.env and what it said to the person.
+func setupScript(t *testing.T, path, target string, env ...string) (lines []string, said string, err error) {
+	cmd := exec.Command(path, "setup", target)
+	cmd.Env = append(os.Environ(), env...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	return strings.Fields(string(out)), stderr.String(), err
+}
+
+// Each service script connects a host as testpilot setup does for GitHub. It
+// proves the token by making and deleting a runner, prints the settings for
+// host.env, and says in one sentence what is wrong when something is.
+func TestServiceSetup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	gitlab := map[string]string{
+		"GET /api/v4/personal_access_tokens/self": `200 {"scopes": ["create_runner", "manage_runner", "read_api"]}`,
+		"GET /api/v4/groups/7":                    `200 {"id": 7}`,
+		"POST /api/v4/user/runners":               `201 {"id": 5, "token": "glrt-x"}`,
+		"DELETE /api/v4/runners/5":                `204 `,
+	}
+	g, gurl := newForge(t, gitlab)
+	lines, said, err := setupScript(t, "services/gitlab.sh", "groups/7", "SERVICE_URL="+gurl, "SERVICE_TOKEN=s3cret")
+	want := []string{"SERVICE_URL=" + gurl, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=groups/7"}
+	if err != nil || strings.Join(lines, " ") != strings.Join(want, " ") || !strings.Contains(said, "manage runners for groups/7") || !strings.Contains(strings.Join(g.asked, ","), "DELETE /api/v4/runners/5") {
+		t.Errorf("GitLab's setup printed %v and said %q, %v, after %v", lines, said, err, g.asked)
+	}
+	for _, c := range []struct{ change, target, token, says string }{
+		{"", "groups/7", "wrong", "refused the token"},
+		{"GET /api/v4/personal_access_tokens/self=200 {\"scopes\": [\"read_api\"]}", "groups/7", "s3cret", "needs the scope create_runner"},
+		{"", "groups/8", "s3cret", "shows this token no groups/8"},
+		{"POST /api/v4/user/runners=403 {\"message\": \"403 Forbidden\"}", "groups/7", "s3cret", "must be an owner of groups/7"},
+	} {
+		answers := map[string]string{}
+		for k, v := range gitlab {
+			answers[k] = v
+		}
+		if k, v, ok := strings.Cut(c.change, "="); ok {
+			answers[k] = v
+		}
+		_, url := newForge(t, answers)
+		lines, said, err := setupScript(t, "services/gitlab.sh", c.target, "SERVICE_URL="+url, "SERVICE_TOKEN="+c.token)
+		if err == nil || len(lines) != 0 || !strings.Contains(said, c.says) || strings.Count(strings.TrimSpace(said), "\n") != 0 {
+			t.Errorf("GitLab with %q printed %v and said %q, %v, want one line with %q", c.change, lines, said, err, c.says)
+		}
+	}
+
+	forgejo := map[string]string{
+		"GET /api/v1/user":                           `200 {"login": "me"}`,
+		"GET /api/v1/orgs/acme/actions/runners":      `200 []`,
+		"POST /api/v1/orgs/acme/actions/runners":     `201 {"id": 3, "uuid": "u", "token": "t"}`,
+		"DELETE /api/v1/orgs/acme/actions/runners/3": `204 `,
+	}
+	f, furl := newForge(t, forgejo)
+	lines, said, err = setupScript(t, "services/forgejo.sh", "orgs/acme", "SERVICE_URL="+furl, "SERVICE_TOKEN=s3cret")
+	want = []string{"SERVICE_URL=" + furl, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=orgs/acme"}
+	if err != nil || strings.Join(lines, " ") != strings.Join(want, " ") || !strings.Contains(said, "read:repository") || !strings.Contains(strings.Join(f.asked, ","), "DELETE /api/v1/orgs/acme/actions/runners/3") {
+		t.Errorf("Forgejo's setup printed %v and said %q, %v, after %v", lines, said, err, f.asked)
+	}
+	for target, says := range map[string]string{"orgs/other": "no runners for orgs/other", "people/x": "takes orgs/NAME"} {
+		if _, said, err := setupScript(t, "services/forgejo.sh", target, "SERVICE_URL="+furl, "SERVICE_TOKEN=s3cret"); err == nil || !strings.Contains(said, says) {
+			t.Errorf("Forgejo's setup of %s said %q, %v", target, said, err)
+		}
+	}
+	if _, said, err := setupScript(t, "services/forgejo.sh", "orgs/acme", "SERVICE_URL="+furl, "SERVICE_TOKEN=wrong"); err == nil || !strings.Contains(said, "refused the token") {
+		t.Errorf("Forgejo's setup with a wrong token said %q, %v", said, err)
+	}
+
+	b := newBitbucket(t, "workspaces/acme")
+	lines, said, err = setupScript(t, "services/bitbucket.sh", "workspaces/acme", "SERVICE_URL="+b.url+"/", "SERVICE_TOKEN=s3cret", "TMPDIR="+t.TempDir())
+	if err != nil || strings.Join(lines, " ") != "SERVICE_TOKEN=s3cret SERVICE_SCOPE=workspaces/acme" || b.names() != "" {
+		t.Errorf("Bitbucket's setup printed %v and said %q, %v, leaving runners %q", lines, said, err, b.names())
+	}
+	if _, said, err := setupScript(t, "services/bitbucket.sh", "workspaces/acme", "SERVICE_URL="+b.url+"/", "SERVICE_TOKEN=wrong"); err == nil || !strings.Contains(said, "refused the token") {
+		t.Errorf("Bitbucket's setup with a wrong token said %q, %v", said, err)
+	}
+}
+
+// Without SERVICE_TOKEN, setup asks for the token on the terminal.
+func TestServiceSetupAsks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	_, url := newForge(t, map[string]string{
+		"GET /api/v1/user":                                `200 {"login": "me"}`,
+		"GET /api/v1/repos/acme/api/actions/runners":      `200 []`,
+		"POST /api/v1/repos/acme/api/actions/runners":     `201 {"id": 3}`,
+		"DELETE /api/v1/repos/acme/api/actions/runners/3": `204 `,
+	})
+	cmd := exec.Command("services/forgejo.sh", "setup", "repos/acme/api")
+	cmd.Env = append(os.Environ(), "SERVICE_URL="+url, "SERVICE_TOKEN=")
+	cmd.Stdin = strings.NewReader("s3cret\n")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil || !strings.Contains(string(out), "SERVICE_TOKEN=s3cret\n") || !strings.Contains(stderr.String(), "Paste a Forgejo access token") {
+		t.Errorf("it printed %q and said %q, %v", out, stderr.String(), err)
+	}
+}
+
+// left names the runners that this host's pools left at GitLab and Forgejo,
+// twenty at most, and none of another host's.
+func TestServiceLeft(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts need bash")
+	}
+	var runners, forgejo []string
+	for i := range 23 {
+		runners = append(runners, `{"id": 1, "description": "srv-a.linux-`+string(rune('0'+i%10))+`-abc`+string(rune('a'+i))+`"}`)
+		forgejo = append(forgejo, `{"id": 1, "name": "srv-a.linux-0-abc`+string(rune('a'+i))+`"}`)
+	}
+	others := `{"id": 2, "description": "srv-b.linux-0-abc"}, {"id": 3, "description": "srv-a.mine"}, {"id": 4}`
+	_, gurl := newForge(t, map[string]string{
+		"GET /api/v4/groups/7/runners?type=group_type&per_page=100&page=1": `200 [` + strings.Join(runners, ",") + `,` + others + `]`,
+	})
+	s := &script{path: "services/gitlab.sh", env: []string{"SERVICE_URL=" + gurl, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=groups/7"}}
+	said := s.left(t.Context(), "srv-a")
+	if !strings.Contains(said, "GitLab still lists") || !strings.Contains(said, "srv-a.linux-0-abca\n") || !strings.HasSuffix(said, "and 3 more") || strings.Contains(said, "srv-b") || strings.Contains(said, "srv-a.mine") {
+		t.Errorf("GitLab's left said\n%s", said)
+	}
+	_, furl := newForge(t, map[string]string{
+		"GET /api/v1/orgs/acme/actions/runners?limit=50&page=1": `200 [` + strings.Join(forgejo, ",") + `, {"name": "srv-b.linux-0-x"}]`,
+	})
+	s = &script{path: "services/forgejo.sh", env: []string{"SERVICE_URL=" + furl, "SERVICE_TOKEN=s3cret", "SERVICE_SCOPE=orgs/acme"}}
+	said = s.left(t.Context(), "srv-a")
+	if !strings.Contains(said, "Forgejo still lists") || !strings.HasSuffix(said, "and 3 more") || strings.Contains(said, "srv-b") {
+		t.Errorf("Forgejo's left said\n%s", said)
+	}
+	s.env[1] = "SERVICE_TOKEN=wrong"
+	if said := s.left(t.Context(), "srv-a"); said != "" {
+		t.Errorf("with a wrong token left said %q", said)
+	}
+}
