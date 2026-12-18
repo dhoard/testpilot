@@ -59,7 +59,7 @@ func (r *removal) add(what string, do func() error) {
 func remove(args []string, in io.Reader, out io.Writer) error {
 	switch {
 	case runtime.GOOS != "linux":
-		return errors.New("testpilot remove is for Linux. On this system, testpilot help setup shows how to remove Testpilot.")
+		return removeElsewhere(args, in, out)
 	case len(args) > 0:
 		return errors.New("testpilot remove takes no arguments")
 	case !isRoot():
