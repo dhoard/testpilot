@@ -58,6 +58,9 @@ type pool struct {
 	// tells is set for a service that can say how a job ended where its
 	// machine cannot, which a machine then reads from its standard input.
 	tells bool
+	// names is set for a service that can name a job that its machine
+	// knows by its IDs alone.
+	names bool
 
 	// cache keeps what jobs cache, with CACHE.
 	cache *cache
@@ -219,6 +222,9 @@ func (p *pool) run(ctx context.Context) error {
 	}
 	if t, ok := p.svc.(teller); ok && t.Tells(ctx) {
 		p.tells = true
+	}
+	if n, ok := p.svc.(namer); ok && n.Names(ctx) {
+		p.names = true
 	}
 	c, err := openCache(p.cfg.Cache, p.cfg.CacheSize, p.cfg.CacheOf)
 	if err != nil {

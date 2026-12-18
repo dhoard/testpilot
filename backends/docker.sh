@@ -48,8 +48,10 @@ if [ -n "${TESTPILOT_SWEEP:-}" ]; then
     done
 fi
 
+# The container reads what the pool writes after the key, as a virtual
+# machine does, such as how a job ended where its runner cannot say.
 # shellcheck disable=SC2086
-docker run --name "$TESTPILOT_NAME" --label "testpilot.pool=$POOL" --label "testpilot.made=$(mark)" "${args[@]}" -e TESTPILOT_KEY ${DOCKER_ARGS:-} "$IMAGE" | passing &
+docker run --name "$TESTPILOT_NAME" --label "testpilot.pool=$POOL" --label "testpilot.made=$(mark)" -i "${args[@]}" -e TESTPILOT_KEY ${DOCKER_ARGS:-} "$IMAGE" <&0 | passing &
 rc=0
 wait $! || rc=$?
 [ "$rc" = 99 ] || finish "$rc"

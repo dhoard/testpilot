@@ -129,5 +129,25 @@ case ${1:-} in
   # Bitbucket fails a step when no runner with its labels is online.
   online) ;;
   pause) away ;;
-  *) echo "usage: bitbucket.sh start|stop|check|setup|left|online|pause" >&2; exit 2 ;;
+  name)
+    # The runner prints a step's IDs and no name. This is the name of the
+    # step TESTPILOT_JOB of the pipeline TESTPILOT_RUN_ID, in the repository
+    # TESTPILOT_REPOSITORY of the scope, which needs read:pipeline:bitbucket.
+    step=${TESTPILOT_JOB:-} run=${TESTPILOT_RUN_ID:-} repo=${TESTPILOT_REPOSITORY:-}
+    [ -n "$step" ] || exit 0
+    [[ $step =~ ^[A-Za-z0-9-]{1,64}$ && $run =~ ^[A-Za-z0-9-]{1,64}$ && $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+      { echo "there is no step $step of $repo to ask about" >&2; exit 1; }
+    own=$(tr '[:upper:]' '[:lower:]' <<<"$repo")
+    at=$api
+    case $scope in
+      workspaces/*) [ "${own%%/*}" = "$(tr '[:upper:]' '[:lower:]' <<<"${scope#workspaces/}")" ] && at=${url%/}/2.0/repositories/$repo ;;
+      *) [ "$own" = "$(tr '[:upper:]' '[:lower:]' <<<"${scope#repositories/}")" ] ;;
+    esac || { echo "$repo is not of $scope" >&2; exit 1; }
+    out=$(call -w '\n%{http_code}' "$at/pipelines/%7B$run%7D/steps/%7B$step%7D") || exit 1
+    case ${out##*$'\n'} in
+      2??) jq -r '.name // empty | tostring | split("\n")[0]' <<<"${out%$'\n'*}" ;;
+      401|403) echo "Bitbucket did not let the token read the step, which needs the scope read:pipeline:bitbucket." >&2; exit 1 ;;
+      *) echo "Bitbucket answered ${out##*$'\n'}." >&2; exit 1 ;;
+    esac ;;
+  *) echo "usage: bitbucket.sh start|stop|check|setup|left|online|pause|name" >&2; exit 2 ;;
 esac

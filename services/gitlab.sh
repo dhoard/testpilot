@@ -105,7 +105,8 @@ case ${1:-} in
   told)
     # What GitLab says of the job TESTPILOT_RUN_ID of the project
     # TESTPILOT_REPOSITORY, and whether its branch or tag is protected, as
-    # GitLab keeps the caches of those apart. That needs read_api.
+    # GitLab keeps the caches of those apart. That needs read_api. A job that
+    # is being canceled is as good as canceled.
     id=${TESTPILOT_RUN_ID:-}
     [ -n "$id" ] || exit 0
     repo=${TESTPILOT_REPOSITORY:-}
@@ -121,7 +122,7 @@ case ${1:-} in
     fi
     jq -r --arg trusted "$protected" '"JOB=\(.name // "")", "SHA=\(.commit.id // "")", "REF=\(.ref // "")",
       "EVENT_NAME=\(.pipeline.source // "")", "TRUSTED=\($trusted)",
-      ({success: "Succeeded", failed: "Failed", canceled: "Canceled", skipped: "Skipped"}[.status // ""] // empty | "RESULT=\(.)")
+      ({success: "Succeeded", failed: "Failed", canceled: "Canceled", canceling: "Canceled", skipped: "Skipped"}[.status // ""] // empty | "RESULT=\(.)")
       | gsub("[\\r\\n]"; " ")' <<<"$job" ;;
   *) echo "usage: gitlab.sh start|stop|check|setup|left|told" >&2; exit 2 ;;
 esac

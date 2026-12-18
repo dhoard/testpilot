@@ -101,6 +101,7 @@ var (
 	bbLabel    = regexp.MustCompile(`^[a-z0-9]+(\.[a-z0-9]+)*$`)
 	bbReserved = regexp.MustCompile(`^(linux|macos|windows|bitbucket|atlassian)`)
 	bbRunnerID = regexp.MustCompile(`^/pipelines-config/runners/%7B([^/%]+)%7D$`)
+	bbStep     = regexp.MustCompile(`^/pipelines/%7B([^/%]+)%7D/steps/%7B([^/%]+)%7D$`)
 	bbPlatform = []string{"linux", "linux.shell", "linux.arm64", "macos", "windows"}
 )
 
@@ -232,6 +233,9 @@ func (b *bitbucket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b.runners = append(b.runners, &bbRunner{id: "u-" + n, name: sent.Name, labels: labels})
 			answer(200, "%s", show(b.runners[len(b.runners)-1], `, "oauth_client": {"id": "id-`+n+`", "secret": "sec-`+n+`"}`))
 		}
+	case r.Method == "GET" && bbStep.MatchString(path):
+		// A step's answer has more, such as its state and its image.
+		answer(200, `{"type": "pipeline_step", "uuid": "{%s}", "name": "Build and test", "state": {"name": "IN_PROGRESS"}}`, bbStep.FindStringSubmatch(path)[2])
 	case id == nil || query != "":
 		answer(404, `{"type": "error", "error": {"message": "Resource not found"}}`)
 	case at < 0:
@@ -502,6 +506,31 @@ func TestBitbucketCheck(t *testing.T) {
 	b.oddly("DELETE", 500, "")
 	if _, err := s.Check(ctx); err == nil {
 		t.Error("check passed though its runner could not be deleted")
+	}
+}
+
+// Bitbucket's runner prints a step's IDs, and the word name gives its name,
+// for a repository of the scope alone, and says what the token lacks.
+func TestBitbucketName(t *testing.T) {
+	b := newBitbucket(t, "repositories/acme/api")
+	s, ctx := bbScript(t, b), t.Context()
+	if !s.Names(ctx) || b.said() != "" {
+		t.Error("bitbucket.sh does not know the word name, or asked Bitbucket without a step")
+	}
+	if name, err := s.Name(ctx, "Acme/API", "p-p", "s-1"); err != nil || name != "Build and test" {
+		t.Errorf("the step's name is %q, %v", name, err)
+	}
+	if got := b.said(); got != "GET /pipelines/%7Bp-p%7D/steps/%7Bs-1%7D" {
+		t.Errorf("name asked %s", got)
+	}
+	for _, c := range [][3]string{{"other/api", "p-p", "s-1"}, {"acme/api", "p-p", "s-1/../x"}, {"acme/api", "", "s-1"}} {
+		if _, err := s.Name(ctx, c[0], c[1], c[2]); err == nil || b.said() != "" {
+			t.Errorf("a step %v was asked about", c)
+		}
+	}
+	b.oddly("GET /pipelines/", 403, `{"type": "error", "error": {"message": "Your credentials lack one or more required privilege scopes."}}`)
+	if _, err := s.Name(ctx, "acme/api", "p-p", "s-1"); err == nil || !strings.Contains(err.Error(), "read:pipeline:bitbucket") {
+		t.Errorf("a token without the scope gave %v", err)
 	}
 }
 

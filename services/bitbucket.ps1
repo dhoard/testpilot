@@ -151,5 +151,20 @@ switch ($args[0]) {
   # Bitbucket fails a step when no runner with its labels is online.
   'online' {}
   'pause' { $null = away }
-  default { fail 'usage: bitbucket.ps1 start|stop|check|setup|left|online|pause' 2 }
+  'name' {
+    # The name of a step, as bitbucket.sh says, which needs
+    # read:pipeline:bitbucket.
+    $step, $run, $repo = $env:TESTPILOT_JOB, $env:TESTPILOT_RUN_ID, $env:TESTPILOT_REPOSITORY
+    if (-not $step) { exit 0 }
+    if ($step -cnotmatch '^[A-Za-z0-9-]{1,64}$' -or $run -cnotmatch '^[A-Za-z0-9-]{1,64}$' -or $repo -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { fail "there is no step $step of $repo to ask about" }
+    $own = if ($scope.StartsWith('workspaces/')) { $repo.Split('/')[0] -eq $scope.Substring(11) } else { $repo -eq $scope.Substring(13) }
+    if (-not $own) { fail "$repo is not of $scope" }
+    $at = if ($scope.StartsWith('workspaces/')) { "$url/2.0/repositories/$repo" } else { $api }
+    $answer = call GET "$at/pipelines/%7B$run%7D/steps/%7B$step%7D"
+    if ($answer.Status -eq 401 -or $answer.Status -eq 403) { fail 'Bitbucket did not let the token read the step, which needs the scope read:pipeline:bitbucket.' }
+    if ($answer.Status -lt 200 -or $answer.Status -ge 300) { fail "Bitbucket answered $($answer.Status)." }
+    $name = ($answer.Body | ConvertFrom-Json).name
+    if ($name) { "$name".Split("`n")[0] }
+  }
+  default { fail 'usage: bitbucket.ps1 start|stop|check|setup|left|online|pause|name' 2 }
 }

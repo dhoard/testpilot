@@ -250,12 +250,27 @@ guest_run() {
 }
 
 # passing copies a job's output, and fails with 99 if the job did. It takes
-# long lines in pieces, as a job could make one that fills the memory.
+# long lines in pieces, as a job could make one that fills the memory. With
+# TESTPILOT_RESULT the service's word decides, which the pool wrote there,
+# as the job could print any line. A machine that asked how its job ended
+# may be gone before the pool has that word, as when a job wrote an answer
+# of its own to the machine's input. The pool writes the file once it has
+# asked, so that is waited for, two minutes at most.
 passing() {
-  local line rc=0
+  local line rc=0 asked=
   while IFS= read -r -n 4096 line || [ -n "$line" ]; do
     printf '%s\n' "$line"
-    case $line in *"completed with result: Failed"*) rc=99 ;; esac
+    case $line in
+      *"completed with result: Failed"*) rc=99 ;;
+      *"::testpilot:: ENDED"*) asked=yes ;;
+    esac
   done
+  if [ -n "${TESTPILOT_RESULT:-}" ]; then
+    if [ -n "$asked" ]; then
+      for _ in $(seq 240); do [ ! -s "$TESTPILOT_RESULT" ] || break; sleep 0.5; done
+    fi
+    rc=0
+    [ "$(head -n 1 "$TESTPILOT_RESULT" 2>/dev/null)" != Failed ] || rc=99
+  fi
   return "$rc"
 }

@@ -176,26 +176,38 @@ try {
     if ($LASTEXITCODE -eq 255) { throw 'the shell did not start' } # which is when ssh itself fails
     exit 0
   }
-  if ($keep -le 0) {
-    $env:TESTPILOT_KEY | & $sshExe @ssh "$user@$ip" $guestCmd
-    exit $LASTEXITCODE
-  }
-
-  # To know whether the job failed, the backend reads what it prints. It
-  # takes it in pieces, as a job could print a line that fills the memory,
-  # and passes it on as it came.
+  # The key goes to the guest's standard input, and then what Testpilot
+  # writes after it, such as how a job ended, which a guest may ask. Without
+  # KEEP_FAILED the job's output goes straight on. With it the backend reads
+  # what the job prints, to know whether it failed. It takes it in pieces,
+  # as a job could print a line that fills the memory, and passes it on as
+  # it came.
   $p = New-Object Diagnostics.Process
   $p.StartInfo.FileName = $sshExe
   $p.StartInfo.Arguments = (@($ssh) + "$user@$ip" + $guestCmd | ForEach-Object { argument $_ }) -join ' '
   $p.StartInfo.UseShellExecute = $false
   $p.StartInfo.RedirectStandardInput = $true
-  $p.StartInfo.RedirectStandardOutput = $true
+  $p.StartInfo.RedirectStandardOutput = $keep -gt 0
   [void]$p.Start()
+  $give = $p.StandardInput
   # A guest command that has ended takes no input, which is no fault here.
-  try { $p.StandardInput.Write($env:TESTPILOT_KEY + [Environment]::NewLine); $p.StandardInput.Close() } catch { }
+  try { $give.Write($env:TESTPILOT_KEY + [Environment]::NewLine); $give.Flush() } catch { }
+  $passing = [Console]::OpenStandardInput().CopyToAsync($give.BaseStream)
+  $script:given = $false
+  # pass ends the guest's input once ours has ended.
+  function pass { if (-not $script:given -and $passing.IsCompleted) { try { $give.Close() } catch { }; $script:given = $true } }
+  if ($keep -le 0) {
+    while (-not $p.WaitForExit(200)) { pass }
+    $p.WaitForExit()
+    exit $p.ExitCode
+  }
   $from, $to = $p.StandardOutput.BaseStream, [Console]::OpenStandardOutput()
   $piece, $last, $failed = (New-Object byte[] 4096), '', $false
-  while (($n = $from.Read($piece, 0, $piece.Length)) -gt 0) {
+  while ($true) {
+    $reading = $from.ReadAsync($piece, 0, $piece.Length)
+    while (-not $reading.Wait(200)) { pass }
+    pass
+    if (($n = $reading.Result) -le 0) { break }
     $to.Write($piece, 0, $n)
     $to.Flush()
     # The words may be split between two pieces.
@@ -205,6 +217,9 @@ try {
   }
   $p.WaitForExit()
   $code = $p.ExitCode
+  # With TESTPILOT_RESULT the service's word decides, which the pool wrote
+  # there, as the job could print any line.
+  if ($env:TESTPILOT_RESULT) { $failed = (Get-Content -TotalCount 1 $env:TESTPILOT_RESULT -ErrorAction SilentlyContinue) -ceq 'Failed' }
   # The job failed. Keep its disk, and drop the oldest.
   if ($failed) {
     # Windows has no sync.
