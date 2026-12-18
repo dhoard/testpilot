@@ -1257,9 +1257,11 @@ enregistrez son dossier.
     grep -r "went wrong" logs/2026-12-*
     tar -czf 2026-12-09.tar.gz logs/2026-12-09
 
-== 3a37ac7f security
+== 78aa2c4b security
 Chaque job reçoit une machine à lui, supprimée à la fin du job sauf si
-KEEP_FAILED la garde. Rien ne passe au job suivant.
+KEEP_FAILED la garde. Rien ne passe au job suivant. Un job est root sur
+sa machine virtuelle, donc Docker dans l'image ne lui donne rien de
+plus, et ses conteneurs restent dans la machine.
 
 Vos secrets restent chez Testpilot. Un job ne voit que sa propre clé de
 runner, qui ne sert qu'une fois. Sur GitLab et Bitbucket, une clé sert
@@ -1272,10 +1274,65 @@ l'écart de votre réseau local dépend de l'hôte.
 
     Linux     un pare-feu se charge avec chaque pool. Il tient aussi les
               conteneurs à l'écart les uns des autres.
-    Mac       --net-softnet dans TART_ARGS tient les machines à l'écart
-              du réseau local et les unes des autres.
-    Windows   donnez aux machines un switch à elles, et bloquez-le depuis
-              le réseau local dans le Pare-feu Windows.
+    Mac       --net-softnet dans TART_ARGS tient les machines de tart.sh
+              à l'écart du réseau local et les unes des autres.
+              testpilot-fence.sh tient celles de qemu.sh à l'écart du
+              réseau local, du Mac lui-même et les unes des autres.
+    Windows   hyperv.ps1 donne à chaque machine des règles dans Hyper-V
+              qui la tiennent à l'écart du réseau local et des autres.
+
+Un pool Podman dont les jobs lancent leurs propres conteneurs, comme le
+montre testpilot help services, donne plus au conteneur de chaque job.
+Son root peut monter des systèmes de fichiers dans les espaces de noms
+du conteneur et fixer son nom d'hôte, et il a /dev/fuse et /dev/net/tun.
+Le noyau lui refuse toujours la mémoire, les périphériques, l'horloge et
+les réglages de cet hôte, et le pare-feu et les limites valent pour tout
+ce qu'un job démarre. Le prix en est qu'une plus grande
+partie du noyau est ouverte à un tel conteneur, gardée par les seuls
+contrôles du noyau.
+
+Le pare-feu de Linux, testpilot-fence.sh et hyperv.ps1 se fondent sur
+l'adresse. Chacun rejette ce qu'un job envoie à cet hôte, et aux
+adresses privées et link-local, où les clouds gardent leurs
+métadonnées.
+
+Sur un Mac, pf tient une machine QEMU cloisonnée à l'écart du réseau
+local, et le sandbox d'Apple la tient à l'écart du Mac, sur 127.0.0.1 et
+sur toutes les autres adresses du Mac. Une telle machine n'a que IPv4 et
+ne peut pas faire de ping. Avant le démarrage de chacune, Testpilot
+essaie la cloison par le chemin que prendra la machine, et n'en démarre
+aucune si quelque chose passe. Les fichiers de QEMU ne sont pas
+modifiés, donc une mise à jour de QEMU ne demande rien. Tant que vous
+n'avez pas lancé testpilot-fence.sh, un job dans une machine QEMU
+atteint tous les services qui écoutent sur votre Mac, et votre réseau
+local. Un service du Mac dont les jobs ont besoin leur est donné par
+GUEST_SSH_ARGS, comme le montre testpilot help services.
+
+Le pare-feu de Linux rejette aussi ce qu'un job envoie aux voisins de
+cet hôte qui ont une adresse publique, c'est-à-dire les réseaux de ses
+propres adresses IPv4, lus au démarrage d'un pool, et ses propres liens
+IPv6. Il rejette tout ce qu'un job envoie à un groupe multicast ou en
+broadcast, donc aucun appareil proche n'entend le mDNS, le SSDP ou une
+autre découverte d'un job. Un groupe par lequel vous reliez des invités
+QEMU se nomme par une ligne, comme le montre testpilot help services.
+
+Sous Linux, les requêtes d'un job sur le port 53 passent vers les
+résolveurs qu'interrogent les programmes de l'hôte, et vers internet. Le
+pare-feu les apprend au fil des requêtes, et le service du pool en
+interroge un au démarrage. Tant qu'aucun n'a été interrogé sur le port
+53, comme sur un hôte qui ne résout que par DNS over TLS, la requête
+d'un job passe vers n'importe quelle adresse.
+
+testpilot-fence.sh laisse passer le DNS vers les résolveurs du Mac,
+qu'il relit chaque minute, et hyperv.ps1 vers n'importe quelle adresse.
+Un résolveur sur le Mac lui-même laisse le port 53 du Mac ouvert aux
+jobs. Un voisin à adresse publique ressemble à internet pour les deux.
+hyperv.ps1 ne rejette pas le multicast.
+
+Avec Podman sans root, le pare-feu est vérifié au démarrage de chaque
+job et toutes les quelques secondes pendant qu'il tourne. Avec Docker et
+les machines virtuelles, un job qui tourne pendant que les règles sont
+déchargées n'est pas retenu.
 
 Les dépôts privés sont les plus sûrs. Sur un dépôt public, n'importe qui
 peut ouvrir une pull request avec du code à exécuter. Suivez les deux
@@ -1283,7 +1340,11 @@ peut ouvrir une pull request avec du code à exécuter. Suivez les deux
 avant d'approuver une exécution.
 
 Toute personne du groupe docker contrôle tout l'hôte. Docker sans root
-l'évite.
+l'évite, tout comme Podman sans root dans testpilot help setup. Là, le
+root d'un job n'est aucun des utilisateurs de cet hôte, donc un job qui
+sort de son conteneur n'est ni root ni l'utilisateur testpilot, et ne
+détient aucune clé du pool. Les jobs d'un hôte sont le même utilisateur
+à l'extérieur, donc un job pourrait encore en atteindre un autre.
 
 == 2221a36d split
 Une suite de tests lente va plus vite sur plusieurs machines à la fois.

@@ -1,5 +1,7 @@
 Each job gets a machine of its own, deleted when the job ends unless
-KEEP_FAILED keeps it. Nothing carries over to the next job.
+KEEP_FAILED keeps it. Nothing carries over to the next job. A job is
+root on its virtual machine, so Docker in the image gives it no more,
+and its containers stay inside the machine.
 
 Your secrets stay with Testpilot. A job sees only its own runner key,
 which works once. On GitLab and Bitbucket a key works more than once, as
@@ -11,14 +13,67 @@ depends on the host.
 
     Linux     a firewall loads with each pool. It also keeps containers
               away from each other.
-    Mac       --net-softnet in TART_ARGS keeps machines off the local
-              network and away from each other.
-    Windows   give the machines a switch of their own, and block it from
-              the local network in Windows Firewall.
+    Mac       --net-softnet in TART_ARGS keeps the machines of tart.sh
+              off the local network and away from each other.
+              testpilot-fence.sh keeps those of qemu.sh off it, off
+              the Mac itself, and away from each other.
+    Windows   hyperv.ps1 gives each machine rules in Hyper-V that keep it
+              off the local network and away from the others.
+
+A Podman pool whose jobs run containers of their own, as testpilot help
+services shows, gives each job's container more. Its root may mount in
+the container's own namespaces and set its hostname, and it has
+/dev/fuse and /dev/net/tun. The kernel still refuses it this host's
+memory, devices, clock and settings, and the firewall and the limits
+hold for all that a job starts. The price is that more of the kernel is
+open to such a container, guarded by the kernel's own checks alone.
+
+The firewall of Linux, testpilot-fence.sh and hyperv.ps1 go by address.
+Each drops what a job sends to this host, and to private and link-local
+addresses, where clouds keep their metadata.
+
+On a Mac, pf keeps a fenced QEMU machine off the local network, and
+Apple's sandbox keeps it off the Mac, on 127.0.0.1 and on every other
+address the Mac has. Such a machine has IPv4 alone and cannot ping.
+Before each one starts, Testpilot tries the fence the way the machine
+will go, and starts none if anything gets through. QEMU's own files
+are not changed, so an update of QEMU needs nothing. Until you run
+testpilot-fence.sh, a job in a QEMU machine reaches every service that
+listens on your Mac, and your local network. A service on the Mac that
+jobs need is given to them by GUEST_SSH_ARGS, as testpilot help
+services shows.
+
+The Linux firewall also drops what a job sends to this host's
+neighbours with public addresses, which are the networks of its own
+IPv4 addresses, read as a pool starts, and its own IPv6 links. It
+drops all that a job sends to a multicast group or to broadcast, so no
+device nearby hears a job's mDNS, SSDP or other discovery. A group by
+which you join QEMU guests is named by a line, as testpilot help
+services shows.
+
+On Linux a job's questions on port 53 pass to the resolvers that the
+host's own programs ask, and to the internet. The firewall learns those
+as they are asked, and the pool's service asks once as it starts. Until
+one has been asked on port 53, as on a host that resolves only by DNS
+over TLS, a job's question passes to any address.
+
+testpilot-fence.sh lets DNS through to the Mac's own resolvers, which
+it reads every minute, and hyperv.ps1 to any address. A resolver on the
+Mac itself leaves port 53 of the Mac open to jobs. A neighbour with a
+public address looks like the internet to both. hyperv.ps1 does not
+drop multicast.
+
+With rootless Podman, the firewall is looked at as each job starts and
+every few seconds while it runs. With Docker and virtual machines, a
+job that runs while the rules are unloaded is not kept back.
 
 Private repositories are safest. On a public one, anyone can open a pull
 request with code to run. Take the two steps in Public repositories in
 testpilot help setup, and read the code before you approve a run.
 
 Anyone in the docker group controls the whole host. Rootless Docker
-avoids that.
+avoids that, and so does Rootless Podman in testpilot help setup. There
+a job's root is none of this host's users, so a job that breaks out of
+its container is neither root nor the testpilot user, and holds no key
+of the pool's. The jobs of a host are the same user outside, so it
+could still reach another job.
