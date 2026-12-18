@@ -232,8 +232,9 @@ func TestStartBitbucketOnWindowsStopped(t *testing.T) {
 	cmd.Stdin = strings.NewReader("u-1 id-1 sec-1 w-w r-r\n")
 	b, err := cmd.CombinedOutput()
 	out := strings.ReplaceAll(string(b), "\r", "")
-	if _, rec := slotOf(out); err != nil || rec.Result != "Canceled" || !strings.Contains(out, "Job completed with result: Canceled\n[2026-12-11 12:23:41,000] Step was completed") {
-		t.Errorf("a stopped step gave %v, and the record %+v\n%s", err, rec, out)
+	// Status shows no result, so the run's own record is read.
+	if r, _ := slotOf(out); err != nil || r.Result != "Canceled" || !strings.Contains(out, "Job completed with result: Canceled\n[2026-12-11 12:23:41,000] Step was completed") {
+		t.Errorf("a stopped step gave %v, and the result %q\n%s", err, r.Result, out)
 	}
 }
 
