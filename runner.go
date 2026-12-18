@@ -503,6 +503,11 @@ func backend(ctx context.Context, cfg config, name, key string, slot int, in *os
 func backendEnv(cfg config, name, key string, slot int) []string {
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { k, _, _ := strings.Cut(kv, "="); return secret(k) })
 	env = append(env, cfg.Env...)
+	// With SERVICE_CA the line ends with the authority, which the machine's
+	// command reads. It is public, as every certificate is.
+	if key != "" {
+		key += cfg.Trusts
+	}
 	return append(env, "TESTPILOT_NAME="+name, "TESTPILOT_KEY="+key, "TESTPILOT_SLOT="+strconv.Itoa(slot))
 }
 

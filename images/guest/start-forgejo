@@ -41,13 +41,47 @@ if [ -n "$socket" ]; then
   socat TCP-LISTEN:47111,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$socket" </dev/null >/dev/null 2>&1 &
   cache=http://127.0.0.1:47111
 fi
+# A pool with SERVICE_CA ends the line with ca=CERTIFICATES, the authority
+# that a server of your own has its certificate from. It is written to a
+# file here, by which Forgejo's runner, git and what a job's actions
+# run in check the server, and the public ones that this machine has stay
+# trusted beside it. A job's container is given both files where the
+# machine has them, read only. A Mac's runner reads the keychain alone, so
+# there the image has the authority in its System keychain, as a trusted root.
+# No checking is turned off.
+authority=
+for word in $key; do
+  case $word in ca=?*) authority=${word#ca=} ;; esac
+done
+
 cd "$(mktemp -d)"
 (umask 077; echo "$token" > token)
+trust=
+if [ -n "$authority" ]; then
+  for one in ${authority//,/ }; do
+    printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(fold -w 64 <<<"$one")"
+  done > authority.pem
+fi
+if [ -n "$authority" ]; then
+  for public in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
+    [ ! -r "$public" ] || { cat "$public" && echo; break; }
+  done > trusted.pem
+  cat authority.pem >> trusted.pem
+  # The folder is the runner's own, and a job's container may read as another.
+  chmod 755 . && chmod 644 authority.pem trusted.pem
+  export SSL_CERT_FILE=$PWD/trusted.pem GIT_SSL_CAINFO=$PWD/trusted.pem NODE_EXTRA_CA_CERTS=$PWD/authority.pem
+  trust=$(printf 'runner:\n  envs:\n    SSL_CERT_FILE: %s\n    GIT_SSL_CAINFO: %s\n    NODE_EXTRA_CA_CERTS: %s\ncontainer:\n  options: "--volume %s:%s:ro --volume %s:%s:ro"\n  valid_volumes:\n    - %s\n    - %s\n' \
+    "$PWD/trusted.pem" "$PWD/trusted.pem" "$PWD/authority.pem" "$PWD/trusted.pem" "$PWD/trusted.pem" "$PWD/authority.pem" "$PWD/authority.pem" "$PWD/trusted.pem" "$PWD/authority.pem")
+fi
 # A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
 # the job's cache for its project alone, as a cache server of Forgejo's
 # runner does. The secret is the runner's own, and Testpilot needs none.
 if [ -n "$cache" ]; then
   (umask 077; printf 'cache:\n  enabled: true\n  external_server: "%s/"\n  secret: "%s"\n' "$cache" "$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')" > config.yml)
+  config=(--config config.yml)
+fi
+if [ -n "$trust" ]; then
+  (umask 077; printf '%s\n' "$trust" >> config.yml)
   config=(--config config.yml)
 fi
 

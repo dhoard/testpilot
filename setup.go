@@ -136,6 +136,22 @@ func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
 	openBrowser("http://" + setupAddr)
 
 	g := &GitHub{API: api, Target: target, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	// A server of your own may have its certificate from your own authority,
+	// which SERVICE_CA names, and the settings then keep it.
+	trusts := os.Getenv("SERVICE_CA")
+	if trusts != "" {
+		if trusts, err = filepath.Abs(trusts); err != nil {
+			return nil, err
+		}
+		a, err := readAuthority(trusts)
+		if err == errAuthorityBig {
+			return nil, err
+		}
+		if err != nil {
+			return nil, fmt.Errorf("SERVICE_CA names %s, which cannot be used (%v)", trusts, err)
+		}
+		g.HTTP = a.client(30 * time.Second)
+	}
 	key, err := g.create(ctx, ln, web)
 	if err != nil {
 		return nil, err
@@ -155,6 +171,9 @@ func setupGitHub(ctx context.Context, target, dir string) ([]string, error) {
 		"GITHUB_APP_ID=" + g.AppID,
 		"GITHUB_INSTALLATION_ID=" + g.InstallID,
 		"GITHUB_APP_KEY=" + keyFile,
+	}
+	if trusts != "" {
+		lines = append(lines, "SERVICE_CA="+trusts)
 	}
 	if server {
 		lines = append(lines, "GITHUB_URL="+api)

@@ -822,6 +822,12 @@ func TestGuestLoginEnvironment(t *testing.T) {
 			cmd := exec.Command("bash", filepath.Join(here, script))
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "RUNNER_DIR="+bin,
 				"SHELL="+filepath.Join(bin, "login"), "TESTPILOT_KEY="+key, "TESTPILOT_JOB_FILE="+filepath.Join(bin, "job"))
+			// On Linux without Docker, start-runner puts a folder of its own,
+			// with a docker that says why not, first.
+			want := want
+			if _, err := exec.LookPath("docker"); system == "Linux" && script == "start-runner" && err != nil {
+				want = "greeting=none first=" + guestTemp(bin)
+			}
 			if out, _ := cmd.CombinedOutput(); !strings.Contains(string(out), want) {
 				t.Errorf("on %s the runner of %s did not start with %q\n%s", system, script, want, out)
 			}

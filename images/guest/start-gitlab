@@ -101,7 +101,24 @@ if [ -n "$cache" ] && [ "$engine" = docker ]; then
   fi
 fi
 
+# A pool with SERVICE_CA ends the line with ca=CERTIFICATES, the authority
+# that a server of your own has its certificate from. It is written to a
+# file here, by which GitLab's runner checks the server. The runner has
+# git check by it for the clone, and names it to the job as
+# CI_SERVER_TLS_CA_FILE, as its tls-ca-file does.
+# https://docs.gitlab.com/runner/configuration/tls-self-signed/
+# No checking is turned off.
+authority=
+for word in $key; do
+  case $word in ca=?*) authority=${word#ca=} ;; esac
+done
+
 cd "$(mktemp -d)"
+if [ -n "$authority" ]; then
+  for one in ${authority//,/ }; do
+    printf -- '-----BEGIN CERTIFICATE-----\n%s\n-----END CERTIFICATE-----\n' "$(fold -w 64 <<<"$one")"
+  done > authority.pem
+fi
 (umask 077; cat > config.toml <<END
 [[runners]]
   name = "testpilot"
@@ -110,6 +127,7 @@ cd "$(mktemp -d)"
   executor = "$executor"
   shell = "bash"
 END
+[ -z "$authority" ] || printf '  tls-ca-file = "%s"\n' "$PWD/authority.pem" >> config.toml
 # With Docker the job's containers are privileged, as on GitLab's own hosted
 # runners, so that a service of docker:dind works, and they share
 # /certs/client, where that service puts the keys the job reaches it with.

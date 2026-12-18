@@ -5,7 +5,58 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$client = New-Object Net.Http.HttpClient
+$handler = New-Object Net.Http.HttpClientHandler
+# With SERVICE_CA, a file of the authority that a server of your own has its
+# certificate from, the server is checked by it and by the ones Windows
+# trusts. A certificate that Windows does not trust is taken only when it
+# is for the name that was asked, is in its time, and its chain ends at a
+# certificate of that file with every signature right. No checking is
+# turned off. The check is compiled, as one written here would run on a
+# thread that has no PowerShell.
+if ($env:SERVICE_CA) {
+  if (-not (Test-Path -LiteralPath $env:SERVICE_CA -PathType Leaf)) { [Console]::Error.WriteLine("SERVICE_CA names $env:SERVICE_CA, which cannot be read"); exit 1 }
+  if (-not ('TestpilotAuthority' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+public static class TestpilotAuthority {
+  public static X509Certificate2Collection Own = new X509Certificate2Collection();
+  public static bool Check(object sender, X509Certificate cert, X509Chain chain, SslPolicyErrors errors) {
+    if (errors == SslPolicyErrors.None) return true;
+    if (errors != SslPolicyErrors.RemoteCertificateChainErrors || cert == null) return false;
+    using (X509Chain own = new X509Chain()) {
+      own.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+      own.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+      own.ChainPolicy.ExtraStore.AddRange(Own);
+      if (chain != null) foreach (X509ChainElement e in chain.ChainElements) own.ChainPolicy.ExtraStore.Add(e.Certificate);
+      if (!own.Build(new X509Certificate2(cert))) return false;
+      foreach (X509ChainStatus s in own.ChainStatus)
+        if (s.Status != X509ChainStatusFlags.NoError && s.Status != X509ChainStatusFlags.UntrustedRoot && s.Status != X509ChainStatusFlags.PartialChain) return false;
+      foreach (X509ChainElement e in own.ChainElements)
+        foreach (X509Certificate2 mine in Own)
+          if (Convert.ToBase64String(mine.RawData) == Convert.ToBase64String(e.Certificate.RawData)) return true;
+      return false;
+    }
+  }
+}
+'@
+  }
+  $pem = [IO.File]::ReadAllText($env:SERVICE_CA)
+  foreach ($m in [regex]::Matches($pem, '-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----')) {
+    [void][TestpilotAuthority]::Own.Add((New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String(($m.Groups[1].Value -replace '\s', '')))))
+  }
+  if ([TestpilotAuthority]::Own.Count -eq 0) { [Console]::Error.WriteLine("SERVICE_CA names $env:SERVICE_CA, which holds no certificate in PEM"); exit 1 }
+  $check = [TestpilotAuthority].GetMethod('Check')
+  if ($PSVersionTable.PSEdition -eq 'Core') {
+    # PowerShell 7 asks its handler.
+    $handler.ServerCertificateCustomValidationCallback = [Delegate]::CreateDelegate([Func[Net.Http.HttpRequestMessage, Security.Cryptography.X509Certificates.X509Certificate2, Security.Cryptography.X509Certificates.X509Chain, Net.Security.SslPolicyErrors, bool]], $check)
+  } else {
+    # Windows PowerShell asks this, for every request of this script alone.
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = [Delegate]::CreateDelegate([Net.Security.RemoteCertificateValidationCallback], $check)
+  }
+}
+$client = New-Object Net.Http.HttpClient $handler
 $client.Timeout = [TimeSpan]::FromSeconds(30)
 
 # A script says what went wrong on one line of its errors, and fails. Each
@@ -84,7 +135,9 @@ function setupArgs([string]$Scope, [string]$What) {
 # for host.env.
 function setupDone([string]$Said) {
   [Console]::Error.WriteLine($Said)
-  $args -join "`n"
+  $lines = @($args)
+  if ($env:SERVICE_CA) { $lines += "SERVICE_CA=$((Resolve-Path -LiteralPath $env:SERVICE_CA).Path)" }
+  $lines -join "`n"
 }
 
 # leftOver prints the names of runners that a crash left, twenty at most,

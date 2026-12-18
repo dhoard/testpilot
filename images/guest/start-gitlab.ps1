@@ -41,6 +41,26 @@ public static class TestpilotInput {
 # A later word of the line, which a later service may add, is passed over.
 $words = [TestpilotInput]::ReadLine() -split ' '
 $null, $token, $url = $words[0..2]
+# A pool with SERVICE_CA ends the line with ca=CERTIFICATES, the authority
+# that a server of your own has its certificate from. Each goes among this
+# machine's trusted roots, which git's own checking by Windows and every other program read. The machine is this one job's, and
+# no checking is turned off.
+function trustAuthority([string[]]$Words) {
+  $own = @($Words | Where-Object { $_ -like 'ca=?*' } | Select-Object -Last 1)
+  if (-not $own) { return @() }
+  $ders = @($own[0].Substring(3) -split ',' | ForEach-Object { , [Convert]::FromBase64String($_) })
+  try {
+    $roots = New-Object Security.Cryptography.X509Certificates.X509Store 'Root', 'LocalMachine'
+    $roots.Open('ReadWrite')
+    foreach ($der in $ders) { $roots.Add((New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, $der))) }
+    $roots.Close()
+  } catch {
+    say "The authority of SERVICE_CA could not be put among this machine's trusted roots, as the user that runs jobs here is no administrator. Put it there in the image, or let that user be one. Windows said $($_.Exception.GetBaseException().Message)"
+    exit 1
+  }
+  $ders
+}
+$authority = @(trustAuthority $words)
 # A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
 # the job's cache for its project alone, as S3 does.
 $cache = ''
@@ -57,6 +77,13 @@ New-Item -ItemType Directory $dir | Out-Null
   executor = "shell"
   shell = "pwsh"
 "@)
+# GitLab's runner checks the server by a file, and has git check it so too.
+# https://docs.gitlab.com/runner/configuration/tls-self-signed/
+if ($authority) {
+  $pem = ($authority | ForEach-Object { "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($_, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----`n" }) -join ''
+  [IO.File]::WriteAllText("$dir\authority.pem", $pem)
+  [IO.File]::AppendAllText("$dir\config.toml", "`n  tls-ca-file = '$dir\authority.pem'")
+}
 if ($cache) {
   [IO.File]::AppendAllText("$dir\config.toml", @"
 
