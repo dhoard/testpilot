@@ -17,6 +17,12 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && u=$(id -u runner) \
  && printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65535 - u))" | tee /etc/subuid > /etc/subgid
+# An image named without its registry, such as postgres:17, is Docker Hub's,
+# as it is for Docker, which GitHub's runner takes this Podman for.
+RUN echo 'unqualified-search-registries = ["docker.io"]' > /etc/containers/registries.conf.d/docker.conf
+# The start scripts ask this which network the job's own Podman gives its
+# containers, so that it is never the host's own.
+COPY guest/podman-net /usr/local/bin/testpilot-podman-net
 USER runner
 # The start script takes this word as GUEST_CMD gives it in a virtual machine.
 CMD ["docker"]

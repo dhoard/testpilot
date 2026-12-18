@@ -14,6 +14,8 @@ if [ "$(uname -s)" = Darwin ]; then
   while IFS= read -r -d '' pair; do export "$pair" 2>/dev/null || true; done < <("${SHELL:-/bin/zsh}" -lc 'printf "\0"; env -0' </dev/null 2>/dev/null)
 fi
 key=${TESTPILOT_KEY:-}
+# A container is given its key so, and a virtual machine on standard input.
+contained=${TESTPILOT_KEY:+yes}
 [ -n "$key" ] || read -r key
 unset TESTPILOT_KEY
 read -r _ uuid token url labels <<<"$key"
@@ -49,32 +51,13 @@ if [ -n "$cache" ]; then
   config=(--config config.yml)
 fi
 
-# The job's own Podman gives its containers a network of slirp4netns's, which
-# is 10.0.2.0/24 unless it is told another. On a host whose own network that
-# is, or part of it, the job's containers could reach nothing there, not this
-# machine by its address and no resolver or server beside it. So ownnet
-# prints the first of four networks that holds none of this machine's
-# routes and resolvers, by its first three numbers, and that one is used.
-ownnet() {
-  local net a b c n d m dest mask word addr busy _
-  for net in 10.0.2 10.153.84 172.30.84 192.168.184; do
-    IFS=. read -r a b c <<<"$net"
-    n=$(((a << 24) | (b << 16) | (c << 8))) busy=
-    # The kernel writes each route's network and mask as eight hex digits,
-    # the last number first. The default route has no mask and is no network.
-    while read -r _ dest _ _ _ _ _ mask _; do
-      if [[ $dest =~ ^[0-9A-Fa-f]{8}$ && $mask =~ ^[0-9A-Fa-f]{8}$ ]]; then
-        d=$((16#${dest:6:2}${dest:4:2}${dest:2:2}${dest:0:2})) m=$((16#${mask:6:2}${mask:4:2}${mask:2:2}${mask:0:2}))
-        if [ "$m" != 0 ] && { [ $((n & m)) = "$d" ] || [ $((d & 0xffffff00)) = "$n" ]; }; then busy=yes; fi
-      fi
-    done < <(cat "${TESTPILOT_ROUTES:-/proc/net/route}" 2>/dev/null)
-    while read -r word addr _; do
-      if [ "$word" = nameserver ] && [ "${addr%.*}" = "$net" ]; then busy=yes; fi
-    done < <(cat "${TESTPILOT_RESOLVERS:-/etc/resolv.conf}" 2>/dev/null)
-    [ -n "$busy" ] || break
-  done
-  # Where all four are taken, the first is as good as any.
-  [ -z "$busy" ] || net=10.0.2
+# Which network the job's own Podman gives its containers, so that it is not
+# the host's own, as testpilot-podman-net of images/linux/podman.Dockerfile
+# says. An image without it has slirp4netns's own, as before.
+podmannet() {
+  local net
+  net=$(testpilot-podman-net 2>/dev/null) || net=
+  [[ $net =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || net=10.0.2
   echo "$net"
 }
 
@@ -85,7 +68,7 @@ ownnet() {
 if [ "${1:-}" = docker ] && ! docker version >/dev/null 2>&1 && command -v podman >/dev/null 2>&1; then
   # The runner gives a job's container this machine's own address for the
   # cache, so that address must not lie in the containers' own network.
-  printf '[engine]\nnetwork_cmd_options = ["cidr=%s.0/24"]\n' "$(ownnet)" > containers.conf
+  printf '[engine]\nnetwork_cmd_options = ["cidr=%s.0/24"]\n' "$(podmannet)" > containers.conf
   export CONTAINERS_CONF_OVERRIDE=$PWD/containers.conf
   podman system service --time=0 "unix://$PWD/podman.sock" >/dev/null 2>&1 &
   # Forgejo's runner looks for Docker as it starts, so the socket must be
@@ -93,6 +76,23 @@ if [ "${1:-}" = docker ] && ! docker version >/dev/null 2>&1 && command -v podma
   for _ in {1..100}; do [ -S podman.sock ] || sleep 0.1; done
   [ -S podman.sock ] || { say "start-forgejo docker could not start Podman's service"; exit 1; }
   export DOCKER_HOST=unix://$PWD/podman.sock
+fi
+# In a container with neither, a job that names a container would fail with
+# the runner's own words for a Docker that it cannot find. So the runner is
+# given a socket that answers whatever it asks with one sentence, which the
+# job's log then shows. A job that names no container asks it nothing.
+if [ -n "$contained" ] && [ -z "${DOCKER_HOST:-}" ] && ! command -v docker >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
+  cat > answer <<'END'
+#!/bin/sh
+while IFS= read -r line && [ "$line" != "$(printf '\r')" ]; do :; done
+body='{"message":"This job asks for containers, by its image, its container, its services or a docker command, and this machine of a Testpilot pool cannot run them. Send it to a pool whose image has a Podman of its own, in rootless Podman or a Docker that remaps users, or to a pool of virtual machines whose image has Docker, as testpilot help setup shows."}'
+printf 'HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "${#body}" "$body"
+END
+  chmod +x answer
+  socat "UNIX-LISTEN:$PWD/docker.sock,fork" "EXEC:$PWD/answer" </dev/null >/dev/null 2>&1 &
+  answers=$!
+  trap 'kill "$answers" 2>/dev/null || true' EXIT
+  export DOCKER_HOST=unix://$PWD/docker.sock
 fi
 
 # The runner declares itself to Forgejo before it takes a job, and fails if

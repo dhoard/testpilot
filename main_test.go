@@ -963,6 +963,8 @@ func TestSlotNamesAsRecord(t *testing.T) {
 	bin := t.TempDir()
 	here, _ := filepath.Abs("images/guest")
 	for name, prints := range map[string]string{
+		// A docker of the test's own keeps start-runner from this computer's Podman and sudo.
+		"docker":         `:`,
 		"run.sh":         `echo "Running job: build"; GITHUB_REPOSITORY=acme/api GITHUB_JOB=build "$ACTIONS_RUNNER_HOOK_JOB_STARTED"; sleep 2`,
 		"gitlab-runner":  `echo 'level=info msg="Checking for jobs... received" job=7 repo_url="https://gitlab.example.com/acme/team/api.git" job_name="build all"'`,
 		"forgejo-runner": `echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://forgejo.example.com"'`,

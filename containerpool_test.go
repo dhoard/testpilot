@@ -77,7 +77,8 @@ func TestPodmanInsideImage(t *testing.T) {
 	const words = `--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/*`
 	b, _ := os.ReadFile("images/linux/podman.Dockerfile")
 	image := string(b)
-	for _, line := range []string{"ARG IMAGE\nFROM ${IMAGE}\n", " podman fuse-overlayfs slirp4netns uidmap netavark aardvark-dns iptables ", "\nUSER runner\n", "\nCMD [\"docker\"]\n"} {
+	for _, line := range []string{"ARG IMAGE\nFROM ${IMAGE}\n", " podman fuse-overlayfs slirp4netns uidmap netavark aardvark-dns iptables ", "\nUSER runner\n", "\nCMD [\"docker\"]\n",
+		"\nRUN echo 'unqualified-search-registries = [\"docker.io\"]' > /etc/containers/registries.conf.d/docker.conf\n"} {
 		if !strings.Contains(image, line) {
 			t.Errorf("podman.Dockerfile has no %q", line)
 		}

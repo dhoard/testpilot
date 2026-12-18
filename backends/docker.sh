@@ -2,14 +2,37 @@
 # Runs one job in a throwaway Linux container.
 # Settings are IMAGE, CPUS (4), MEMORY_MB (8192), which Testpilot works out
 # from MEMORY, FIRST_CPU (0), NETWORK (testpilot), DOCKER_ARGS, SHARE, a folder
-# that jobs find at /share, and KEEP_FAILED, how many containers with failed
-# jobs to keep.
+# that jobs find at /share, KEEP_FAILED, how many containers with failed
+# jobs to keep, and GIVE_JOBS_THE_HOST, which is yes where DOCKER_ARGS may
+# give a job this host.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 ends=yes
 need IMAGE TESTPILOT_NAME TESTPILOT_SLOT
 [ -n "${1:-}" ] || need POOL TESTPILOT_KEY
 kept=testpilot/kept:$TESTPILOT_NAME
+
+# Some words in DOCKER_ARGS give a job this host, where a job's root is the
+# host's root. They are CAP_SYS_ADMIN, which a job's own containers need,
+# every capability, --privileged, the host's processes and Docker's own
+# socket. So a job starts with one of them only where its root is another
+# user, which Docker says when it remaps users, unless a word takes the
+# container out of that, and Podman when it is rootless. A person who gives
+# jobs the host knowingly says so with GIVE_JOBS_THE_HOST=yes.
+case " ${DOCKER_ARGS:-} " in *SYS_ADMIN* | *"--cap-add ALL "* | *"--cap-add=ALL "* | *" --privileged "* | *"--pid host "* | *"--pid=host "* | *docker.sock*)
+  if [ "${GIVE_JOBS_THE_HOST:-}" != yes ]; then
+    users=$(docker info 2>/dev/null) || users=
+    case " ${DOCKER_ARGS:-} $users" in
+      *"rootless: true"*) ;;
+      *"--userns host "* | *"--userns=host "*) users= ;;
+      *) users=$(grep -E '^ +userns$' <<<"$users") || users= ;;
+    esac
+    if [ -z "$users" ]; then
+      echo "DOCKER_ARGS has a word that gives a job this host, as a job's root is the host's root in this Docker, so no job starts. Such words are CAP_SYS_ADMIN, every capability, --privileged, the host's processes and Docker's socket. A job's own containers take a Docker that remaps users or a rootless Podman pool, as testpilot help setup shows. To keep this pool as it is, for repositories whose every job you trust, set GIVE_JOBS_THE_HOST=yes, with which any job can read and change everything on this host" >&2
+      exit 1
+    fi
+  fi ;;
+esac
 
 # Each slot has cores of its own, if there are enough.
 cpus=${CPUS:-4}
