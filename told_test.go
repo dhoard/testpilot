@@ -319,6 +319,35 @@ func TestPoolAsksLittleOfAServiceThatFails(t *testing.T) {
 	}
 }
 
+// A GitLab token without read_api may not read the job, so the service
+// tells nothing. The machine prints what its runner said, Failed for a
+// canceled job too, and that is not believed. So the record has no result,
+// and the backend reads no Failed in TESTPILOT_RESULT, so KEEP_FAILED keeps
+// no machine, on every backend, as each reads that file.
+func TestPoolWithAServiceThatMayNotTell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in machine is a shell script")
+	}
+	defer func(p time.Duration) { toldPause = p }(toldPause)
+	toldPause = 10 * time.Millisecond
+	for _, said := range []string{"Failed", "Succeeded"} {
+		dir := t.TempDir()
+		seen := filepath.Join(dir, "seen")
+		svc := &tellingService{fails: true}
+		cfg := testConfig(writeScript(t, `echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=240"; echo "Running job: acme/api"
+			echo "::testpilot:: ENDED"; read -r result; echo "Job completed with result: ${result:-`+said+`}"; sleep 0.2; cat "$TESTPILOT_RESULT" > `+seen, ""))
+		cfg.LogDir = dir
+		if err := once(t, newPoolTelling(cfg, svc), "srv-a.linux-0-abc", 0); err != nil {
+			t.Fatal(err)
+		}
+		file, _ := os.ReadFile(seen)
+		runs, _ := recentRuns(dir, 1)
+		if len(runs) != 1 || runs[0].Result != "" || strings.TrimSpace(string(file)) != "" {
+			t.Errorf("a job whose runner said %s: the backend read %q, and the record is %+v", said, file, runs)
+		}
+	}
+}
+
 // newPoolTelling makes a pool that has asked its service whether it tells,
 // as run does when a pool starts.
 func newPoolTelling(cfg config, svc service) *pool {
