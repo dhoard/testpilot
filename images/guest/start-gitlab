@@ -44,22 +44,77 @@ case ${1:-} in
   *) say "start-gitlab takes the word docker or none, not $1"; exit 1 ;;
 esac
 
+# The job's own Podman gives its containers a network of slirp4netns's, which
+# is 10.0.2.0/24 unless it is told another. On a host whose own network that
+# is, or part of it, the job's containers could reach nothing there, not this
+# machine by its address and no resolver or server beside it. So ownnet
+# prints the first of four networks that holds none of this machine's
+# routes and resolvers, by its first three numbers, and that one is used.
+ownnet() {
+  local net a b c n d m dest mask word addr busy _
+  for net in 10.0.2 10.153.84 172.30.84 192.168.184; do
+    IFS=. read -r a b c <<<"$net"
+    n=$(((a << 24) | (b << 16) | (c << 8))) busy=
+    # The kernel writes each route's network and mask as eight hex digits,
+    # the last number first. The default route has no mask and is no network.
+    while read -r _ dest _ _ _ _ _ mask _; do
+      if [[ $dest =~ ^[0-9A-Fa-f]{8}$ && $mask =~ ^[0-9A-Fa-f]{8}$ ]]; then
+        d=$((16#${dest:6:2}${dest:4:2}${dest:2:2}${dest:0:2})) m=$((16#${mask:6:2}${mask:4:2}${mask:2:2}${mask:0:2}))
+        if [ "$m" != 0 ] && { [ $((n & m)) = "$d" ] || [ $((d & 0xffffff00)) = "$n" ]; }; then busy=yes; fi
+      fi
+    done < <(cat "${TESTPILOT_ROUTES:-/proc/net/route}" 2>/dev/null)
+    while read -r word addr _; do
+      if [ "$word" = nameserver ] && [ "${addr%.*}" = "$net" ]; then busy=yes; fi
+    done < <(cat "${TESTPILOT_RESOLVERS:-/etc/resolv.conf}" 2>/dev/null)
+    [ -n "$busy" ] || break
+  done
+  # Where all four are taken, the first is as good as any.
+  [ -z "$busy" ] || net=10.0.2
+  echo "$net"
+}
+
 # A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
 # the job's cache for its project alone, as S3 does. The keys are not read.
 # Shared leaves the runner's own token out of the names, as each runner is
-# new. A job's containers reach the address through Docker's bridge.
-cache=
+# new. A job's containers reach the address through Docker's bridge, or
+# through the network of the job's own Podman, and where there is neither
+# the machine takes no job, as it would run without.
+# In a container the cache is a socket, which socat serves at the address a
+# machine has.
+cache= socket=
 for word in $key; do
-  case $word in cache=http://127.0.0.1:[0-9]*) cache=${word#cache=http://} ;; esac
+  case $word in
+    cache=http://127.0.0.1:[0-9]*) cache=${word#cache=http://} ;;
+    cache=unix:/*) socket=${word#cache=unix:} ;;
+  esac
 done
-if [ -n "$cache" ] && [ "$executor" = docker ]; then
-  bridge=$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
+if [ -n "$socket" ]; then
+  command -v socat >/dev/null || { say "CACHE needs socat in the image, which images/linux/service.Dockerfile installs"; exit 1; }
+  socat TCP-LISTEN:47111,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$socket" </dev/null >/dev/null 2>&1 &
+  cache=127.0.0.1:47111
+fi
+# With Podman the job's containers reach the cache at the second address of
+# their own network, which slirp4netns gives to this machine's 127.0.0.1
+# once it is allowed to. No address of the host is asked for, so none can be
+# in the way.
+net= options=
+if [ "$engine" = podman ]; then
+  net=$(ownnet)
+  options="\"cidr=$net.0/24\""
+  if [ -n "$cache" ]; then
+    options="$options, \"allow_host_loopback=true\""
+    cache=$net.2:${cache#*:}
+  fi
+fi
+if [ -n "$cache" ] && [ "$engine" = docker ]; then
+  # An image may have no ip at all, and says the same.
+  bridge=$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1) || bridge=
   if [ -n "$bridge" ] && sudo sysctl -qw net.ipv4.conf.docker0.route_localnet=1 &&
     sudo iptables -t nat -I PREROUTING -i docker0 -d "$bridge" -p tcp --dport "${cache#*:}" -j DNAT --to-destination "$cache"; then
     cache=$bridge:${cache#*:}
   else
-    say "The job's containers cannot reach its cache, so it has none"
-    cache=
+    say "With CACHE, start-gitlab docker needs Docker's bridge docker0, through which the job's containers reach the cache, so it takes no job"
+    exit 1
   fi
 fi
 
@@ -88,6 +143,8 @@ esac >> config.toml
 # Podman has no service of its own in a container, so this starts one for
 # the job, at a socket that only the runner's user can reach.
 if [ "$engine" = podman ]; then
+  printf '[engine]\nnetwork_cmd_options = [%s]\n' "$options" > containers.conf
+  export CONTAINERS_CONF_OVERRIDE=$PWD/containers.conf
   podman system service --time=0 "unix://$PWD/podman.sock" >/dev/null 2>&1 &
   for _ in $(seq 100); do [ -S podman.sock ] || sleep 0.1; done
   [ -S podman.sock ] || { say "start-gitlab docker could not start Podman's service"; exit 1; }

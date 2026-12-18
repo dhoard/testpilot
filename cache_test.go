@@ -21,6 +21,9 @@ import (
 func cacheClient(m *cacheMachine) *http.Client {
 	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if m.socket == "" {
+				return (&net.Dialer{}).DialContext(ctx, "tcp", m.addr)
+			}
 			return (&net.Dialer{}).DialContext(ctx, "unix", m.socket)
 		},
 	}}
@@ -43,9 +46,6 @@ func cacheCall(t *testing.T, m *cacheMachine, method, path, body string, header 
 }
 
 func testCache(t *testing.T, most int64) *cache {
-	if runtime.GOOS == "windows" {
-		t.Skip("the machines' sockets are Unix sockets")
-	}
 	c, err := openCache(t.TempDir(), most, "https://gitlab.example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -214,6 +214,15 @@ func TestCacheService(t *testing.T) {
 	if _, _, err := load(map[string]string{"CACHE": dir, "POOL": "linux"}); err == nil || !strings.Contains(err.Error(), "GitHub keeps its own cache") {
 		t.Errorf("a GitHub pool with CACHE gave %v", err)
 	}
+	// A backend that gives a machine no cache is refused, so that no job
+	// runs without it.
+	own := writeScript(t, "exit 0", "")
+	for backend, refused := range map[string]bool{own: true, "backends/docker.sh": false, "backends/qemu.sh": false} {
+		_, _, err := load(map[string]string{"CACHE": dir, "POOL": "linux", "SERVICE": "services/gitlab.sh", "BACKEND": backend})
+		if got := err != nil && strings.Contains(err.Error(), "CACHE works with the backends"); got != refused {
+			t.Errorf("CACHE with %s gave %v", backend, err)
+		}
+	}
 }
 
 // A pool with CACHE gives each machine its cache through the backend, for
@@ -244,6 +253,35 @@ func TestPoolCache(t *testing.T) {
 	}
 }
 
+// A machine's socket is in a folder of the pool's alone, and anyone that
+// has the socket may use it, as a container's user is not the pool's. On
+// Windows it is a port of 127.0.0.1, which Windows' own ssh forwards.
+func TestCacheAddress(t *testing.T) {
+	defer func(was bool) { cacheTCP = was }(cacheTCP)
+	for _, tcp := range []bool{false, true} {
+		if !tcp && runtime.GOOS == "windows" {
+			continue
+		}
+		cacheTCP = tcp
+		c := testCache(t, 1<<20)
+		m := machine(t, c, 0, "acme/api", true)
+		if tcp {
+			if host, _, err := net.SplitHostPort(m.addr); err != nil || host != "127.0.0.1" || m.socket != "" {
+				t.Errorf("on Windows the machine's cache is at %q", m.addr)
+			}
+		} else {
+			dir, _ := os.Stat(c.sockets)
+			sock, _ := os.Stat(m.socket)
+			if m.addr != m.socket || dir.Mode().Perm() != 0o700 || sock.Mode().Perm() != 0o666 {
+				t.Errorf("the socket %s is %v in a folder of %v", m.addr, sock.Mode(), dir.Mode())
+			}
+		}
+		if status, _ := cacheCall(t, m, "PUT", "/testpilot/project/7/k", "kept"); status != 200 {
+			t.Errorf("with tcp %v a put gave %d", tcp, status)
+		}
+	}
+}
+
 // guest_run forwards the machine's cache, and names it at the end of the
 // line it gives the guest, only with CACHE.
 func TestGuestRunCache(t *testing.T) {
@@ -253,7 +291,7 @@ func TestGuestRunCache(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\nhead -n 1 >> "+dir+"/said\necho \"ssh $*\" >> "+dir+"/said\n"), 0o755)
 	for socket, want := range map[string][]string{
-		"/run/x/0.sock": {"k cache=http://127.0.0.1:47111", " -R 127.0.0.1:47111:/run/x/0.sock "},
+		"/run/x/0.sock": {"k cache=http://127.0.0.1:47111", " -o ExitOnForwardFailure=yes -R 127.0.0.1:47111:/run/x/0.sock "},
 		"":              {"k", " BatchMode=yes -p 22 "},
 	} {
 		os.Remove(dir + "/said")
@@ -280,7 +318,12 @@ func TestGuestCacheConfig(t *testing.T) {
 	bin := t.TempDir()
 	os.WriteFile(filepath.Join(bin, "gitlab-runner"), []byte("#!/bin/sh\ncat config.toml\n"), 0o755)
 	os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\necho \"$@\"; cat config.yml 2>/dev/null\n"), 0o755)
+	// Only the socat that serves the cache is noted. A machine without Docker
+	// also starts one that answers for Docker, as start-forgejo says.
+	os.WriteFile(filepath.Join(bin, "socat"), []byte("#!/bin/sh\ncase $1 in TCP-LISTEN:*) echo \"$@\" > \"$BIN/socat-$$\" ;; esac\n"), 0o755)
 	for _, c := range []struct{ script, key, want, not string }{
+		{"start-gitlab", "7 tok https://g.example.com cache=unix:/run/testpilot/cache.sock", `ServerAddress = "127.0.0.1:47111"`, "unix:"},
+		{"start-forgejo", "7 u-u tok https://f.example.com self-hosted cache=unix:/run/testpilot/cache.sock", `external_server: "http://127.0.0.1:47111/"`, "unix:"},
 		{"start-gitlab", "7 tok https://g.example.com cache=http://127.0.0.1:47111", `ServerAddress = "127.0.0.1:47111"`, ""},
 		{"start-gitlab", "7 tok https://g.example.com cache=http://evil.example.com:80", "", "runners.cache"},
 		{"start-gitlab", "7 tok https://g.example.com", "", "runners.cache"},
@@ -288,10 +331,101 @@ func TestGuestCacheConfig(t *testing.T) {
 		{"start-forgejo", "7 u-u tok https://f.example.com self-hosted", "", "--config"},
 	} {
 		cmd := exec.Command("bash", filepath.Join(here, c.script))
-		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "TESTPILOT_KEY="+c.key)
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin, "TESTPILOT_KEY="+c.key)
 		out, _ := cmd.CombinedOutput()
 		if c.want != "" && !strings.Contains(string(out), c.want) || c.not != "" && strings.Contains(string(out), c.not) {
 			t.Errorf("for %q the runner was given\n%s", c.key, out)
 		}
+		// socat serves the container's socket, at the machine's address.
+		var said []byte
+		for i := 0; i < 100 && strings.Contains(c.key, "unix:") && !strings.HasSuffix(string(said), "\n"); i++ {
+			if served, _ := filepath.Glob(filepath.Join(bin, "socat-*")); len(served) == 1 {
+				said, _ = os.ReadFile(served[0])
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		served, _ := filepath.Glob(filepath.Join(bin, "socat-*"))
+		for _, f := range served {
+			os.Remove(f)
+		}
+		if strings.Contains(c.key, "unix:") != (string(said) == "TCP-LISTEN:47111,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/run/testpilot/cache.sock\n") {
+			t.Errorf("for %q socat was given %q", c.key, said)
+		}
 	}
+}
+
+// With the word docker, GitLab's Docker executor keeps the cache from the
+// job's containers, which reach the machine's own address on Docker's
+// bridge, so that address is passed on to the cache. Where there is no
+// bridge, the machine takes no job, which would run without,
+// and says so, also where it has no ip to look with.
+func TestGuestCacheDocker(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	for _, c := range []struct {
+		name, bridge string
+		want         []string
+		asked        string
+	}{
+		{"docker", "4: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0", []string{`executor = "docker"`, "[runners.docker]", "privileged = true", "[runners.cache]", `ServerAddress = "172.17.0.1:47111"`},
+			"sysctl -qw net.ipv4.conf.docker0.route_localnet=1\niptables -t nat -I PREROUTING -i docker0 -d 172.17.0.1 -p tcp --dport 47111 -j DNAT --to-destination 127.0.0.1:47111\n"},
+		{"no bridge", "", []string{"With CACHE, start-gitlab docker needs Docker's bridge docker0"}, ""},
+		// The image of images/linux/podman.Dockerfile has no ip, and the
+		// machine ended there with 127 and no word.
+		{"no ip", "'; exit 127; echo '", []string{"With CACHE, start-gitlab docker needs Docker's bridge docker0"}, ""},
+	} {
+		bin := t.TempDir()
+		for name, text := range map[string]string{
+			"gitlab-runner": "cat config.toml",
+			"docker":        "exit 0",
+			"ip":            "echo '" + c.bridge + "'",
+			"sudo":          `echo "$*" >> "$BIN/asked"`,
+		} {
+			os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+text+"\n"), 0o755)
+		}
+		onLinux(bin)
+		cmd := exec.Command("bash", filepath.Join(here, "start-gitlab"), "docker")
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin,
+			"TESTPILOT_KEY=7 tok https://g.example.com cache=http://127.0.0.1:47111")
+		out, _ := cmd.CombinedOutput()
+		asked, _ := os.ReadFile(filepath.Join(bin, "asked"))
+		if inOrder(string(out), c.want...) != "" || string(asked) != c.asked || c.asked == "" && strings.Contains(string(out), "[[runners]]") {
+			t.Errorf("%s: sudo was asked %q, and the runner was given\n%s", c.name, asked, out)
+		}
+	}
+}
+
+// A temporary folder whose path is too long for a socket would leave every
+// machine without its cache, so a pool with CACHE does not start there, and
+// says what to change. It leaves no folder behind.
+func TestCacheSocketPath(t *testing.T) {
+	if cacheTCP {
+		t.Skip("a machine's cache is a port here")
+	}
+	long := filepath.Join(t.TempDir(), strings.Repeat("a", 60), strings.Repeat("b", 60))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", long)
+	c, err := openCache(t.TempDir(), 1<<20, "https://gitlab.com")
+	if err == nil || !strings.Contains(err.Error(), "Give the pool a shorter TMPDIR") || !strings.Contains(err.Error(), long) {
+		c.close()
+		t.Fatalf("a long temporary folder gave %v", err)
+	}
+	if left, _ := os.ReadDir(long); len(left) != 0 {
+		t.Errorf("it left %v behind", left)
+	}
+	t.Setenv("TMPDIR", "")
+	c, err = openCache(t.TempDir(), 1<<20, "https://gitlab.com")
+	if err != nil {
+		t.Fatalf("a short temporary folder gave %v", err)
+	}
+	if m, err := c.open(0); err != nil {
+		t.Errorf("a machine's socket gave %v", err)
+	} else {
+		m.close()
+	}
+	c.close()
 }

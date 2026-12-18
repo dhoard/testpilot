@@ -174,6 +174,11 @@ func (e *env) config() config {
 		if cfg.Cache, _ = filepath.Abs(cfg.Cache); cfg.CacheSize < 1<<20 {
 			e.fail("CACHE_SIZE must be at least 1MB")
 		}
+		// A job must never run without the cache that the pool was given,
+		// so a backend that cannot give it is refused.
+		if cfg.Run != "" && !slices.Contains(cacheBackends, cfg.Backend) {
+			e.fail("CACHE works with the backends qemu.sh, tart.sh, docker.sh, podman.sh and hyperv.ps1, which give each machine its own, and not with %s", cfg.Backend)
+		}
 	}
 	if cfg.LogDir == "off" {
 		cfg.LogDir = ""
@@ -182,6 +187,9 @@ func (e *env) config() config {
 	}
 	return cfg
 }
+
+// cacheBackends give each machine the cache of TESTPILOT_CACHE.
+var cacheBackends = []string{"qemu.sh", "tart.sh", "docker.sh", "podman.sh", "hyperv.ps1"}
 
 // hostName is the name that starts each of this host's runners' names.
 func hostName() string {

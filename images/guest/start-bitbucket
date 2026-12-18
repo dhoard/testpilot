@@ -40,21 +40,51 @@ work=$(mktemp -d)
 # on no disk, and it is given the same week to finish its step. Docker must
 # answer first, and asking wakes one that systemd starts when it is asked.
 # The image is the one that was tried, for x64 and ARM, by its sum.
-# sig sends the runner a signal, or does the same to its container. Docker
-# signals no container that is paused, so that one goes on first. And the
+# sig sends the runner a signal, or does the same to its container. And the
 # container's first process is a shell that passes no signal on, so one that
 # the runner should hear goes to its java.
-box=
+box= untold=
 image=docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:8.0.0@sha256:c69c58b2826a2ebbf98a9d470aa39cae47066f0d1465bf8f4ad7fdb14e031dc6
 sig() {
   if [ -z "$box" ]; then kill "-$1" "$java"; return; fi
   case $1 in
-    STOP) docker pause "$box" ;;
-    CONT) docker unpause "$box" 2>/dev/null ;;
-    KILL) docker kill "$box" ;;
-    *) docker unpause "$box" 2>/dev/null
-      docker exec "$box" sh -c 'for p in /proc/[0-9]*; do read -r c <"$p/comm" && [ "$c" = java ] && kill "-$0" "${p#/proc/}"; done' "$1" ;;
-  esac >/dev/null
+    STOP) docker pause "$box" >/dev/null ;;
+    CONT) docker unpause "$box" >/dev/null 2>&1 ;;
+    KILL) docker kill "$box" >/dev/null ;;
+    *) tell "$1" && return
+      # Docker runs nothing in a container that is paused, so this one goes
+      # on first, and runs free until it hears.
+      [ -n "$untold" ] || say "start-bitbucket could not tell the runner while it was halted, so it let it go on first"
+      untold=yes
+      docker unpause "$box" >/dev/null 2>&1
+      docker exec "$box" sh -c 'for p in /proc/[0-9]*; do read -r c <"$p/comm" && [ "$c" = java ] && kill "-$0" "${p#/proc/}"; done' "$1" >/dev/null ;;
+  esac
+}
+# tell sends the runner's java a signal from this machine itself, so that a
+# paused container hears it as the first thing when it goes on, as a halted
+# java on the machine does. A paused container is frozen, and its processes
+# "will not run until the cgroup will be explicitly unfrozen" (the kernel's
+# cgroup v2 page, cgroup.freeze), so the signal waits for them. The java is
+# looked for among the container's own processes, its first one and those
+# under it in its cgroup, and not by name alone, as a step's own container
+# may run a java too. It is signalled plainly where this user may, as with
+# rootless Docker, and by sudo where not.
+tell() {
+  local first group p c found= seen=0
+  first=$(docker inspect -f '{{.State.Pid}}' "$box" 2>/dev/null) || return 1
+  [[ $first =~ ^[1-9][0-9]*$ ]] && [ -r "/proc/$first/cgroup" ] || return 1
+  group=$(<"/proc/$first/cgroup")
+  local queue=("$first")
+  while [ ${#queue[@]} -gt 0 ] && [ "$seen" -lt 256 ]; do
+    p=${queue[0]} queue=("${queue[@]:1}") seen=$((seen + 1))
+    [ "$(cat "/proc/$p/cgroup" 2>/dev/null)" = "$group" ] || continue
+    if [ "$(cat "/proc/$p/comm" 2>/dev/null)" = java ]; then
+      kill "-$1" "$p" 2>/dev/null || sudo -n kill "-$1" "$p" 2>/dev/null || return 1
+      found=yes
+    fi
+    for c in $(cat /proc/"$p"/task/*/children 2>/dev/null); do queue+=("$c"); done
+  done
+  [ -n "$found" ]
 }
 case ${1:-} in
   '') ;;

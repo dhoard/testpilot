@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,6 +79,17 @@ func openCache(dir string, most int64, service string) (*cache, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A socket's path may be about a hundred characters. In a longer
+	// temporary folder no machine would get its cache, and its job would
+	// run without, so the pool says so before it starts.
+	if !cacheTCP {
+		l, err := net.Listen("unix", filepath.Join(sockets, "9999-abcdef.sock"))
+		if err != nil {
+			os.RemoveAll(sockets)
+			return nil, fmt.Errorf("CACHE needs a socket for each machine in %s, whose path is too long for one. Give the pool a shorter TMPDIR", filepath.Dir(sockets))
+		}
+		l.Close()
+	}
 	c := &cache{dir: dir, most: most, sockets: sockets, locks: map[string]*sync.Mutex{}}
 	go c.sweep(time.Now().Add(-cacheUnused))
 	return c, nil
@@ -107,7 +119,8 @@ func (c *cache) sweep(before time.Time) {
 // project is known.
 type cacheMachine struct {
 	c       *cache
-	socket  string
+	socket  string // the socket, or none
+	addr    string // what the backend forwards
 	srv     *http.Server
 	known   chan struct{} // closed once bind has been called
 	once    sync.Once
@@ -115,13 +128,34 @@ type cacheMachine struct {
 	trusted bool   // the job is of the project's own branches
 }
 
+// cacheTCP gives each machine a port of this host's 127.0.0.1 in place of
+// a socket, as Windows' own ssh forwards no socket. Only this host reaches
+// that address, and no machine of Hyper-V does.
+var cacheTCP = runtime.GOOS == "windows"
+
 // open starts the socket of one machine of a slot.
 func (c *cache) open(slot int) (*cacheMachine, error) {
 	m := &cacheMachine{c: c, known: make(chan struct{})}
-	m.socket = filepath.Join(c.sockets, fmt.Sprintf("%d-%s.sock", slot, strings.ToLower(rand.Text()[:6])))
-	l, err := net.Listen("unix", m.socket)
-	if err != nil {
-		return nil, err
+	var l net.Listener
+	var err error
+	if cacheTCP {
+		if l, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			return nil, err
+		}
+		m.addr = l.Addr().String()
+	} else {
+		m.socket = filepath.Join(c.sockets, fmt.Sprintf("%d-%s.sock", slot, strings.ToLower(rand.Text()[:6])))
+		if l, err = net.Listen("unix", m.socket); err != nil {
+			return nil, err
+		}
+		// The folder is ours alone. The socket is for anyone that has it,
+		// as a container's user is not ours, and rootless Podman's is
+		// another of the host's.
+		if err = os.Chmod(m.socket, 0o666); err != nil {
+			l.Close()
+			return nil, err
+		}
+		m.addr = m.socket
 	}
 	m.srv = &http.Server{Handler: m, ReadHeaderTimeout: 10 * time.Second}
 	go m.srv.Serve(l)
@@ -132,7 +166,9 @@ func (c *cache) open(slot int) (*cacheMachine, error) {
 func (m *cacheMachine) close() {
 	if m != nil {
 		m.srv.Close()
-		os.Remove(m.socket)
+		if m.socket != "" {
+			os.Remove(m.socket)
+		}
 		m.bind("", false)
 	}
 }
@@ -532,5 +568,5 @@ func (p *pool) cacheFor(slot int) (*cacheMachine, []string) {
 		slog.Warn("this machine gets no cache", "err", err)
 		return nil, nil
 	}
-	return m, []string{"TESTPILOT_CACHE=" + m.socket}
+	return m, []string{"TESTPILOT_CACHE=" + m.addr}
 }

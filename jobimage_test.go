@@ -40,13 +40,21 @@ func TestGitLabDockerWord(t *testing.T) {
 	// The script finds only the tools it needs and the stand-ins, so that a
 	// Docker or Podman of this computer is not taken for the image's.
 	tools := t.TempDir()
-	for _, name := range []string{"bash", "sh", "cat", "cut", "ls", "mktemp", "pwd", "python3", "sed", "seq", "sleep", "uname"} {
+	for _, name := range []string{"bash", "sh", "cat", "cut", "ls", "pwd", "python3", "sed", "seq", "sleep"} {
 		if path, err := exec.LookPath(name); err == nil {
 			os.Symlink(path, filepath.Join(tools, name))
 		} else if name == "python3" {
 			t.Skip("the stand-in for Podman needs python3")
 		}
 	}
+	onLinux(tools)
+	// The machine's folder is found in TMPDIR, where macOS's mktemp puts
+	// nothing that is not named in full.
+	mktemp, err := exec.LookPath("mktemp")
+	if err != nil {
+		t.Skip("there is no mktemp")
+	}
+	os.WriteFile(filepath.Join(tools, "mktemp"), []byte("#!/bin/sh\nexec "+mktemp+" -d \"$TMPDIR/tmp.XXXXXXXX\"\n"), 0o755)
 	for _, c := range []struct {
 		name   string
 		words  []string
@@ -121,14 +129,18 @@ case $1 in
     exec java from-docker "-Dbitbucket.pipelines.runner.directory.working=$NOTES/work" ;;
 esac
 [ "$1" != exec ] || note="exec $2 ${!#}"
+[ "$1" != inspect ] || note="inspect ${!#}"
 echo "$note" >>"$NOTES/asked"
 pid=$(cat "$NOTES/pid")
 case $1 in
+  inspect) echo "$pid" ;;
   pause) kill -STOP "$pid" && touch "$NOTES/paused" ;;
   unpause) [ -e "$NOTES/paused" ] || { echo "the container is not paused" >&2; exit 1; }
     rm "$NOTES/paused"; kill -CONT "$pid" ;;
   kill) kill -KILL "$pid" ;;
   exec) [ ! -e "$NOTES/paused" ] || { echo "the container is paused" >&2; exit 1; }
+    # On a busy machine docker exec takes a while.
+    [ ! -e "$NOTES/slow" ] || sleep 2
     kill "-${!#}" "$pid" ;;
 esac
 `
@@ -141,13 +153,27 @@ func dockerGuest(t *testing.T, play, key string, words ...string) (out string, e
 	}
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
-	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
+	// The container's java is named java, as start-bitbucket finds it so.
+	java := fakeJava
+	if bash, err := exec.LookPath("bash"); err == nil {
+		java = strings.Replace(java, "#!/usr/bin/env bash", "#!"+bash, 1)
+	}
+	os.WriteFile(filepath.Join(home, "java"), []byte(java), 0o700)
 	os.WriteFile(filepath.Join(home, "docker"), []byte(guestDocker), 0o700)
-	if play == "broken" {
+	onLinux(home)
+	var env []string
+	switch play {
+	case "broken":
 		os.WriteFile(filepath.Join(home, "broken"), nil, 0o600)
+	case "eager":
+		// A runner that goes on a moment after it is let go, as the real one
+		// does, on a machine whose docker exec is slow.
+		os.WriteFile(filepath.Join(home, "slow"), nil, 0o600)
+		env = append(env, "PAUSES=6")
 	}
 	cmd := exec.CommandContext(t.Context(), "bash", append([]string{"images/guest/start-bitbucket"}, words...)...)
 	cmd.Env = []string{"HOME=" + home, "SHELL=" + os.Getenv("SHELL"), "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
+	cmd.Env = append(cmd.Env, env...)
 	ownGroup(cmd)
 	t.Cleanup(func() {
 		killGroup(cmd)
@@ -185,7 +211,14 @@ func TestStartBitbucketDocker(t *testing.T) {
 		}
 		at += i
 	}
-	want := "version\n" + run + "\npause testpilot-runner\nunpause testpilot-runner\nexec testpilot-runner TERM\nunpause testpilot-runner"
+	// The runner is told from the machine while its container is paused,
+	// where the machine shows its processes, and goes on only then.
+	told := "inspect testpilot-runner"
+	want := "version\n" + run + "\npause testpilot-runner\n" + told + "\nunpause testpilot-runner"
+	if _, err := os.Stat("/proc/self/cgroup"); err != nil {
+		told = "exec testpilot-runner TERM"
+		want = "version\n" + run + "\npause testpilot-runner\ninspect testpilot-runner\nunpause testpilot-runner\n" + told + "\nunpause testpilot-runner"
+	}
 	if got := noted("asked"); err != nil || got != want {
 		t.Errorf("it gave %v, and Docker was asked\n%s\nwant\n%s", err, got, want)
 	}
@@ -204,8 +237,16 @@ func TestStartBitbucketDocker(t *testing.T) {
 		t.Errorf("a workspace's runner gave %v, and Docker was asked\n%s\n%s", err, noted("asked"), out)
 	}
 	// A step that was over before it began is told to stop as it is.
-	if out, err, noted := dockerGuest(t, "skipped", key, "docker"); err != nil || !strings.HasSuffix(noted("asked"), "\nexec testpilot-runner TERM") || strings.Contains(noted("asked"), "\npause ") {
+	if out, err, noted := dockerGuest(t, "skipped", key, "docker"); err != nil || !strings.HasSuffix(noted("asked"), "\n"+told) || strings.Contains(noted("asked"), "\npause ") {
 		t.Errorf("a step that was skipped gave %v, and Docker was asked\n%s\n%s", err, noted("asked"), out)
+	}
+	// A runner that goes on at once when it is let go, where docker exec is
+	// slow, is told before it is let go, and takes no step of another.
+	if _, err := os.Stat("/proc/self/cgroup"); err == nil {
+		out, err, noted := dockerGuest(t, "eager", key, "docker")
+		if err != nil || strings.Count(out, "Executing step.") != 1 || noted("told") != "Updating step progress to PARSING_TEST_RESULTS." {
+			t.Errorf("a runner let go before it was told gave %v, and was told after %q\n%s", err, noted("told"), out)
+		}
 	}
 	// A runner that does not stop is ended with its container.
 	out, err, noted = dockerGuest(t, "deaf", key, "docker")

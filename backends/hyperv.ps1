@@ -182,6 +182,15 @@ try {
   # what the job prints, to know whether it failed. It takes it in pieces,
   # as a job could print a line that fills the memory, and passes it on as
   # it came.
+  # With CACHE, Testpilot gives the machine a cache of its own at
+  # TESTPILOT_CACHE, a port of this host's 127.0.0.1, as Windows' own ssh
+  # forwards no socket. The guest finds it at port 47111 of its 127.0.0.1,
+  # which the line names, as qemu.sh does.
+  $line = $env:TESTPILOT_KEY
+  if ($env:TESTPILOT_CACHE) {
+    $ssh += '-o', 'ExitOnForwardFailure=yes', '-R', "127.0.0.1:47111:$env:TESTPILOT_CACHE"
+    $line += ' cache=http://127.0.0.1:47111'
+  }
   $p = New-Object Diagnostics.Process
   $p.StartInfo.FileName = $sshExe
   $p.StartInfo.Arguments = (@($ssh) + "$user@$ip" + $guestCmd | ForEach-Object { argument $_ }) -join ' '
@@ -191,7 +200,7 @@ try {
   [void]$p.Start()
   $give = $p.StandardInput
   # A guest command that has ended takes no input, which is no fault here.
-  try { $give.Write($env:TESTPILOT_KEY + [Environment]::NewLine); $give.Flush() } catch { }
+  try { $give.Write($line + [Environment]::NewLine); $give.Flush() } catch { }
   $passing = [Console]::OpenStandardInput().CopyToAsync($give.BaseStream)
   $script:given = $false
   # pass ends the guest's input once ours has ended.

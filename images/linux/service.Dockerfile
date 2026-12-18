@@ -11,7 +11,7 @@ ARG SERVICE
 # Git writes files much faster with a worker for each core.
 RUN test -n "$SERVICE" || { echo 'give --build-arg SERVICE=gitlab, forgejo or bitbucket' >&2; exit 1; } \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq sudo tar unzip zip xz-utils zstd \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq socat sudo tar unzip zip xz-utils zstd \
  && git config --system checkout.workers 0 \
  && useradd -m -s /bin/bash runner \
  && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
@@ -19,6 +19,8 @@ RUN test -n "$SERVICE" || { echo 'give --build-arg SERVICE=gitlab, forgejo or bi
 COPY guest/fetch.sh guest/setup-${SERVICE}.sh /tmp/setup/
 COPY guest/start-${SERVICE} /usr/local/bin/
 RUN ln -s "start-$SERVICE" /usr/local/bin/start-service
+# socat serves the cache of CACHE, as backends/docker.sh asks of the image.
+LABEL testpilot.cache=socket
 
 USER runner
 WORKDIR /home/runner
