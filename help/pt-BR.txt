@@ -1265,7 +1265,7 @@ máquinas partem, ou baixe-o na mesma etapa.
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
     export PATH=$PATH:$PWD/testpilot-linux-amd64
 
-== f75ddec7 agents
+== 80fdab51 agents
 Agentes e pessoas podem testar o próprio trabalho antes do push. O
 testpilot try copia a pasta em que você está para uma máquina nova,
 executa um comando lá e apaga a máquina.
@@ -1305,7 +1305,7 @@ Vários ao mesmo tempo
 
 Com o docker.sh, os agentes podem testar ao mesmo tempo tantas coisas
 quanto couberem no host. Com o qemu.sh, cada pool testa uma coisa por
-vez. O hyperv.ps1 não suporta o testpilot try.
+vez.
 
 Qualquer sistema
 
@@ -1325,17 +1325,20 @@ precisa executar o pool.
 
 Segurança
 
-O comando vê os arquivos que você envia e nada mais seu. Com o
-docker.sh, ele tem a mesma rede que os jobs do pool.
+O comando vê os arquivos que você envia e nada mais seu. Com o docker.sh
+e o hyperv.ps1, ele tem a mesma rede que os jobs do pool.
 
 Com o qemu.sh no Linux, o firewall reconhece uma máquina pelo usuário
 que a iniciou. Então ele só mantém o comando fora do host e da sua rede
 local quando o próprio usuário do Testpilot o executa, e só depois que
 um pool iniciou e carregou o firewall.
 
-O agente em si é executado fora da máquina, como o usuário que o iniciou.
-Qualquer pessoa que possa usar o Docker controla o host inteiro, então
-prefira o Docker rootless ou o qemu.sh.
+Com o hyperv.ps1, cada máquina tem regras próprias que mantêm o comando
+fora do host e da sua rede local, seja quem for que o execute.
+
+O agente em si é executado fora da máquina, como o usuário que o
+iniciou. Qualquer pessoa que possa usar o Docker controla o host
+inteiro, então prefira o Docker rootless ou o qemu.sh.
 
 == 17fd9c6c badge
 Mostre que os seus testes são executados no Testpilot. As duas formas

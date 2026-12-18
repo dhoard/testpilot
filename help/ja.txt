@@ -1242,10 +1242,10 @@ Vitest、Jest、Playwrightは名前をパターンとして読みます。Jest�
     curl -fsSL https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-linux-amd64.tar.gz | tar xz
     export PATH=$PATH:$PWD/testpilot-linux-amd64
 
-== f75ddec7 agents
-エージェントも人も、プッシュする前に自分の作業をテストできます。
-testpilot try は、今いるフォルダを新しいマシンにコピーし、
-そこでコマンドを実行して、マシンを削除します。
+== 80fdab51 agents
+エージェントも人も、プッシュする前に自分の作業をテストできます。testpilot
+try は、今いるフォルダを新しいマシンにコピーし、そこでコマンドを実行して、マ
+シンを削除します。
 
 先に testpilot help setup のとおり、Testpilotをインストールしてイメージを
 作ってください。GitHubへの接続は省略できます。
@@ -1253,42 +1253,40 @@ testpilot try は、今いるフォルダを新しいマシンにコピーし、
     testpilot try pools/linux.env make test
 
 コマンドと同じ終了コードで終了します。git が無視するファイルはコピーされず、
-お使いのフォルダは変更されません。かかってよい最長の時間は
-JOB_TIMEOUT です。
+お使いのフォルダは変更されません。かかってよい最長の時間は JOB_TIMEOUT で
+す。
 
-プールのファイルのあとの語は、ssh と同じく、マシンのシェルへの1行になり
-ます。中身をそのまま渡すには、行全体を引用符で囲みます。
+プールファイルのあとの語は、ssh と同じく、マシンのシェルに渡す1行になりま
+す。中身をそのまま渡すには、行全体を引用符で囲みます。
 
     testpilot try pools/linux.env 'make test && make lint'
 
 失敗したとき
 
-失敗がTestpilot自身によるものなら、125で終了して理由を表示します。
-空きメモリのないホスト、起動しないマシン、git の管理下にないフォルダ、
-JOB_TIMEOUT を超えたコマンドなどです。コマンド自身が125で終了した場合も、
-同じに見えます。そうするコマンドは少なく、timeout や docker
-run のようにそうするものでも、何もテストされなかったことを意味します。
+失敗がTestpilot自身によるものなら、125で終了して理由を表示します。空きメモリ
+のないホスト、起動しないマシン、git の管理下にないフォルダ、JOB_TIMEOUT を超
+えたコマンドなどです。コマンド自身が125で終了した場合も、同じに見えます。そ
+うするコマンドは少なく、timeout や docker run のようにそうするものも、何もテ
+ストされなかったことを意味します。
 
 エージェントに伝える
 
-エージェントが指示を探す場所、たとえばAGENTS.mdに、次を書きます。
+AGENTS.md など、エージェントが指示を探す場所に次を書きます。
 
     Before you push, run testpilot try pools/linux.env make test. An
     exit status of 125 means the test could not run, not that it failed.
 
 同時に多数
 
-docker.sh では、エージェントはホストに余裕がある限り、いくつでも同時に試せ
-ます。qemu.sh では、各プールが一度に試せるのは1つです。hyperv.ps1 は
-testpilot try に対応していません。
+docker.sh では、エージェントはホストに余裕がある限り、いくつでも同時に試せま
+す。qemu.sh では、各プールが一度に試せるのは1つです。
 
 どんなシステムでも
 
 testpilot try は、SSHで接続できるシステムなら、FreeBSDのようにGitHubにラン
-ナーがないものでも使えます。qcow2 ディスクにインストールし、
-ご自身のキーを受け入れる runner という名前のユーザーを作ります。
-シャットダウンして、そのためのプールファイルを書きます。プールを動かす必要は
-ありません。
+ナーがないものでも使えます。qcow2 ディスクにインストールし、ご自身のキーを受
+け入れる runner という名前のユーザーを作ります。シャットダウンして、そのため
+のプールファイルを書きます。プールを動かす必要はありません。
 
     POOL=freebsd
     LABELS=freebsd
@@ -1301,16 +1299,18 @@ testpilot try は、SSHで接続できるシステムなら、FreeBSDのよう�
 安全に使う
 
 コマンドから見えるのは送ったファイルだけで、それ以外のものは見えません。
-docker.sh では、プールのジョブと同じネットワークを使います。
+docker.sh と hyperv.ps1 では、プールのジョブと同じネットワークを使います。
 
 Linuxの qemu.sh では、ファイアウォールはマシンを起動したユーザーでマシンを見
 分けます。そのため、コマンドをホストとローカルネットワークから遠ざけるのは、
 Testpilot専用のユーザーが実行した場合だけで、それもプールが起動してファイア
 ウォールを読み込んだあとに限ります。
 
-エージェント自身は、起動した人として、マシンの外で動きます。
-Dockerを使える人はホスト全体を操作できるので、ルートレスDockerか
-qemu.sh を選んでください。
+hyperv.ps1 では、各マシンが独自のルールを持ち、誰が実行してもコマンドをホス
+トとローカルネットワークから遠ざけます。
+
+エージェント自身は、起動した人として、マシンの外で動きます。Dockerを使える人
+はホスト全体を操作できるので、ルートレスDockerか qemu.sh を選んでください。
 
 == 17fd9c6c badge
 テストがTestpilotで動いていることを示せます。どちらもGitHub用で、
