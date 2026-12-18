@@ -8,14 +8,15 @@ ARG IMAGE
 FROM ${IMAGE}
 
 # The runner's user gets every other user of the pool's container for its
-# own containers, which is 65,535 of them, as a job's image may use any up to
-# that, such as nogroup.
+# own containers, as a job's image may use any up to nogroup, which is
+# 65,534. The pool's container has 65,536 users, numbered from 0, so the last
+# range ends at 65,535.
 USER root
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends podman fuse-overlayfs slirp4netns uidmap netavark aardvark-dns iptables \
  && rm -rf /var/lib/apt/lists/* \
  && u=$(id -u runner) \
- && printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65536 - u))" | tee /etc/subuid > /etc/subgid
+ && printf 'runner:1:%s\nrunner:%s:%s\n' "$((u - 1))" "$((u + 1))" "$((65535 - u))" | tee /etc/subuid > /etc/subgid
 USER runner
 # The start script takes this word as GUEST_CMD gives it in a virtual machine.
 CMD ["docker"]

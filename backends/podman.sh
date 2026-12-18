@@ -12,6 +12,10 @@ if [ "${0##*/}" = docker ]; then
   case "${1:-} $#" in
     "images 6") set -- images "$2" "$3" --filter "reference=$6" "$4" "$5" ;;
     commit*) set -- commit -q "${@:2}" ;;
+    # A container's root is none of this host's users, and the runtime needs
+    # a folder for its mounts that he can pass through. A pool's own TMPDIR
+    # is in its user's home, which he cannot.
+    run*) export TMPDIR=/tmp ;;
   esac
   exec podman "$@"
 fi
@@ -53,17 +57,40 @@ done
 # commands.
 refused() {
   local said
-  said=$(LC_ALL=C timeout 1 bash -c 'echo >"/dev/udp/$1/9"' _ "$1" 2>&1) || true
+  said=$(LC_ALL=C timeout 1 bash -c 'echo >"/dev/udp/$1/9"' _ "$1" 2>&1 </dev/null) || true
   case $said in *"not permitted"*) ;; *) return 1 ;; esac
 }
-if [ -z "${1:-}" ] && [ "${FIREWALL:-}" != own ]; then
+guarded() {
+  local here lan=169.254.169.254
   here=$(ip -o addr show scope global 2>/dev/null | sed -n 's/.* inet6\{0,1\} \([^ /]*\).*/\1/p' | head -n 1) || true
-  local=169.254.169.254
-  if ! refused "${here:-127.0.0.1}" || { ! refused "$local" && ip -o route get "$local" >/dev/null 2>&1; }; then
+  refused "${here:-127.0.0.1}" || return
+  refused "$lan" || ! ip -o route get "$lan" >/dev/null 2>&1
+}
+if [ -z "${1:-}" ] && [ "${FIREWALL:-}" != own ]; then
+  if ! guarded; then
     echo "the firewall of deploy/testpilot.nft is not loaded for $(id -un), so jobs could reach this host or the local network. It loads when systemctl starts the pool, and sudo nft -f /opt/testpilot/testpilot.nft loads it now. Set FIREWALL=own if you guard the network otherwise" >&2
     exit 1
   fi
+  # Rules that are flushed while a job runs would leave it unguarded to its
+  # end. So this looks again every five seconds for as long as docker.sh
+  # runs, which takes this process's number, and removes the job's container
+  # when the rules are gone. tail ends when that process does. Standard
+  # input is the pool's word to the machine, and is not for this to hold.
+  ( while timeout 5 tail --pid=$$ -s 0.2 -f /dev/null; [ $? = 124 ]; do
+      guarded && continue
+      echo "the firewall of deploy/testpilot.nft was unloaded while this job ran, so the job is stopped. sudo nft -f /opt/testpilot/testpilot.nft loads it again" >&2
+      podman rm -f "$TESTPILOT_NAME" >/dev/null 2>&1
+      break
+    done ) </dev/null >/dev/null &
 fi
+
+# A job's root is the pool's own user on this host, who holds the pool's keys
+# and Podman's storage, unless its container has users of its own. With
+# nomap its root is the first of the user's subordinate ids, who owns
+# nothing here. Podman copies an image once for it, which takes some seconds
+# for each new image. A person's own --userns in DOCKER_ARGS comes later and
+# wins.
+export DOCKER_ARGS="--userns=nomap ${DOCKER_ARGS:-}"
 
 # docker.sh finds this script as docker, by a link in the user's runtime
 # folder, which lasts while the user's systemd runs.

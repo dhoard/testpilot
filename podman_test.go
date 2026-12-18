@@ -15,7 +15,9 @@ import (
 // info answers with FAKE_INFO, and run prints FAKE_SAYS. The host's address
 // is 10.0.0.2. A packet to an address in FAKE_REFUSED is refused as the
 // firewall refuses it, one to an address in FAKE_UNROUTED has no route, and
-// any other leaves. FAKE_SLOW keeps a send from ending in time.
+// any other leaves. FAKE_SLOW keeps a send from ending in time. Once the
+// file FAKE_FLUSHED is there, nothing is refused any more. A run lasts
+// FAKE_RUNS seconds. The wait between two looks is the real one.
 func fakePodman(t *testing.T) (bin, calls string) {
 	bin = t.TempDir()
 	calls = filepath.Join(bin, "calls")
@@ -24,7 +26,7 @@ echo "$*" >> "`+calls+`"
 case $1 in
   info) echo "$FAKE_INFO" ;;
   image) echo sha256:0123 ;;
-  run) printf '%s\n' "${FAKE_SAYS:-}" ;;
+  run) echo "with TMPDIR=$TMPDIR" >> "`+calls+`"; printf '%s\n' "${FAKE_SAYS:-}"; sleep "${FAKE_RUNS:-0}" ;;
 esac
 `), 0o755)
 	os.WriteFile(filepath.Join(bin, "ip"), []byte(`#!/bin/sh
@@ -38,6 +40,8 @@ esac
 	os.WriteFile(filepath.Join(bin, "timeout"), []byte(`#!/bin/sh
 for to; do :; done
 [ -z "$FAKE_SLOW" ] || exit 124
+case $1 in 5) exec /usr/bin/timeout "$@" ;; esac
+[ ! -e "$FAKE_FLUSHED" ] || FAKE_REFUSED=
 case " $FAKE_REFUSED " in *" $to "*) echo "_: line 1: echo: write error: Operation not permitted" >&2; exit 1 ;; esac
 case " $FAKE_UNROUTED " in *" $to "*) echo "_: connect: Network is unreachable" >&2; exit 1 ;; esac
 `), 0o755)
@@ -58,7 +62,7 @@ func TestPodmanBackend(t *testing.T) {
 		cmd.Env = append(append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "XDG_RUNTIME_DIR="+t.TempDir(),
 			"IMAGE=testpilot/runner-linux", "POOL=linux", "TESTPILOT_NAME=srv-a.linux-0-abc", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k",
 			"CPUS=1", "MEMORY_MB=512", "FAKE_INFO="+all, "FAKE_SAYS=Job test completed with result: Succeeded",
-			"FAKE_REFUSED="+refused, "FAKE_UNROUTED=", "FAKE_SLOW="), env...)
+			"FAKE_REFUSED="+refused, "FAKE_UNROUTED=", "FAKE_SLOW=", "FAKE_FLUSHED=", "FAKE_RUNS="), env...)
 		out, _ := cmd.CombinedOutput()
 		got, _ := os.ReadFile(calls)
 		return string(out), string(got), cmd.ProcessState.ExitCode()
@@ -72,6 +76,23 @@ func TestPodmanBackend(t *testing.T) {
 	}
 	if _, calls, _ := run(true, []string{"NETWORK=testpilot"}); !strings.Contains(calls, " --network testpilot ") {
 		t.Errorf("NETWORK was not kept, in\n%s", calls)
+	}
+
+	// A job's root is none of this host's own users, unless a person says
+	// otherwise, whose word comes last.
+	if !strings.Contains(calls, " -e TESTPILOT_KEY --userns=nomap testpilot/runner-linux\n") {
+		t.Errorf("a job has no users of its own, in\n%s", calls)
+	}
+	if _, calls, _ := run(true, []string{"DOCKER_ARGS=--userns=keep-id --cap-add SYS_ADMIN"}); !strings.Contains(calls, " --userns=nomap --userns=keep-id --cap-add SYS_ADMIN testpilot/runner-linux\n") {
+		t.Errorf("a person's own DOCKER_ARGS do not come last, in\n%s", calls)
+	}
+	if _, calls, _ := run(true, nil, "try", "true"); !strings.Contains(calls, " --userns=nomap --entrypoint sh testpilot/runner-linux -c true\n") {
+		t.Errorf("testpilot try has no users of its own, in\n%s", calls)
+	}
+	// Such a root cannot pass through the pool user's home, where a pool's
+	// TMPDIR is, so the container is started with one that he can.
+	if _, calls, _ := run(true, []string{"TMPDIR=" + t.TempDir()}); !strings.Contains(calls, "\nwith TMPDIR=/tmp\n") {
+		t.Errorf("the container was started with the pool's own TMPDIR, in\n%s", calls)
 	}
 
 	// A failed job is kept as docker.sh keeps it, in the words Podman takes.
@@ -122,6 +143,18 @@ func TestPodmanBackend(t *testing.T) {
 			t.Errorf("with %v a job ended with %d and said %q, after\n%s", env, rc, out, calls)
 		}
 	}
+	// Rules that are flushed while a job runs end the job, and a job whose
+	// rules stay is left alone.
+	flushed := filepath.Join(t.TempDir(), "flushed")
+	time.AfterFunc(time.Second, func() { os.WriteFile(flushed, nil, 0o644) })
+	out, calls, _ = run(true, []string{"FAKE_FLUSHED=" + flushed, "FAKE_RUNS=8"})
+	if !strings.Contains(out, "was unloaded while this job ran") || !strings.Contains(calls, "\nrm -f srv-a.linux-0-abc\n") {
+		t.Errorf("with its rules flushed a job said %q, after\n%s", out, calls)
+	}
+	if out, calls, rc := run(true, []string{"FAKE_RUNS=6"}); rc != 0 || strings.Contains(out, "unloaded") || strings.Count(calls, "rm -f") != 1 {
+		t.Errorf("a guarded job ended with %d and said %q, after\n%s", rc, out, calls)
+	}
+
 	// A host with no route out is guarded if it refuses its own address,
 	// as nothing it sends can reach the local network.
 	if out, _, rc := run(true, []string{"FAKE_REFUSED=10.0.0.2", "FAKE_UNROUTED=169.254.169.254"}); rc != 0 {
