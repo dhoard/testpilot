@@ -1263,10 +1263,11 @@ seinen Ordner.
     grep -r "went wrong" logs/2026-12-*
     tar -czf 2026-12-09.tar.gz logs/2026-12-09
 
-== 3a37ac7f security
+== 78aa2c4b security
 Jeder Job bekommt eine eigene Maschine, die gelöscht wird, wenn der Job
 endet, außer KEEP_FAILED bewahrt sie auf. Nichts geht auf den nächsten
-Job über.
+Job über. Ein Job ist root auf seiner virtuellen Maschine, also gibt ihm
+Docker im Image nicht mehr, und seine Container bleiben in der Maschine.
 
 Deine Geheimnisse bleiben bei Testpilot. Ein Job sieht nur seinen
 eigenen Runner-Schlüssel, der einmal funktioniert. Auf GitLab und
@@ -1279,10 +1280,64 @@ ferngehalten werden, hängt vom Host ab.
 
     Linux     eine Firewall wird mit jedem Pool geladen. Sie hält auch
               Container voneinander fern.
-    Mac       --net-softnet in TART_ARGS hält Maschinen vom lokalen Netz
-              und voneinander fern.
-    Windows   gib den Maschinen einen eigenen Switch und sperre ihn in
-              der Windows-Firewall für das lokale Netz.
+    Mac       --net-softnet in TART_ARGS hält die Maschinen von tart.sh
+              vom lokalen Netz und voneinander fern.
+              testpilot-fence.sh hält die von qemu.sh vom lokalen Netz,
+              vom Mac selbst und voneinander fern.
+    Windows   hyperv.ps1 gibt jeder Maschine Regeln in Hyper-V, die sie
+              vom lokalen Netz und von den anderen fernhalten.
+
+Ein Podman-Pool, dessen Jobs eigene Container starten, wie testpilot
+help services zeigt, gibt dem Container jedes Jobs mehr. Sein root darf
+in den eigenen Namespaces des Containers mounten und dessen Hostnamen
+setzen, und er hat /dev/fuse und /dev/net/tun. Der Kernel verweigert ihm
+weiterhin Arbeitsspeicher, Geräte, Uhr und Einstellungen dieses Hosts,
+und Firewall und Limits gelten für alles, was ein Job startet. Der Preis
+dafür ist, dass mehr vom Kernel für einen solchen Container offen ist,
+geschützt allein durch die Prüfungen des Kernels selbst.
+
+Die Firewall von Linux, testpilot-fence.sh und hyperv.ps1 richten sich
+nach der Adresse. Jede verwirft, was ein Job an diesen Host schickt, und
+an private und link-lokale Adressen, wo Clouds ihre Metadaten halten.
+
+Auf einem Mac hält pf eine abgeschottete QEMU-Maschine vom lokalen Netz
+fern, und Apples Sandbox hält sie vom Mac fern, auf 127.0.0.1 und auf
+jeder anderen Adresse, die der Mac hat. Eine solche Maschine hat nur
+IPv4 und kann nicht pingen. Bevor eine startet, probiert Testpilot die
+Abschottung auf dem Weg aus, den die Maschine nehmen wird, und startet
+keine, wenn etwas durchkommt. Die Dateien von QEMU werden nicht
+verändert, also braucht ein Update von QEMU nichts. Bis du
+testpilot-fence.sh ausführst, erreicht ein Job in einer QEMU-Maschine
+jeden Dienst, der auf deinem Mac lauscht, und dein lokales Netz. Einen
+Dienst auf dem Mac, den Jobs brauchen, bekommen sie über GUEST_SSH_ARGS,
+wie testpilot help services zeigt.
+
+Die Firewall von Linux verwirft auch, was ein Job an Nachbarn dieses
+Hosts mit öffentlichen Adressen schickt, also an die Netze seiner
+eigenen IPv4-Adressen, gelesen beim Start eines Pools, und an seine
+eigenen IPv6-Links. Sie verwirft alles, was ein Job an eine
+Multicast-Gruppe oder als Broadcast schickt, sodass kein Gerät in der
+Nähe das mDNS, SSDP oder eine andere Suche eines Jobs hört. Eine Gruppe,
+über die du QEMU-Gäste verbindest, nennst du in einer Zeile, wie
+testpilot help services zeigt.
+
+Unter Linux gehen die Anfragen eines Jobs auf Port 53 an die Resolver,
+die die Programme des Hosts selbst fragen, und ins Internet. Die
+Firewall lernt diese, während sie gefragt werden, und der Dienst des
+Pools fragt einmal beim Start. Bis einer auf Port 53 gefragt wurde, wie
+auf einem Host, der nur per DNS over TLS auflöst, geht die Anfrage eines
+Jobs an jede Adresse.
+
+testpilot-fence.sh lässt DNS zu den Resolvern des Macs durch, die es
+jede Minute liest, und hyperv.ps1 zu jeder Adresse. Ein Resolver auf dem
+Mac selbst lässt Port 53 des Macs für Jobs offen. Ein Nachbar mit
+öffentlicher Adresse sieht für beide wie das Internet aus. hyperv.ps1
+verwirft Multicast nicht.
+
+Mit Rootless Podman wird die Firewall beim Start jedes Jobs und alle
+paar Sekunden während seines Laufs geprüft. Mit Docker und virtuellen
+Maschinen wird ein Job, der läuft, während die Regeln entladen sind,
+nicht aufgehalten.
 
 Private Repositorys sind am sichersten. Bei einem öffentlichen kann
 jeder einen Pull Request mit Code zum Ausführen öffnen. Geh die zwei
@@ -1290,7 +1345,12 @@ Schritte unter Öffentliche Repositorys in testpilot help setup durch und
 lies den Code, bevor du einen Lauf freigibst.
 
 Wer in der Gruppe docker ist, kontrolliert den ganzen Host. Rootless
-Docker vermeidet das.
+Docker vermeidet das, und ebenso Rootless Podman in testpilot help
+setup. Dort ist der root eines Jobs keiner der Benutzer dieses Hosts,
+also ist ein Job, der aus seinem Container ausbricht, weder root noch
+der Benutzer testpilot und hält keinen Schlüssel des Pools. Die Jobs
+eines Hosts sind draußen derselbe Benutzer, also könnte einer noch einen
+anderen Job erreichen.
 
 == 2221a36d split
 Eine langsame Testsuite ist auf mehreren Maschinen zugleich schneller.

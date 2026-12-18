@@ -1226,10 +1226,12 @@ su carpeta.
     grep -r "went wrong" logs/2026-12-*
     tar -czf 2026-12-09.tar.gz logs/2026-12-09
 
-== 3a37ac7f security
+== 78aa2c4b security
 Cada tarea recibe una máquina propia, que se elimina cuando la tarea
 termina, salvo que KEEP_FAILED la conserve. Nada pasa a la tarea
-siguiente.
+siguiente. Una tarea es root en su máquina virtual, así que Docker en la
+imagen no le da nada más, y sus contenedores se quedan dentro de la
+máquina.
 
 Tus secretos se quedan con Testpilot. Una tarea solo ve su propia clave
 de runner, que sirve una vez. En GitLab y Bitbucket una clave sirve más
@@ -1242,10 +1244,67 @@ local depende del anfitrión.
 
     Linux     se carga un firewall con cada pool. También separa los
               contenedores entre sí.
-    Mac       --net-softnet en TART_ARGS mantiene las máquinas fuera de
-              la red local y separadas entre sí.
-    Windows   dales a las máquinas un switch propio, y bloquéale la red
-              local en Windows Firewall.
+    Mac       --net-softnet en TART_ARGS mantiene las máquinas de
+              tart.sh fuera de la red local y separadas entre sí.
+              testpilot-fence.sh mantiene las de qemu.sh fuera de ella,
+              fuera de la propia Mac y separadas entre sí.
+    Windows   hyperv.ps1 le da a cada máquina reglas en Hyper-V que la
+              mantienen fuera de la red local y separada de las demás.
+
+Un pool de Podman cuyas tareas ejecutan contenedores propios, como
+muestra testpilot help services, le da más al contenedor de cada tarea.
+Su root puede montar sistemas de archivos en los namespaces del propio
+contenedor y fijar su hostname, y tiene /dev/fuse y /dev/net/tun. El
+kernel le sigue negando la memoria, los dispositivos, el reloj y los
+ajustes de este anfitrión, y el firewall y los límites valen para todo
+lo que una tarea inicia. El precio es que una parte mayor del kernel
+queda abierta a ese contenedor, protegida solo por los controles del
+propio kernel.
+
+El firewall de Linux, testpilot-fence.sh y hyperv.ps1 funcionan por
+dirección. Cada uno descarta lo que una tarea envía a este anfitrión, y
+a direcciones privadas y link-local, donde las nubes guardan sus
+metadatos.
+
+En una Mac, pf mantiene una máquina QEMU cercada fuera de la red local,
+y el sandbox de Apple la mantiene fuera de la Mac, en 127.0.0.1 y en
+todas las demás direcciones que tiene la Mac. Una máquina así solo tiene
+IPv4 y no puede hacer ping. Antes de que arranque cada una, Testpilot
+prueba la cerca por el mismo camino que usará la máquina, y no arranca
+ninguna si algo pasa. Los archivos propios de QEMU no cambian, así que
+una actualización de QEMU no pide nada. Hasta que ejecutes
+testpilot-fence.sh, una tarea en una máquina QEMU llega a todos los
+servicios que escuchan en tu Mac, y a tu red local. Un servicio de la
+Mac que las tareas necesitan se les da con GUEST_SSH_ARGS, como muestra
+testpilot help services.
+
+El firewall de Linux también descarta lo que una tarea envía a los
+vecinos de este anfitrión con direcciones públicas, que son las redes de
+sus propias direcciones IPv4, leídas cuando arranca un pool, y sus
+propios enlaces IPv6. Descarta todo lo que una tarea envía a un grupo
+multicast o por broadcast, así que ningún dispositivo cercano oye el
+mDNS, el SSDP ni otro descubrimiento de una tarea. Un grupo por el que
+unes máquinas QEMU entre sí se indica con una línea, como muestra
+testpilot help services.
+
+En Linux, las consultas de una tarea al puerto 53 pasan a los
+resolutores que consultan los propios programas del anfitrión, y a
+internet. El firewall los aprende a medida que se consultan, y el
+servicio del pool consulta una vez al arrancar. Hasta que se haya
+consultado alguno en el puerto 53, como en un anfitrión que solo
+resuelve por DNS over TLS, la consulta de una tarea pasa a cualquier
+dirección.
+
+testpilot-fence.sh deja pasar el DNS a los resolutores propios de la
+Mac, que lee cada minuto, y hyperv.ps1 a cualquier dirección. Un
+resolutor en la propia Mac deja el puerto 53 de la Mac abierto a las
+tareas. Para los dos, un vecino con dirección pública parece internet.
+hyperv.ps1 no descarta multicast.
+
+Con Podman sin root, el firewall se revisa cuando arranca cada tarea y
+cada pocos segundos mientras se ejecuta. Con Docker y las máquinas
+virtuales, una tarea que se ejecuta mientras las reglas están
+descargadas no se frena.
 
 Los repositorios privados son los más seguros. En uno público,
 cualquiera puede abrir un pull request con código para ejecutar. Sigue
@@ -1253,7 +1312,12 @@ los dos pasos de Repositorios públicos en testpilot help setup, y lee el
 código antes de aprobar una ejecución.
 
 Quien esté en el grupo docker controla todo el anfitrión. Docker sin
-root lo evita.
+root lo evita, y también Podman sin root de testpilot help setup. Ahí el
+root de una tarea no es ninguno de los usuarios de este anfitrión, así
+que una tarea que escapa de su contenedor no es root ni el usuario
+testpilot, y no tiene ninguna clave del pool. Las tareas de un anfitrión
+son el mismo usuario por fuera, así que una todavía podría llegar a otra
+tarea.
 
 == 2221a36d split
 Una suite de tests lenta va más rápido en varias máquinas a la vez.
