@@ -480,3 +480,26 @@ func TestSplitInWindowsShells(t *testing.T) {
 		}
 	}
 }
+
+// The help's example for Bitbucket counts the parts from 1.
+func TestSplitBitbucketExample(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the example is for bash")
+	}
+	b, _ := os.ReadFile("help/split.txt")
+	_, after, _ := strings.Cut(string(b), "testpilot split $((BITBUCKET")
+	arg, _, _ := strings.Cut("$((BITBUCKET"+after, " go test")
+	var got []string
+	for step := range 4 {
+		cmd := exec.Command("bash", "-c", "echo "+arg)
+		cmd.Env = append(os.Environ(), "BITBUCKET_PARALLEL_STEP="+fmt.Sprint(step), "BITBUCKET_PARALLEL_STEP_COUNT=4")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, strings.TrimSpace(string(out)))
+	}
+	if strings.Join(got, " ") != "1/4 2/4 3/4 4/4" {
+		t.Errorf("the example %q gives %q", arg, got)
+	}
+}

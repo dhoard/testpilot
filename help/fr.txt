@@ -1848,7 +1848,7 @@ sort de son conteneur n'est ni root ni l'utilisateur testpilot, et ne
 détient aucune clé du pool. Les jobs d'un hôte sont le même utilisateur
 à l'extérieur, donc un job pourrait encore en atteindre un autre.
 
-== 2221a36d split
+== 1d78ae1a split
 Une suite de tests lente va plus vite sur plusieurs machines à la fois.
 testpilot split donne à chaque machine sa part des tests, pour que
 toutes finissent à peu près en même temps.
@@ -1875,11 +1875,26 @@ Les noms vont à la fin, ou là où vous écrivez {}. Sans commande, ils
 sont affichés.
 
 Dans PowerShell, écrivez '{}' avec ses guillemets. Si des noms ont des
-lettres comme é, utilisez pwsh, car l'ancien Windows PowerShell les perd.
+lettres comme é, utilisez pwsh, car l'ancien Windows PowerShell les
+perd.
 
-GitLab compte les parts pour vous, avec parallel: 4 dans le job.
+Le workflow ci-dessus marche de même sur Forgejo et Codeberg. GitLab
+compte les parts pour vous, avec parallel: 4 dans le job.
 
     go list ./... | testpilot split $CI_NODE_INDEX/$CI_NODE_TOTAL go test
+
+Sur Bitbucket, donnez la même étape quatre fois sous parallel.
+Bitbucket compte les parts à partir de 0, donc ajoutez 1.
+
+    - parallel:
+        steps:
+          - step: &part
+              runs-on: [self.hosted, linux.shell]
+              script:
+                - go list ./... | testpilot split $((BITBUCKET_PARALLEL_STEP + 1))/$BITBUCKET_PARALLEL_STEP_COUNT go test
+          - step: *part
+          - step: *part
+          - step: *part
 
 Comment il sait ce qui est lent
 
@@ -1920,7 +1935,7 @@ crochets sont lancés.
 
 Un nouveau test ne demande rien. Il compte comme un test de durée
 habituelle jusqu'au prochain apprentissage. Un long test fixe la limite,
-car il ne peut pas être divisé.
+car il ne peut pas être réparti.
 
 L'avoir dans le job
 
