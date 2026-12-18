@@ -912,7 +912,7 @@ fallo, y su scale set en linux.scale-set. Con LOG_DIR=off, un pool
 terminado a la fuerza no recibe tareas hasta que GitHub suelta la
 conexión vieja, y desactivar el ajuste deja atrás el scale set.
 
-== 8abcd072 images
+== 009231b8 images
 Cada tarea empieza desde una copia de una imagen, así que la imagen
 nunca cambia. Vuelve a crearla más o menos cada mes, con --no-cache en
 Docker, porque GitHub deja de enviar tareas a los runners viejos.
@@ -939,10 +939,17 @@ En un anfitrión Linux, esto crea la imagen e inicia un pool que la usa.
 
     sudo apt-get install -y qemu-system-x86 qemu-utils
     sudo mkdir -p /var/lib/testpilot/images
-    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2
+    sudo images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/ubuntu.qcow2 images/guest/setup-docker.sh
     sudo chown testpilot /etc/testpilot/vm_key
     sudo cp deploy/pools/linux-vm.env /etc/testpilot/pools/
     sudo systemctl enable --now testpilot@linux-vm
+
+setup-docker.sh pone Docker en la imagen, para que funcionen el
+contenedor y los servicios de una tarea, y sus comandos docker. Agrega
+unos 300 MB a la imagen y unos segundos a la creación. Déjalo fuera para
+una imagen sin Docker. build-qemu.sh ejecuta, en orden, cada script que
+va después de la imagen, así que agrega images/guest/setup-tools.sh o el
+tuyo después de él.
 
 Para otra imagen, dale otro archivo a build-qemu.sh y pon ese archivo en
 IMAGE.
@@ -954,6 +961,22 @@ build-tart.sh crean la clave si no tienes una. Agrega tu propio script
 al final de cualquiera de los dos para instalar lo que necesitan las
 tareas, y ejecútalo de nuevo para volver a crear la imagen.
 
+Máquinas Linux en una Mac
+
+tart.sh también ejecuta máquinas Linux, que arrancan antes que macOS y
+no cuentan para las dos de Apple. Dale a build-tart.sh una imagen Linux
+de partida y los scripts de lo que necesitan las tareas, como a
+build-qemu.sh. Esto crea una para GitHub y GitLab y agrega un pool que
+la usa.
+
+    BASE=ghcr.io/cirruslabs/ubuntu:latest images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-linux images/guest/setup-gitlab.sh
+    cp deploy/pools/linux-tart.env /usr/local/etc/testpilot/pools/
+
+Para Forgejo, agrega images/guest/setup-forgejo.sh y pon GUEST_CMD como
+muestra testpilot help services. Las máquinas son ARM, como la Mac.
+Atlassian ofrece su runner Linux Shell solo para x86_64, así que envía
+los pasos Linux de Bitbucket a un pool en un anfitrión x64.
+
 Máquinas Windows
 
     1. Instala Windows en un disco qcow2, con los drivers de virtio
@@ -963,6 +986,9 @@ Máquinas Windows
        después de -PublicKey.
     3. Instala lo que necesitan tus tareas y apaga la máquina.
     4. Pon el archivo en IMAGE.
+
+Para GitLab o Bitbucket, ejecuta setup-gitlab.ps1 o setup-bitbucket.ps1
+después del paso 2, como muestra testpilot help services.
 
 Si todavía no tienes una clave, crea una.
 
