@@ -302,6 +302,10 @@ jobs:
           $long = peak 'ci-0-long' 1200000000
           "the longer line took $([int](($long - $short) / 1MB)) MB more"
           if ($long - $short -gt 150MB) { throw 'the backend held the line in memory' }
+          # The two kept disks go, so the steps after start from no machine.
+          Remove-Item C:\hv-logs\kept\ci\ci-0-short.*, C:\hv-logs\kept\ci\ci-0-long.*
+          if (Get-VM) { throw 'a machine was left behind' }
+          'removed the two kept disks, and no machine stands'
 
       - name: Keep a job to the internet
         shell: powershell
@@ -318,15 +322,20 @@ jobs:
             'this host reaches the metadata at 169.254.169.254'
           } catch { "this host does not reach the metadata at 169.254.169.254, $_" }
 
-          # Another job's machine, whose backend is killed so that it stays.
-          # It moves to 192.168.77.20 and serves on port 8000.
+          # Another job's machine, whose backend and its cleaner are killed so
+          # that it stays. It moves to 192.168.77.20 and serves on port 8000.
           $ssh = '-F', 'NUL', '-i', 'C:\hv\key', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=NUL', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', '-o', 'LogLevel=ERROR'
           $env:TESTPILOT_NAME = 'ci-2-other'
           $env:GUEST_CMD = 'sleep 600'
           $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow
           $deadline = (Get-Date).AddMinutes(5)
           do { Start-Sleep 3; '' | ssh @ssh runner@192.168.77.10 true 2>$null } until ($LASTEXITCODE -eq 0 -or (Get-Date) -gt $deadline)
+          Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object {
+            $_.CommandLine -match '-EncodedCommand (\S+)' -and [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) -match "Wait-Process -Id $($p.Id) "
+          } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
           taskkill /T /F /PID $p.Id | Out-Null
+          Start-Sleep 2
+          if (-not (Get-VM ci-2-other -ErrorAction SilentlyContinue)) { throw "the other job's machine did not stay" }
           '' | ssh @ssh runner@192.168.77.10 "nohup sh -c 'python3 -m http.server 8000 & sleep 1; sudo ip addr add 192.168.77.20/24 dev eth0; sudo ip addr del 192.168.77.10/24 dev eth0' >/dev/null 2>&1 &"
           Start-Sleep 5
           $served = '' | ssh @ssh runner@192.168.77.20 'curl -s -o /dev/null -w %{http_code} localhost:8000'
