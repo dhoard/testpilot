@@ -42,7 +42,7 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
     testpilot setup github my-org    GitHub 연결
     testpilot run file...            풀 시작
     testpilot try file command       전용 머신에서 명령 실행
-    testpilot split 2/4 command      테스트를 넷으로 나눈 한 부분 실행
+    testpilot split 2/4 command      테스트를 넷으로 나눈 한 파트 실행
     testpilot check file...          설정과 연결 확인
     testpilot check --boot file...   머신 하나도 부팅해 확인
     testpilot config [file...]       모든 설정 표시

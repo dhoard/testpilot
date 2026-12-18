@@ -14,9 +14,9 @@ O CI hospedado cobra por minuto. As suas próprias máquinas não têm essa
 conta, costumam ser mais rápidas e podem executar sistemas que ninguém
 aluga.
 
-Mas jobs que dividem uma máquina atrapalham uns aos outros. Um deixa
-arquivos para trás, e o próximo quebra. Por isso cada job ganha uma
-máquina nova, que é apagada depois.
+Mas jobs que compartilham uma máquina atrapalham uns aos outros. Um
+deixa arquivos para trás, e o próximo quebra. Por isso cada job ganha
+uma máquina nova, que é apagada depois.
 
 Como funciona
 
@@ -81,7 +81,7 @@ Os temas são
     labels     escolher quais jobs um pool recebe
     logs       ver o que foi executado
     security   como as suas máquinas ficam seguras
-    split      espalhar testes lentos por várias máquinas
+    split      dividir testes lentos entre várias máquinas
     agents     deixar agentes de IA testarem o próprio trabalho
     badge      mostrar os seus testes
     cloud      executar jobs na sua conta na nuvem, com o Testpilot Cloud

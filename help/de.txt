@@ -81,7 +81,7 @@ Die Themen sind
     labels     wählen, welche Jobs ein Pool bekommt
     logs       sehen, was gelaufen ist
     security   wie deine Maschinen sicher bleiben
-    split      langsame Tests auf mehrere Maschinen verteilen
+    split      langsame Tests auf mehrere Maschinen aufteilen
     agents     KI-Agenten ihre Arbeit testen lassen
     badge      deine Tests vorzeigen
     cloud      Jobs in deinem Cloud-Konto ausführen, mit Testpilot Cloud

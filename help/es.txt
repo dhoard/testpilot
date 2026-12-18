@@ -27,7 +27,7 @@ Cómo funciona
 
 Palabras útiles
 
-    job        tarea, el trabajo que hace tu CI, como ejecutar tus pruebas
+    job        tarea, el trabajo que hace tu CI, como ejecutar tus tests
     runner     el programa que hace una tarea
     machine    máquina, el contenedor o la máquina virtual de una tarea
     image      imagen, la plantilla de la que se copia cada máquina
@@ -81,9 +81,9 @@ Los temas son
     labels     elegir qué tareas recibe un pool
     logs       ver qué se ejecutó
     security   cómo se mantienen seguras tus máquinas
-    split      repartir tests lentos entre varias máquinas
+    split      dividir tests lentos entre varias máquinas
     agents     que los agentes de IA prueben su trabajo
-    badge      presumir tus pruebas
+    badge      presumir tus tests
     cloud      ejecutar tareas en tu cuenta en la nube, con Testpilot Cloud
     config     todos los ajustes
 
@@ -1982,7 +1982,7 @@ inició. Quien pueda usar Docker controla todo el anfitrión, así que
 prefiere Docker sin root o qemu.sh.
 
 == 17fd9c6c badge
-Muestra que tus pruebas se ejecutan en Testpilot. Las dos formas de
+Muestra que tus tests se ejecutan en Testpilot. Las dos formas de
 abajo son para GitHub, y solo cuentan las tareas que se ejecutaron en
 tus propios runners.
 
