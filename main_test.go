@@ -3373,7 +3373,13 @@ func TestGuestFetchRealCurl(t *testing.T) {
 	// curl 8.5 ends a 416 at the end of the part with 0, and the part, which
 	// is all the server has, is handed on. Older ones end it with an error,
 	// and the fetch then ends without the file.
-	if err == nil && out != "5000\n" || err != nil && (!strings.Contains(out, "\n0\n") && !strings.HasPrefix(out, "0\n") || len(whole) < 4) {
+	// A slow machine has fetch say how far it is meanwhile, on standard error,
+	// which is no part of what it hands on.
+	handed := out
+	if i := strings.LastIndex(strings.TrimSuffix(out, "\n"), "\n"); i >= 0 && strings.HasPrefix(out, "fetching ") {
+		handed = out[i+1:]
+	}
+	if err == nil && handed != "5000\n" || err != nil && (!strings.Contains(out, "\n0\n") && !strings.HasPrefix(out, "0\n") || len(whole) < 4) {
 		t.Errorf("a part that is whole gave %v, %q after %q", err, out, whole)
 	}
 	n = len(asked())
