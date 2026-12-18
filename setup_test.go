@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"html"
 	"io"
 	"net"
@@ -136,5 +137,29 @@ func TestSetupScript(t *testing.T) {
 	}
 	if _, err := os.Stat("host.env"); err == nil {
 		t.Error("host.env was written")
+	}
+}
+
+// A target may start with the address of a GitHub Enterprise Server, over
+// https and with nothing hidden in it.
+func TestEnterprise(t *testing.T) {
+	for target, want := range map[string]string{
+		"my-org":                                 " my-org false",
+		"acme/api":                               " acme/api false",
+		"https://GitHub.Example.com/my-org":      "https://github.example.com my-org true",
+		"https://ghe.example.com:8443/acme/api/": "https://ghe.example.com:8443 acme/api true",
+	} {
+		web, rest, ok, err := enterprise(target)
+		if got := fmt.Sprint(web, " ", rest, " ", ok); err != nil || got != want {
+			t.Errorf("%s gave %q and %v, want %q", target, got, err, want)
+		}
+	}
+	for _, target := range []string{"http://ghe.example.com/my-org", "https://me:pw@ghe.example.com/my-org", "https://ghe.example.com/my-org?x=1", "https:///my-org"} {
+		if _, err := setupGitHub(context.Background(), target, t.TempDir()); err == nil || !strings.Contains(err.Error(), "over https") {
+			t.Errorf("%s gave %v", target, err)
+		}
+	}
+	if _, err := setupGitHub(context.Background(), "https://ghe.example.com/a/b/c", t.TempDir()); err == nil || !strings.Contains(err.Error(), "owner/repo") {
+		t.Errorf("a path too long gave %v", err)
 	}
 }

@@ -287,6 +287,16 @@ func change(name string, args ...string) error {
 	return nil
 }
 
+// appPage is where a person deletes the App, on github.com or on the
+// Enterprise Server that GITHUB_URL names.
+func (g *GitHub) appPage(slug string) string {
+	page := g.site()
+	if owner, _, personal := strings.Cut(g.Target, "/"); !personal {
+		page += "/organizations/" + owner
+	}
+	return page + "/settings/apps/" + slug + "/advanced"
+}
+
 // uninstall takes the App off the target's account. It returns the page where
 // a person deletes the App itself, which GitHub's API cannot do.
 func (g *GitHub) uninstall(ctx context.Context) (string, error) {
@@ -300,11 +310,7 @@ func (g *GitHub) uninstall(ctx context.Context) (string, error) {
 	if _, err := g.do(ctx, "GET", "/app", "Bearer "+jwt, nil, &app); err != nil {
 		return "", err
 	}
-	page := "https://github.com"
-	if owner, _, personal := strings.Cut(g.Target, "/"); !personal {
-		page += "/organizations/" + owner
-	}
-	page += "/settings/apps/" + app.Slug + "/advanced"
+	page := g.appPage(app.Slug)
 	status, err := g.do(ctx, "DELETE", "/app/installations/"+url.PathEscape(g.InstallID), "Bearer "+jwt, nil, nil)
 	if status == http.StatusNotFound {
 		err = nil // it is already gone

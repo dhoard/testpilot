@@ -197,11 +197,11 @@ Removing home, 41G.
 Removing testpilot, 41G.
 
 GitHub still lists the App, which only a person can delete. Open
-  https://github.com/organizations/acme/settings/apps/testpilot-acme/advanced
+  FAKE/organizations/acme/settings/apps/testpilot-acme/advanced
 and press Delete GitHub App.
 Testpilot is removed.
 `
-	if out != want {
+	if want = strings.Replace(want, "FAKE", fake.url, 1); out != want {
 		t.Errorf("it said\n%s\nwant\n%s", out, want)
 	}
 	// What it looked for comes first, and then what it changed.
@@ -298,13 +298,29 @@ func TestRemoveCarriesOn(t *testing.T) {
 	}
 }
 
+// The App's page is on the server that GITHUB_URL names, for GitHub
+// Enterprise Server too.
+func TestAppPage(t *testing.T) {
+	for api, want := range map[string]string{
+		"https://api.github.com":         "https://github.com/organizations/acme/settings/apps/tp/advanced",
+		"https://ghe.example.com/api/v3": "https://ghe.example.com/organizations/acme/settings/apps/tp/advanced",
+	} {
+		if got := (&GitHub{API: api, Target: "acme"}).appPage("tp"); got != want {
+			t.Errorf("for %s it named %s, want %s", api, got, want)
+		}
+	}
+	if got := (&GitHub{API: "https://ghe.example.com/api/v3", Target: "acme/api"}).appPage("tp"); got != "https://ghe.example.com/settings/apps/tp/advanced" {
+		t.Errorf("for a personal account it named %s", got)
+	}
+}
+
 func TestRemoveFromGitHub(t *testing.T) {
 	// A personal account keeps its Apps in another place.
 	answer, _ := fakeHost(t)
 	fake := connect(t, "acme/api")
 	fake.deleted = []string{"/app/installations/42"} // by hand, earlier
 	out, err := answer("y\n")
-	if err != nil || !strings.Contains(out, "\n  https://github.com/settings/apps/testpilot-acme/advanced\n") {
+	if err != nil || !strings.Contains(out, "\n  "+fake.url+"/settings/apps/testpilot-acme/advanced\n") {
 		t.Errorf("got %v and\n%s", err, out)
 	}
 
