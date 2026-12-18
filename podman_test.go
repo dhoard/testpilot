@@ -177,6 +177,10 @@ func TestPodmanDropIn(t *testing.T) {
 			t.Errorf("deploy/podman.conf has %s", not)
 		}
 	}
+	help, _ := os.ReadFile("help/setup.txt")
+	if !strings.Contains(string(help), `sed "s/UID/$id/" deploy/podman.conf | sudo tee /etc/systemd/system/testpilot@podman.service.d/podman.conf`) {
+		t.Error("the help does not fill in the user's number")
+	}
 }
 
 // With a real Podman, set TESTPILOT_PODMAN=yes to try podman.sh. The user

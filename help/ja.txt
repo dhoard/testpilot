@@ -89,7 +89,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
 ん。誤りを見つけたら product@testpilot.ci までお知らせください。
 プログラムの一部のメッセージとブログの記事は英語のみです。
 
-== b84747dd setup
+== 411721d8 setup
 最初のジョブまでは、4つのステップです。
 
     1. Testpilotをダウンロードしてインストールします。
@@ -97,8 +97,8 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
     3. GitHubに接続します。
     4. プールを起動します。同じランナーの集まりです。
 
-別のGitサービスを使う場合は、ステップ1のあと testpilot help
-services をご覧ください。
+別のGitサービスを使う場合は、ステップ1のあと、testpilot help services のとお
+りにそのサービスに接続します。
 
 Linux
 
@@ -114,8 +114,10 @@ UbuntuまたはDebianで、Testpilotをダウンロードします。
     sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
-    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
-    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
+    sudo mkdir -p /opt/testpilot/backends /opt/testpilot/services /etc/testpilot/pools
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
 
 イメージを作り、それを使うプールを追加します。
@@ -133,6 +135,97 @@ UbuntuまたはDebianで、Testpilotをダウンロードします。
 
 ARMでは、ダウンロードの amd64 とプールの x64 を arm64 に置き換えます。
 
+ルートレスPodman
+
+LinuxのプールはDockerの代わりにPodman 4.9以降を使えます。そうすれば
+testpilot ユーザーを docker グループに入れる必要がありません。ホストには
+systemd と cgroup v2 が必要です。Linuxの手順に従いますが、docker.io の代わり
+に podman passt uidmap catatonit をインストールし、usermod の docker と
+docker のコマンドを省きます。そのあと、testpilot ユーザーに専用の systemd を
+用意し、プールに必要なものを渡します。
+
+    id=$(id -u testpilot)
+    sudo usermod --add-subuids 1000000-1065535 --add-subgids 1000000-1065535 testpilot
+    sudo mkdir -p /etc/systemd/system/user@$id.service.d /etc/systemd/system/testpilot@podman.service.d
+    sudo cp deploy/delegate.conf /etc/systemd/system/user@$id.service.d/
+    sed "s/UID/$id/" deploy/podman.conf | sudo tee /etc/systemd/system/testpilot@podman.service.d/podman.conf >/dev/null
+    sudo systemctl daemon-reload
+    sudo loginctl enable-linger testpilot
+
+イメージは testpilot ユーザーとして、そのユーザーのフォルダで作ります。その
+ユーザーのPodmanからは /home や /tmp が見えないことがあるためです。そのあと
+プールを追加します。
+
+    sudo cp -r images /var/lib/testpilot/
+    sudo chown -R testpilot /var/lib/testpilot/images
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker -t testpilot/runner-linux -f images/linux/Dockerfile images'
+    sudo cp deploy/pools/podman.env /etc/testpilot/pools/
+
+Linuxと同じくGitHubに接続し、testpilot@podman を起動します。別の名前のプール
+には、その名前のフォルダに podman.conf が必要です。
+
+ファイアウォールはDockerと同じくプールの起動時に読み込まれるので、
+testpilotcheck --boot の前にプールを起動してください。各ジョブには専用のネッ
+トワークが渡され、testpilot help security のとおり、ファイアウォールがその
+ネットワークをこのホスト、ローカルネットワーク、ほかのジョブから遠ざけます。
+ファイアウォールか制限が効かないときはジョブを起動せず、実行中にファイア
+ウォールが外されると数秒以内にジョブを止めます。どうすればよいかはログに出ま
+す。別の方法でジョブをネットワークから遠ざけている場合は、FIREWALL=own を設
+定します。
+
+ジョブのrootは、このホストのどのユーザーでもありません。そのためにPodmanは新
+しいイメージを一度コピーするので、ビルド後の最初のジョブは数秒遅れて始まりま
+す。
+
+ワークフローの container と services、ステップの docker コマンドは、ジョブの
+コンテナーの中にあるジョブ専用のPodmanで動きます。イメージにPodmanを入れ、
+プールのファイルに次の2行を書きます。最初の4つのオプションが何を許すかは
+testpilot help security で説明しています。最後の1つで、サービスが1024未満の
+ポートを使えるようになります。
+
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker --build-arg IMAGE=testpilot/runner-linux -t testpilot/runner-linux-podman -f images/linux/podman.Dockerfile images'
+
+    IMAGE=testpilot/runner-linux-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/* --sysctl net.ipv4.ip_unprivileged_port_start=0"
+
+そこでは、ジョブのコンテナーを特権コンテナーにはできません。この2行がない
+と、GitHubではそうしたジョブはすぐに失敗します。GitLabとForgejoで、イメージ
+やコンテナーを指定するジョブも同じです。ログには、ジョブがコンテナーを求めて
+いること、このマシンではそれを動かせないこと、動かせるプールの名前が出ます。
+testpilot help images のとおり、Dockerの入ったイメージを使う仮想マシンのプー
+ルでも、そうしたジョブを動かせます。GitLab、Forgejo、Bitbucketについては
+testpilot help services を見てください。
+
+Dockerプールのコンテナー
+
+Dockerのプールでは、ジョブのrootはこのホストのrootです。そのため、ジョブはそ
+こで自分のコンテナーを動かせず、docker.sh は上のオプションを指定したジョブを
+起動しません。Dockerがユーザーを割り当て直す場合は動かせます。
+/etc/docker/daemon.json に次の1行を書いてDockerを再起動すると、ホストのすべ
+てのコンテナーでそれがオンになります。
+
+    { "userns-remap": "default" }
+
+するとDockerには、それまでのイメージ、残したジョブ、ネットワークがなくなるの
+で、イメージを作り直し、ネットワーク testpilot も作り直します。ジョブのroot
+はホストの別のユーザーになるので、SHARE のフォルダはほかのユーザーが書き込め
+るようにする必要があり、どのコンテナーも特権コンテナーにはできません。Podman
+が使うseccompプロファイルのために golang-github-containers-common をインス
+トールし、Podmanを持つイメージを docker build で作り、プールのファイルに次の
+2行を書きます。
+
+    IMAGE=testpilot/runner-linux-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt systempaths=unconfined --security-opt apparmor=unconfined --security-opt seccomp=/usr/share/containers/seccomp.json --sysctl net.ipv4.ip_unprivileged_port_start=0"
+
+Dockerがユーザーを割り当て直さない場合、DOCKER_ARGS がCAP_SYS_ADMIN、すべて
+のケーパビリティ、--privileged、ホストのプロセス、Dockerのソケットのどれかで
+ジョブにホストを渡すなら、docker.sh はそのジョブを起動せず、プールのログにそ
+う出ます。どのジョブも信頼できるリポジトリのために、そうしたプールを残すに
+は、そのファイルにそう書きます。すると、どのジョブもホスト上のすべてを読み、
+変更できるようになります。
+
+    GIVE_JOBS_THE_HOST=yes
+
 Mac
 
 Apple siliconとHomebrewのあるMacで、Testpilotをダウンロードします。
@@ -148,7 +241,11 @@ Apple siliconとHomebrewのあるMacで、Testpilotをダウンロードしま�
     sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
     sudo install -m 755 testpilot /usr/local/bin/
-    cp -r backends services /usr/local/opt/testpilot/
+    mkdir -p /usr/local/opt/testpilot/backends /usr/local/opt/testpilot/services
+    install -m 755 backends/* /usr/local/opt/testpilot/backends/
+    install -m 755 services/* /usr/local/opt/testpilot/services/
+    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/
+    mkdir -p ~/Library/LaunchAgents
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
 イメージを作り、それを使うプールを追加します。イメージのダウンロードは大きめ
@@ -165,11 +262,16 @@ GitHubに接続してプールを起動し、Macがスリープしないよう�
     sudo pmset -c sleep 0 disablesleep 1
 
 ログアウトするとランナーが止まるので、自動ログインをオンにしてください。
+qemu.sh のプールでは、マシンをMacとローカルネットワークからフェンスで遠ざけ
+る必要もあります。次を一度だけ、プールの持ち主として実行します。実行した人を
+グループに加えるためです。
+
+    sudo /usr/local/opt/testpilot/testpilot-fence.sh
 
 Windows
 
-Hyper-Vをオンにし、管理者として開いたPowerShellでTestpilotをダウンロードし
-ます。
+Hyper-Vをオンにし、管理者として開いたPowerShellでTestpilotをダウンロードしま
+す。
 
     curl.exe -fsSLO https://github.com/testpilot-ci/testpilot/releases/latest/download/testpilot-windows-amd64.zip
     tar -xf testpilot-windows-amd64.zip
@@ -178,8 +280,8 @@ Hyper-Vをオンにし、管理者として開いたPowerShellでTestpilotをダ
     mkdir pools
     copy deploy\pools\windows-hyperv.env pools
 
-testpilot help images のとおりにイメージを作り、プールの IMAGE に設定し
-ます。GitHubに接続し、PCの起動時にプールが始まるようにします。
+testpilot help images のとおりにイメージを作り、プールの IMAGE に設定しま
+す。GitHubに接続し、PCの起動時にプールが始まるようにします。
 
     .\testpilot.exe setup github my-org
     schtasks /create /tn testpilot-windows-hyperv /sc onstart /ru SYSTEM /tr "C:\testpilot\testpilot.exe run C:\testpilot\host.env C:\testpilot\pools\windows-hyperv.env"
@@ -188,32 +290,52 @@ Linux版は、Windows 11のWSL2でも動きます。
 
 GitHubに接続する
 
-testpilot setup github は、ボタンが1つだけのページを開きます。押すと、
-GitHubがご自身だけが所有するAppを作ります。次のページでそのAppをインストール
-すると、今いるフォルダに host.env と app.pem ができます。
+testpilot setup github は、ボタンが1つだけのページを開きます。押すと、GitHub
+がご自身だけが所有するAppを作ります。次のページでそのAppをインストールする
+と、今いるフォルダに host.env と app.pem ができます。
 
-個人アカウントでは、my-org の代わりに owner/repo を使います。
-ブラウザのないホストでは、ブラウザのあるコンピューターから次のトンネルを開き
-ます。
+個人アカウントでは、my-org の代わりに owner/repo を使います。ブラウザのない
+ホストでは、ブラウザのあるコンピューターから次のトンネルを開きます。
 
     ssh -L 8066:127.0.0.1:8066 my-server
 
-ホストを増やすときは、host.env を各ホストにコピーし、違うパスを直します。
-各ホストには、Appの設定のPrivate keysで作った専用の app.pem を置きます。
+ホストを増やすときは、host.env を各ホストにコピーし、違うパスを直します。各
+ホストには、Appの設定のPrivate keysで作った専用の app.pem を置きます。
 
-GitHub Enterprise Serverでは、Appを自分で作り、deploy/host.env.example に記
-入します。組織ならSelf-hosted runnersの読み取りと書き込み、
-リポジトリならAdministration、それにActionsの読み取りの権限が必要です。
+GitHub Enterprise Serverでは、組織の前にサーバーのアドレスを付けます。すると
+host.env に、https://github.example.com/api/v3 のようなサーバーのAPI、
+GITHUB_URL が入ります。
+
+    sudo testpilot setup github https://github.example.com/my-org
+
+サーバーの証明書が自社の認証局から発行されている場合は、testpilot help
+services のとおり、先に SERVICE_CA にその認証局のPEMファイルを設定します。
+
+    sudo SERVICE_CA=/etc/testpilot/authority.pem testpilot setup github https://github.example.com/my-org
+
+先にサーバーのManagement ConsoleでGitHub Actionsをオンにしてください。それま
+では、testpilot check がGitHubにAppを拒否されたと表示します。GitHubがサポー
+トしているのはEnterprise Server 3.19から3.23までで、そのリリース一覧に、それ
+ぞれが受け付ける最も古いランナーが書かれています。
+
+イメージはビルド時に github.com から最新のランナーを取得します。github.comに
+届かないホストでは、docker save と docker load で、別の場所で作ったイメージ
+を使います。古いランナーで作るには、そのバージョンを指定します。
+
+    sudo docker build --build-arg RUNNER_VERSION=2.337.0 -t testpilot/runner-linux -f images/linux/Dockerfile images
+
+testpilot check --boot は、イメージにあるランナーと、サーバーがその接続を許
+すかどうかを表示します。
 
 公開リポジトリ
 
 誰でも実行されるコード付きのプルリクエストを開けるので、GitHubは公開リポジト
 リのジョブをお使いのランナーに回しません。許可するには、次の両方を行います。
 
-    1. リポジトリのSettingsのActions、Generalで、すべての外部コントリビュー
-       ターに承認を必須にします。
-    2. 組織のSettingsのActions、Runner groupsでDefaultを開きます。
-       リポジトリを追加し、公開リポジトリを許可します。
+    1. リポジトリのSettingsのActions、Generalで、すべての外部コントリビューター
+       に承認を必須にします。
+    2. 組織のSettingsのActions、Runner groupsでDefaultを開きます。リポジトリを追
+       加し、公開リポジトリを許可します。
 
 最初のジョブ
 
@@ -221,8 +343,8 @@ GitHub Enterprise Serverでは、Appを自分で作り、deploy/host.env.example
 
     sudo -u testpilot testpilot check --boot host.env pools/linux.env
 
-そのあと、ジョブを送ります。runs-on には、ランナーが持つべきラベルを書き
-ます。
+そのあと、ジョブを送ります。runs-on には、ランナーが持つべきラベルを書きま
+す。
 
     runs-on: [self-hosted, linux, x64]
 
@@ -230,8 +352,8 @@ GitHub Enterprise Serverでは、Appを自分で作り、deploy/host.env.example
 
 アップグレード
 
-0.9.0からの場合は、先に host.env とプールのファイルで次の名前を変えます。
-古い名前のあるファイルは新しい名前を示して拒否され、何も起動しません。
+0.9.0からの場合は、先に host.env とプールのファイルで次の名前を変えます。古
+い名前のあるファイルは新しい名前を示して拒否され、何も起動しません。
 
     GITHUB_TARGET=my-org     GITHUB_SCOPE=my-org に変更
     GITHUB_API=...           GITHUB_URL=... に変更
@@ -239,9 +361,9 @@ GitHub Enterprise Serverでは、Appを自分で作り、deploy/host.env.example
     KEEP=3                   KEEP_FAILED=3 に変更
     INSTANT=on               RESUME=on に変更
 
-testpilot runs は testpilot history になりました。自前のバックエンドには、
-メモリがMB単位の MEMORY_MB と、8GB のように書いたままの MEMORY で渡され
-ます。images/build-qemu.sh にも、MEMORY_MB=4096 のように渡されます。
+testpilot runs は testpilot history になりました。自前のバックエンドには、メ
+モリがMB単位の MEMORY_MB と、8GB のように書いたままの MEMORY で渡されます。
+images/build-qemu.sh にも、MEMORY_MB=4096 のように渡されます。
 
 0.8.0からの場合は、次も変えます。
 
@@ -253,29 +375,54 @@ testpilot runs は testpilot history になりました。自前のバックエ�
 きなくなりました。POOL に使えるのは英字、数字、ハイフン、アンダースコアだけ
 で、32文字までです。
 
-そのあと、新しいバージョンをダウンロードします。Linuxでは、
-インストールしてから各プールをドレインします。プールは実行中のジョブを終え、
-新しいバージョンで再起動します。新しいファイアウォールのルールは、
-ループバックだけでなく、ホストのすべてのアドレスからジョブを遠ざけます。
+そのあと、新しいバージョンをダウンロードします。Linuxでは、インストールして
+から各プールをドレインします。プールは実行中のジョブを終え、新しいバージョン
+で再起動します。install は各スクリプトを古いものと置き換え、実行中のジョブは
+古いものを読み続けます。cp だと、実行中のファイルを上書きしてしまいます。
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
     sudo install -m 755 services/* /opt/testpilot/services/
     sudo cp deploy/testpilot.nft /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+    sudo systemctl daemon-reload
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+1.1.0のファイアウォールのルールは、testpilot help security のとおり、これま
+でより多くのものからジョブを遠ざけます。ジョブが公開アドレスで近隣に届く場
+合、ホスト自身は使わないローカルネットワークのリゾルバーに届く場合、QEMUのゲ
+スト同士をマルチキャストグループでつないでいる場合は、testpilot help
+services の「ローカルネットワークのサービス」のとおり、先にそれを許可してく
+ださい。QEMUのマシンはこのホストのどのポートにも届かなくなったので、ここにあ
+るサービスは、同じ場所の説明のとおり GUEST_SSH_ARGS でジョブに渡します。バッ
+クエンドとファイアウォールはそろえて更新します。片方だけを新しくした qemu.sh
+のプールは、自分のマシンに届きません。
+
+DOCKER_ARGS が --privileged のようにジョブにホストを渡すDockerのプールは、上
+の「Dockerプールのコンテナー」のとおり、ファイルに GIVE_JOBS_THE_HOST=yes を
+書くまで、1.1.0からはジョブを起動しません。
 
 Macでも同じ手順で、Macのフォルダを使います。
 
     sudo install -m 755 testpilot /usr/local/bin/
-    cp -r backends services /usr/local/opt/testpilot/
+    install -m 755 backends/* /usr/local/opt/testpilot/backends/
+    install -m 755 services/* /usr/local/opt/testpilot/services/
+    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
-そのあとmacOSのイメージを作り直します。ジョブがログイン時の環境で始まり、
-Homebrewが見つかるようになります。
+tart.sh のプールは以前のままです。1.1.0からは、qemu.sh のプールは、上の
+「Mac」のとおりにフェンスで遠ざけるまで、マシンごとに、そのマシンがMacとロー
+カルネットワークに届くことを表示します。次を一度だけ、プールの持ち主として実
+行します。
 
-Windowsでは、実行中のプログラムは置き換えられないので、新しいバージョンはそ
-の場で展開します。管理者として開いたPowerShellで、ドレインし、コピーして、
-タスクを再び実行します。
+    sudo /usr/local/opt/testpilot/testpilot-fence.sh
+
+1.1.0からは、Windowsのジョブはローカルネットワークから遠ざけられ、ジョブ同士
+も互いから遠ざけられます。ジョブがローカルネットワークのサービスを必要とする
+場合は、testpilot help services のとおり、先にプールのファイルの ALLOW_LOCAL
+にそのサービスを書きます。そのあと、実行中のプログラムは置き換えられないの
+で、新しいバージョンはその場で展開します。管理者として開いたPowerShellで、ド
+レインし、コピーして、タスクを再び実行します。
 
     Push-Location C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -283,48 +430,49 @@ Windowsでは、実行中のプログラムは置き換えられないので、�
     Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
     schtasks /run /tn testpilot-windows-hyperv
 
-リリースノートに指示があれば、イメージを作り直してください。
+1.0で作ったイメージは、どのホストでもこれまでどおり動きます。1.0.1のmacOSの
+イメージは、GitLabとBitbucket向けの準備がLinux用だったので、GitHubのジョブし
+か動かせません。この2つのためには、1.1.0でもう一度作ってください。1.1.0が加
+えたものを使うには、どのイメージも作り直します。GitLabとBitbucketでは docker
+という語、GitLabとForgejoでは CACHE、3つすべてでサービスが持つジョブの名前と
+結果、GitHubではプールがジョブのコンテナーを動かせないときに理由を書くジョブ
+のログの1行です。testpilot help services にサービスごとに書いてあるとおり、
+先にトークンに、そのために必要なスコープを与えてください。
 
 Testpilotを削除する
 
-Linuxでは、次のコマンドがセットアップでインストールしたものと、
-このホストのランナースケールセットを削除し、GitHubのアカウントからAppを外し
-ます。削除するものを一覧し、先に確認します。Docker、QEMU、
-自作のイメージは残ります。
+次のコマンドは、setup がインストールしたもの、プールとそのマシン、このホスト
+のランナースケールセットを削除し、GitHubのアカウントからAppを外します。削除
+するものを一覧し、先に確認します。
+
+Linuxでは、Docker、Podman、QEMU、自作のイメージは残ります。
 
     sudo testpilot remove
 
-Macでは、次を実行します。Tart、softnet、QEMUは残ります。
+Macでは、自分のユーザーで実行します。Tart、softnet、QEMUは残り、softnet の所
+有者も元に戻ります。スリープの設定は setup が変えたままなので、次で元に戻し
+ます。
 
-    launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
-    rm ~/Library/LaunchAgents/testpilot.macos.plist
-    tart delete testpilot-macos
-    sudo rm -rf /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
-    sudo rm /usr/local/bin/testpilot
-    sudo chmod u-s "$(realpath "$(which softnet)")"
-    sudo chown "$USER" "$(realpath "$(which softnet)")"
+    testpilot remove
     sudo pmset -c sleep 1 disablesleep 0
 
-Windowsでは、管理者として開いたPowerShellで次を実行します。
-Hyper-Vは残ります。
+Windowsでは、管理者として開いたPowerShellで実行します。Hyper-Vは残ります。
 
-    cd C:\testpilot
-    .\testpilot.exe drain host.env pools\windows-hyperv.env
-    schtasks /delete /tn testpilot-windows-hyperv /f
-    cd \
-    Remove-Item -Recurse -Force C:\testpilot
+    C:\testpilot\testpilot.exe remove
 
 どのシステムでも、最後にGitHubでAppそのものを削除します。組織のSettingsか個
 人のSettingsでDeveloper settings、GitHub Appsを開き、Appの横のEdit、
-Advanced、Delete GitHub Appの順に進みます。Linuxでは、testpilot
-remove がそのアドレスを表示します。
+Advanced、Delete GitHub Appの順に進みます。testpilot remove がそのアドレスを
+表示します。
 
 ダウンロードの確認
 
-各リリースは、GitHubのリリースワークフローがタグからビルドし、
-作者が承認するとそこで署名します。checksums.txt には作者のGPG署名、
-WindowsのプログラムにはAuthenticode署名、macOSのプログラムにはDeveloper
-ID署名とAppleの公証が付いています。
+各リリースは、GitHubのリリースワークフローがタグからビルドし、作者が承認する
+とそこで署名します。checksums.txt には作者のGPG署名、Windowsのプログラムには
+Authenticode署名、macOSのプログラムにはDeveloper ID署名とAppleの公証が付いて
+います。WindowsのプログラムにAuthenticode署名がないとリリースノートに書かれ
+たリリースでは、checksums.txt に windows-unsigned.txt も載っているので、作者
+の署名がそれも保証します。
 
 Linuxでは、ダウンロードして確認します。
 
@@ -335,23 +483,21 @@ Linuxでは、ダウンロードして確認します。
     sha256sum -c --ignore-missing checksums.txt
 
 gpgv がGood signatureと表示し、フィンガープリントが次のものであることを確か
-めます。リリースを変えられる人は key.gpg も変えられるので、
-GitHubにあるTestpilotのREADMEか testpilot.ci と照らし合わせてください。
-リポジトリの release/key.gpg と keyserver.ubuntu.com にも同じキーがあり
-ます。
+めます。リリースを変えられる人は key.gpg も変えられるので、GitHubにある
+TestpilotのREADMEか testpilot.ci と照らし合わせてください。リポジトリの
+release/key.gpg と keyserver.ubuntu.com にも同じキーがあります。
 
     56449EC587288155E9334E5B9C2F1D25C8B2BA06
 
-そのあと tar xzf で展開します。インターネットのないホストでは、
-つながるコンピューターから4つのファイルを持ち込み、同じ2つのコマンドを実行し
-ます。
+そのあと tar xzf で展開します。インターネットのないホストでは、つながるコン
+ピューターから4つのファイルを持ち込み、同じ2つのコマンドを実行します。
 
 Macでは brew install gnupg を実行し、sha256sum の代わりに次を使います。
 
     grep testpilot-darwin-arm64.tar.gz checksums.txt | shasum -a 256 -c
 
-Macは一度だけAppleにオンラインで確認したあと、警告なしでプログラムを開き
-ます。署名を見るには、展開したフォルダで次を実行します。
+Macは一度だけAppleにオンラインで確認したあと、警告なしでプログラムを開きま
+す。署名を見るには、展開したフォルダで次を実行します。
 
     codesign -dv --verbose=2 testpilot
     codesign -vvvv -R=notarized --check-notarization testpilot
@@ -369,19 +515,25 @@ Validと、CN=Alex Gaetano Padula による署名が表示される必要があ�
     $s.Status; $s.SignerCertificate.Subject
 
 新しく署名されたプログラムには、十分な人が実行するまでWindowsが警告を出すこ
-とがあります。Windowsには gpgv がないので、zip はLinuxかMacで
-checksums.txt と照合してください。Get-FileHashでわかるのは、
-ファイルがGitHubの配布しているものと同じことだけです。
+とがあります。Windowsには gpgv がないので、zip はLinuxかMacで checksums.txt
+と照合してください。Get-FileHashでわかるのは、ファイルがGitHubの配布している
+ものと同じことだけです。
 
-リリースがそのタグからビルドしたものと同じか確かめるには、gh、gpgv、zip、
-Goのあるチェックアウトで、LinuxかMacで次を実行します。
+windows-unsigned.txt のあるリリースでは、PowerShellは NotSigned と表示し、こ
+の zip の照合が唯一の証明になります。Windowsが発行元を不明と表示することがあ
+り、スマート アプリ コントロールがオンのPCではプログラムが拒否されることがあ
+ります。
+
+リリースがそのタグからビルドしたものと同じか確かめるには、gh、gpgv、zip、Go
+のあるチェックアウトで、LinuxかMacで次を実行します。
 
     release/check.sh v1.0.0
 
-Linuxのプログラムは、バイト単位で一致する必要があります。WindowsとmacOSのプ
-ログラムは、スクリプトが署名を外すと一致します。スクリプトはシステムごとに何
-を証明したかを表示しますが、署名が誰のものかは示しません。
-それは上のコマンドで確かめます。
+Linuxのプログラムは、バイト単位で一致する必要があります。
+windows-unsigned.txt のあるリリースでは、Windowsのプログラムも同じです。それ
+以外のWindowsとmacOSのプログラムは、スクリプトが署名を外すと一致します。スク
+リプトはシステムごとに何を証明したかを表示しますが、署名が誰のものかは示しま
+せん。それは上のコマンドで確かめます。
 
 == 73859732 backends
 バックエンドは、ジョブごとにマシンを作り、終わったら削除するスクリプトです。
