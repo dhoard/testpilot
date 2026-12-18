@@ -21,6 +21,22 @@ header="PRIVATE-TOKEN: $SERVICE_TOKEN"
 . "$(dirname "$0")/lib.sh"
 create() { call -f "$api/user/runners" "${owner[@]}" "$@"; }
 
+# unmake deletes a runner that check or setup made, which it is given as
+# GitLab gave it. A token that may make runners and not delete them fails
+# here, and the runner is then deleted by its own token, so that none is
+# left paused at GitLab. One that stays is named.
+unmake() {
+  local id token
+  id=$(jq -r '.id // ""' <<<"$1") token=$(jq -r '.token // ""' <<<"$1")
+  call -f -o /dev/null -X DELETE "$api/runners/$id" 2>/dev/null && return
+  if [ -n "$token" ] && [ "$(call -o /dev/null -w '%{http_code}' -X DELETE -F "token=<"<(printf %s "$token") "$api/runners")" = 204 ]; then
+    echo "GitLab did not let the token delete a runner, so it needs the scope manage_runner, and its owner must be an owner of $scope." >&2
+  else
+    echo "GitLab did not let the token delete the runner $id that it made to try it, so delete it under Runners, in the CI/CD settings of $scope." >&2
+  fi
+  return 1
+}
+
 case ${1:-} in
   start)
     # The guest's start-gitlab takes this line apart.
@@ -42,8 +58,8 @@ case ${1:-} in
     call -f -X DELETE "$runner" ;;
   check)
     # Making a runner and deleting it needs no more permission than the rest.
-    id=$(create -d paused=true | jq -er .id)
-    call -f -X DELETE "$api/runners/$id"
+    made=$(create -d paused=true)
+    unmake "$made"
     echo "GitLab lets us manage runners for $scope." ;;
   setup)
     # Each answer that GitLab can give is told apart, so that a person
@@ -56,7 +72,7 @@ case ${1:-} in
         [[ " $scopes " =~ " $need " || " $scopes " =~ " api " ]] || { echo "The token needs the scope $need, and has $scopes." >&2; exit 1; }
       done
       [[ " $scopes " =~ " read_api " || " $scopes " =~ " api " ]] ||
-        echo "Without the scope read_api, every job counts as one of an unprotected branch for its cache." >&2
+        echo "Without the scope read_api, a canceled job shows as Failed, and every job counts as one of an unprotected branch for its cache." >&2
     fi
     [ "$scope" = instance ] || [ "$(call -o /dev/null -w '%{http_code}' "$api/$scope")" = 200 ] ||
       { echo "GitLab shows this token no $scope, so check the ID on its page." >&2; exit 1; }
@@ -64,7 +80,7 @@ case ${1:-} in
     status=${out##*$'\n'} who="an owner of $scope"
     [ "$scope" != instance ] || who="an administrator"
     [ "$status" = 201 ] || { echo "GitLab answered $status when asked to make a runner, so the token's owner must be $who." >&2; exit 1; }
-    call -f -X DELETE "$api/runners/$(jq -r .id <<<"${out%$'\n'*}")"
+    unmake "${out%$'\n'*}" || exit 1
     setup_done "GitLab lets us manage runners for $scope." "SERVICE_URL=$url" "SERVICE_TOKEN=$SERVICE_TOKEN" "SERVICE_SCOPE=$scope" ;;
   left)
     # Runners that a crash left still have this host's name. 1,000 at most
