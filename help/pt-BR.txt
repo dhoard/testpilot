@@ -1114,7 +1114,7 @@ máquinas. Para mais, use uma action que faça cache num bucket de
 armazenamento, ou compartilhe uma pasta entre jobs confiáveis, como
 mostra testpilot help backends.
 
-== 80add81c labels
+== 54935e3b labels
 Os rótulos decidem quais jobs um runner recebe. Um job lista os rótulos
 de que precisa no seu arquivo de workflow, e vai para qualquer runner
 livre que tenha todos eles.
@@ -1145,6 +1145,15 @@ Erros comuns
        jobs comuns.
     4. Um pool chamado linux tem o rótulo linux, diga o LABELS o que
        disser.
+
+Cada serviço tem o seu lugar para eles.
+
+    GitHub      .github/workflows/      runs-on: [self-hosted, vm]
+    GitLab      .gitlab-ci.yml          tags: [self-hosted, vm]
+    Forgejo     .forgejo/workflows/     runs-on: [self-hosted, vm]
+    Bitbucket   bitbucket-pipelines.yml runs-on: [self.hosted, linux.shell, vm]
+
+O Bitbucket tem rótulos próprios, como mostra testpilot help services.
 
 Um pool com GITHUB_SCALE_SET=on recebe os mesmos jobs pelos seus
 rótulos. Um job também pode indicar o seu scale set pelo nome, como
