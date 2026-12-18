@@ -35,6 +35,19 @@ if [ "${1:-}" = try ]; then
   finish
 fi
 
+# With CACHE the container sees the machine's own socket and nothing more
+# of the cache, and the line names it, so that the image serves it at port
+# 47111 of the container's 127.0.0.1, as a virtual machine has it. An image
+# that cannot is refused, so that no job runs without its cache.
+if [ -n "${TESTPILOT_CACHE:-}" ]; then
+  if [ "$(docker image inspect -f '{{index .Config.Labels "testpilot.cache"}}' "$IMAGE" 2>/dev/null)" != socket ]; then
+    echo "CACHE needs an image built from images/linux/service.Dockerfile of this version of Testpilot, which serves the cache in the container" >&2
+    exit 1
+  fi
+  args+=(-v "$TESTPILOT_CACHE:/run/testpilot/cache.sock")
+  TESTPILOT_KEY="$TESTPILOT_KEY cache=unix:/run/testpilot/cache.sock"
+fi
+
 echo "::testpilot:: IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null)"
 
 # A runner stopped by force leaves its container behind, which could still

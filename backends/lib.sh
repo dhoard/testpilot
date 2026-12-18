@@ -238,12 +238,13 @@ guest_wait() {
 # With CACHE, Testpilot gives each machine a cache of its own at
 # TESTPILOT_CACHE, a socket that only this ssh reaches. The guest finds it at
 # port 47111 of its 127.0.0.1, which the line names for the guest command.
+# A forward that fails ends the job before it starts, as it would run without.
 guest_run() {
   # shellcheck disable=SC2206
   ssh_opts+=(${GUEST_SSH_ARGS:-})
   local key=$TESTPILOT_KEY
   if [ -n "${TESTPILOT_CACHE:-}" ]; then
-    ssh_opts+=(-R "127.0.0.1:47111:$TESTPILOT_CACHE")
+    ssh_opts+=(-o ExitOnForwardFailure=yes -R "127.0.0.1:47111:$TESTPILOT_CACHE")
     key="$key cache=http://127.0.0.1:47111"
   fi
   guest "$GUEST_CMD" < <(printf '%s\n' "$key"; exec cat) | passing

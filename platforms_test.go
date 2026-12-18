@@ -91,6 +91,13 @@ func windowsGuest(t *testing.T, script, program, play string) (*exec.Cmd, func(s
 	}
 }
 
+// onLinux puts a uname in dir that says Linux, for a test that runs a guest
+// script as a Linux machine would. On a Mac the script would take the host's
+// word for it and act as a macOS machine.
+func onLinux(dir string) {
+	os.WriteFile(filepath.Join(dir, "uname"), []byte("#!/bin/sh\necho Linux\n"), 0o755)
+}
+
 // inOrder reports the first of want that is not in out after the one before.
 func inOrder(out string, want ...string) string {
 	for _, w := range want {
@@ -143,8 +150,24 @@ time="2026-12-17T10:00:09Z" level=info msg="Job succeeded" duration_s=7 job=7 pr
 			t.Errorf("the runner's config.toml has no %s\n%s", want, config)
 		}
 	}
+	if strings.Contains(config, "runners.cache") {
+		t.Errorf("without CACHE the runner has a cache\n%s", config)
+	}
 	if got := noted("started"); got != "--log-format\ntext\nrun-single\n--config\nconfig.toml\n--runner\ntestpilot\n--max-builds\n1" {
 		t.Errorf("the runner was started with\n%s", got)
+	}
+
+	// A pool with CACHE names the guest's end of it, and nothing else.
+	for line, want := range map[string]string{
+		"7 tok https://gitlab.example.com cache=http://127.0.0.1:47111\n":     `ServerAddress = "127.0.0.1:47111"`,
+		"7 tok https://gitlab.example.com cache=http://evil.example.com:80\n": "",
+	} {
+		cmd, noted = windowsGuest(t, "start-gitlab.ps1", "gitlab-runner", "+config\n")
+		cmd.Stdin = strings.NewReader(line)
+		cmd.Run()
+		if config := noted("config.toml"); want != "" && !strings.Contains(config, want) || want == "" && strings.Contains(config, "runners.cache") {
+			t.Errorf("for %q the runner's config.toml is\n%s", line, config)
+		}
 	}
 
 	// GitLab's runner says that a canceled job failed, so the machine takes

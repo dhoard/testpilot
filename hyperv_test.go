@@ -84,10 +84,10 @@ function Remove-VM {
 `
 
 // fakeGuest is ssh to a guest. A probe reads its standard input, as ssh
-// would. The runner prints the configuration
+// would. A forward is kept in the file forward. The runner prints the configuration
 // it got and how its job went, and any other command runs here.
 const fakeGuest = `#!/usr/bin/env bash
-while [ $# -gt 0 ]; do case $1 in -t) t=yes ;; *@*) shift; break ;; esac; shift; done
+while [ $# -gt 0 ]; do case $1 in -t) t=yes ;; -R) echo "$2" > "$HV/forward" ;; *@*) shift; break ;; esac; shift; done
 case "$*" in
   'exit 0') cat > /dev/null ;;
   sync) ;;
@@ -440,6 +440,22 @@ func TestHypervPassesInput(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "::testpilot:: ENDED\nJob test completed with result: Failed\n") || (keep == "1") != strings.Contains(out, "KEPT=yes") {
 			t.Errorf("with KEEP_FAILED=%s it gave %d and\n%s", keep, code, out)
 		}
+	}
+}
+
+// With CACHE the guest's 127.0.0.1:47111 is forwarded to the machine's own
+// port of this host's 127.0.0.1, for the job alone, and the line names it.
+func TestHypervCache(t *testing.T) {
+	h := newHyperV(t)
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-cache", "TESTPILOT_CACHE=127.0.0.1:50123"}, "")
+	forward, _ := os.ReadFile(filepath.Join(h.dir, "forward"))
+	if code != 0 || !strings.Contains(out, "the runner got k cache=http://127.0.0.1:47111\n") || string(forward) != "127.0.0.1:47111:127.0.0.1:50123\n" {
+		t.Errorf("it gave %d, forwarded %q and\n%s", code, forward, out)
+	}
+	os.Remove(filepath.Join(h.dir, "forward"))
+	out, _ = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-nocache"}, "")
+	if _, err := os.Stat(filepath.Join(h.dir, "forward")); err == nil || !strings.Contains(out, "the runner got k\n") {
+		t.Errorf("without CACHE it forwarded, and\n%s", out)
 	}
 }
 

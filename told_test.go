@@ -383,18 +383,32 @@ echo 'time="x" level=error msg="Job failed: canceled" duration_s=27 job=9 projec
 	}
 }
 
-// gitlab.sh told says how a GitLab job ended, and that it is of the
-// project's own branches only when its branch or tag is protected.
+// gitlab.sh told says how a GitLab job ended, and that it has the cache of
+// protected branches when its branch or tag is protected, or when a
+// Maintainer or Owner started it, on a branch or a tag, as GitLab names
+// that job's cache so. The test runs gitlab.ps1 on Windows.
 func TestGitLabTold(t *testing.T) {
 	answers := map[string]string{
 		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/9":                      `{"name": "build", "status": "failed", "ref": "main", "tag": false, "commit": {"id": "abc"}, "pipeline": {"source": "push"}}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/repository/branches/main":    `{"name": "main", "protected": true}`,
-		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/10":                     `{"name": "test", "status": "running", "ref": "fix/x", "tag": false, "pipeline": {"source": "merge_request_event"}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/10":                     `{"name": "test", "status": "running", "ref": "fix/x", "tag": false, "pipeline": {"source": "merge_request_event"}, "user": {"id": 6}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/14":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "pipeline": {"source": "push"}, "user": {"id": 5}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/members/all/5":               `{"id": 5, "access_level": 40}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/members/all/6":               `{"id": 6, "access_level": 30}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/repository/branches/fix%2Fx": `{"name": "fix/x", "protected": false}`,
-		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/11":                     `{"name": "release", "status": "success", "ref": "v1", "tag": true}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/11":                     `{"name": "release", "status": "success", "ref": "v1", "tag": true, "user": {"id": 5}}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/12":                     `{"name": "release", "status": "success", "ref": "v2", "tag": true}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/protected_tags/v2":           `{"name": "v2"}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/13":                     `{"name": "slow", "status": "canceling", "ref": "v1", "tag": true}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/15":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "user": {"id": 6}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/16":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "user": {"id": 7}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/17":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "user": {"id": "../../users"}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/18":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "user": {"id": 8}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/members/all/8":               `{"id": 8, "access_level": "owner"}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/19":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "user": {"id": 9}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/members/all/9":               `{"id": 9, "access_level": 40.5}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/20":                     `{"name": "test", "status": "success", "ref": "fix/x", "tag": false, "user": {"id": 50}}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/members/all/50":              `{"id": 50, "access_level": 50}`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a, ok := answers[r.URL.EscapedPath()]; ok && r.Header.Get("PRIVATE-TOKEN") == "s3cret" {
@@ -408,9 +422,18 @@ func TestGitLabTold(t *testing.T) {
 	for id, want := range map[string]string{
 		"9":  "EVENT_NAME=push JOB=build REF=main RESULT=Failed SHA=abc TRUSTED=yes",
 		"10": "EVENT_NAME=merge_request_event JOB=test REF=fix/x TRUSTED=no",
-		"11": "JOB=release REF=v1 RESULT=Succeeded TRUSTED=no",
+		// A Maintainer's tag that is not protected has it too, as GitLab's
+		// own cache_suffix_for asks uses_protected_cache? before the ref.
+		"11": "JOB=release REF=v1 RESULT=Succeeded TRUSTED=yes",
 		"12": "JOB=release REF=v2 RESULT=Succeeded TRUSTED=yes",
 		"13": "JOB=slow REF=v1 RESULT=Canceled TRUSTED=no",
+		"14": "EVENT_NAME=push JOB=test REF=fix/x RESULT=Succeeded TRUSTED=yes",
+		"15": "JOB=test REF=fix/x RESULT=Succeeded TRUSTED=no",
+		"16": "JOB=test REF=fix/x RESULT=Succeeded TRUSTED=no",
+		"17": "JOB=test REF=fix/x RESULT=Succeeded TRUSTED=no",
+		"18": "JOB=test REF=fix/x RESULT=Succeeded TRUSTED=no",
+		"19": "JOB=test REF=fix/x RESULT=Succeeded TRUSTED=no",
+		"20": "JOB=test REF=fix/x RESULT=Succeeded TRUSTED=yes",
 	} {
 		got, err := s.Told(t.Context(), "acme/team/api", id)
 		if err != nil || told(got) != want {

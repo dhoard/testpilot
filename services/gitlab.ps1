@@ -105,8 +105,8 @@ switch ($args[0]) {
   }
   'told' {
     # What GitLab says of the job TESTPILOT_RUN_ID of the project
-    # TESTPILOT_REPOSITORY, and whether its branch or tag is protected, as
-    # gitlab.sh says it.
+    # TESTPILOT_REPOSITORY, and whether GitLab gives it the cache of
+    # protected branches and tags, as gitlab.sh says it.
     $id = $env:TESTPILOT_RUN_ID
     if (-not $id) { exit 0 }
     $repo = "$env:TESTPILOT_REPOSITORY"
@@ -118,6 +118,14 @@ switch ($args[0]) {
     if ($job.ref) {
       $answer = call GET "$project/$kind/$([uri]::EscapeDataString([string]$job.ref))"
       if ((ok $answer) -and ($kind -eq 'protected_tags' -or ($answer.Body | ConvertFrom-Json).protected -eq $true)) { $protected = 'yes' }
+    }
+    # GitLab gives it also to the job that a Maintainer or Owner started, on
+    # any branch or tag, as gitlab.sh says it.
+    $user = "$($job.user.id)"
+    if ($protected -eq 'no' -and $user -cmatch '^[0-9]{1,18}$') {
+      $answer = call GET "$project/members/all/$user"
+      $level = if (ok $answer) { "$(($answer.Body | ConvertFrom-Json).access_level)" } else { '' }
+      if ($level -cmatch '^[0-9]{1,9}$' -and [int]$level -ge 40) { $protected = 'yes' }
     }
     $results = @{ success = 'Succeeded'; failed = 'Failed'; canceled = 'Canceled'; canceling = 'Canceled'; skipped = 'Skipped' }
     $lines = @("JOB=$($job.name)", "SHA=$($job.commit.id)", "REF=$($job.ref)", "EVENT_NAME=$($job.pipeline.source)", "TRUSTED=$protected")

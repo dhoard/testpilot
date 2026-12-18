@@ -22,15 +22,23 @@ read -r _ uuid token url labels <<<"$key"
 # NAME=VALUE, which a later service may add, is passed over. Every other word
 # is a label.
 # Bash 3.2, which macOS has, takes an empty array for one not set.
-args=() handle=() config=() cache=
+args=() handle=() config=() cache= socket=
 for label in $labels; do
   case $label in
     handle=*) [ -z "${label#handle=}" ] || handle=(--handle "${label#handle=}") ;;
     cache=http://127.0.0.1:[0-9]*) cache=${label#cache=} ;;
+    cache=unix:/*) socket=${label#cache=unix:} ;;
     *=*) ;;
     *) args+=(--label "$label:host") ;;
   esac
 done
+# In a container the cache is a socket, which socat serves at the address a
+# machine has.
+if [ -n "$socket" ]; then
+  command -v socat >/dev/null || { say "CACHE needs socat in the image, which images/linux/service.Dockerfile installs"; exit 1; }
+  socat TCP-LISTEN:47111,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$socket" </dev/null >/dev/null 2>&1 &
+  cache=http://127.0.0.1:47111
+fi
 cd "$(mktemp -d)"
 (umask 077; echo "$token" > token)
 # A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
@@ -41,11 +49,44 @@ if [ -n "$cache" ]; then
   config=(--config config.yml)
 fi
 
+# The job's own Podman gives its containers a network of slirp4netns's, which
+# is 10.0.2.0/24 unless it is told another. On a host whose own network that
+# is, or part of it, the job's containers could reach nothing there, not this
+# machine by its address and no resolver or server beside it. So ownnet
+# prints the first of four networks that holds none of this machine's
+# routes and resolvers, by its first three numbers, and that one is used.
+ownnet() {
+  local net a b c n d m dest mask word addr busy _
+  for net in 10.0.2 10.153.84 172.30.84 192.168.184; do
+    IFS=. read -r a b c <<<"$net"
+    n=$(((a << 24) | (b << 16) | (c << 8))) busy=
+    # The kernel writes each route's network and mask as eight hex digits,
+    # the last number first. The default route has no mask and is no network.
+    while read -r _ dest _ _ _ _ _ mask _; do
+      if [[ $dest =~ ^[0-9A-Fa-f]{8}$ && $mask =~ ^[0-9A-Fa-f]{8}$ ]]; then
+        d=$((16#${dest:6:2}${dest:4:2}${dest:2:2}${dest:0:2})) m=$((16#${mask:6:2}${mask:4:2}${mask:2:2}${mask:0:2}))
+        if [ "$m" != 0 ] && { [ $((n & m)) = "$d" ] || [ $((d & 0xffffff00)) = "$n" ]; }; then busy=yes; fi
+      fi
+    done < <(cat "${TESTPILOT_ROUTES:-/proc/net/route}" 2>/dev/null)
+    while read -r word addr _; do
+      if [ "$word" = nameserver ] && [ "${addr%.*}" = "$net" ]; then busy=yes; fi
+    done < <(cat "${TESTPILOT_RESOLVERS:-/etc/resolv.conf}" 2>/dev/null)
+    [ -n "$busy" ] || break
+  done
+  # Where all four are taken, the first is as good as any.
+  [ -z "$busy" ] || net=10.0.2
+  echo "$net"
+}
+
 # A job that names a container needs Docker, which the runner finds by
 # itself. With the word docker, as images/linux/podman.Dockerfile gives it,
 # and no Docker but a Podman, the runner is given that, at a socket that only
 # its user can reach.
 if [ "${1:-}" = docker ] && ! docker version >/dev/null 2>&1 && command -v podman >/dev/null 2>&1; then
+  # The runner gives a job's container this machine's own address for the
+  # cache, so that address must not lie in the containers' own network.
+  printf '[engine]\nnetwork_cmd_options = ["cidr=%s.0/24"]\n' "$(ownnet)" > containers.conf
+  export CONTAINERS_CONF_OVERRIDE=$PWD/containers.conf
   podman system service --time=0 "unix://$PWD/podman.sock" >/dev/null 2>&1 &
   # Forgejo's runner looks for Docker as it starts, so the socket must be
   # there first, however busy the machine.

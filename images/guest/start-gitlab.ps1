@@ -13,7 +13,12 @@ function say([string]$Line) { try { [Console]::Out.WriteLine($Line) } catch {} }
 if ($args.Count) { say "start-gitlab.ps1 takes no word, as a Windows machine runs its jobs itself"; exit 1 }
 
 # A later word of the line, which a later service may add, is passed over.
-$null, $token, $url = ([Console]::In.ReadLine() -split ' ')[0..2]
+$words = [Console]::In.ReadLine() -split ' '
+$null, $token, $url = $words[0..2]
+# A pool with CACHE ends the line with cache=ADDRESS, where Testpilot keeps
+# the job's cache for its project alone, as S3 does.
+$cache = ''
+foreach ($word in $words) { if ($word -match '^cache=http://(127\.0\.0\.1:[0-9]+)$') { $cache = $Matches[1] } }
 $runner = (Get-Command gitlab-runner).Source
 
 $dir = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
@@ -26,6 +31,21 @@ New-Item -ItemType Directory $dir | Out-Null
   executor = "shell"
   shell = "pwsh"
 "@)
+if ($cache) {
+  [IO.File]::AppendAllText("$dir\config.toml", @"
+
+  [runners.cache]
+    Type = "s3"
+    Shared = true
+    [runners.cache.s3]
+      ServerAddress = "$cache"
+      AccessKey = "testpilot"
+      SecretKey = "testpilot"
+      BucketName = "testpilot"
+      BucketLocation = "us-east-1"
+      Insecure = true
+"@)
+}
 
 # The runner logs to standard error, which cmd joins to its output in order.
 # The run log looks for the lines that GitHub's runner prints.

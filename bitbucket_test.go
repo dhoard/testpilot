@@ -631,6 +631,7 @@ func guestWith(t *testing.T, play, key string, stdin string, env ...string) (out
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, "bitbucket-runner", "bin"), 0o700)
 	os.WriteFile(filepath.Join(home, "java"), []byte(fakeJava), 0o700)
+	onLinux(home)
 	cmd := exec.CommandContext(t.Context(), "bash", "images/guest/start-bitbucket")
 	cmd.Env = []string{"HOME=" + home, "SHELL=" + os.Getenv("SHELL"), "TMPDIR=" + home, "PATH=" + home + string(os.PathListSeparator) + os.Getenv("PATH"), "NOTES=" + home, "PLAY=" + play, "TESTPILOT_KEY=" + key}
 	cmd.Env = append(cmd.Env, env...)

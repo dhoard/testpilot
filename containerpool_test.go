@@ -58,6 +58,7 @@ func TestServiceImageStarts(t *testing.T) {
 		bin := t.TempDir()
 		os.MkdirAll(filepath.Join(bin, "bitbucket-runner", "bin"), 0o700)
 		os.WriteFile(filepath.Join(bin, c.runner), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\"; cat config.toml 2>/dev/null\n"), 0o755)
+		onLinux(bin)
 		if err := os.Symlink(filepath.Join(here, "start-"+service), filepath.Join(bin, "start-service")); err != nil {
 			t.Fatal(err)
 		}

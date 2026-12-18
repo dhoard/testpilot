@@ -1410,7 +1410,8 @@ func TestMark(t *testing.T) {
 // image's, as with docker. It fails on what it does not know, as docker does.
 // What a container prints is FAKE_SAYS, and one stays as if it still ran
 // when FAKE_STAYS is set. The file runs has a line for each container that
-// was run, with its name and the first word of each of its labels.
+// was run, with its name and the first word of each of its labels, and the
+// file said its mounts and key.
 func fakeDocker(t *testing.T) (bin, state string) {
 	bin, state = t.TempDir(), t.TempDir()
 	os.MkdirAll(filepath.Join(state, "containers"), 0o700)
@@ -1454,7 +1455,8 @@ case $1 in
         --rm) gone=yes; shift ;;
         --init|-it) shift ;;
         -i) interactive=yes; shift ;;
-        --network|--memory|--pids-limit|--log-driver|--cpuset-cpus|--cpus|-e|-v|--entrypoint) shift 2 ;;
+        -v) echo "mount $2" >> said; shift 2 ;;
+        --network|--memory|--pids-limit|--log-driver|--cpuset-cpus|--cpus|-e|--entrypoint) shift 2 ;;
         -*) no "unknown flag $1" ;;
         *) image=$1; shift ;;
       esac
@@ -1473,6 +1475,7 @@ case $1 in
       echo running
     } > "containers/$name"
     echo "$name" $(sed -n 's/^label //p' "containers/$name" | cut -d' ' -f1) >> runs
+    echo "key ${TESTPILOT_KEY:-}" >> said
     printf '%s\n' "${FAKE_SAYS:-}"
     # A machine that asks how its job ended reads the answer, if it has
     # standard input.
@@ -1483,7 +1486,10 @@ case $1 in
     [ -n "${FAKE_STAYS:-}" ] || { if [ -n "$gone" ]; then rm "containers/$name"; else sed -i.bak 's/^running$/exited/' "containers/$name" && rm "containers/$name.bak"; fi; } ;;
   image)
     [ "$2" = inspect ] || no "unknown use of image"
-    echo sha256:0123 ;;
+    case $4 in
+      *testpilot.cache*) sed -n 's/^label testpilot.cache=//p' "$(file "$5")" 2>/dev/null || true ;;
+      *) echo sha256:0123 ;;
+    esac ;;
   commit)
     changes=()
     shift
@@ -1544,6 +1550,32 @@ func TestDockerKeepsByTheResult(t *testing.T) {
 		out, _ := cmd.CombinedOutput()
 		if strings.Contains(string(out), "KEPT=yes") != (told == "Failed") {
 			t.Errorf("a job that printed %s and was told %s gave\n%s", printed, told, out)
+		}
+	}
+}
+
+// With CACHE a container is given the machine's socket and nothing more of
+// the cache, and its key names it. An image that cannot serve it is
+// refused before any container runs.
+func TestDockerCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for _, labelled := range []bool{true, false} {
+		bin, state := fakeDocker(t)
+		if labelled {
+			os.WriteFile(filepath.Join(state, "images", "testpilot_runner-gitlab"), []byte("label testpilot.cache=socket\n"), 0o600)
+		}
+		cmd := exec.Command("bash", "backends/docker.sh")
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+state, "TESTPILOT_CACHE=/tmp/tp-cache/0-abc.sock",
+			"IMAGE=testpilot/runner-gitlab", "POOL=gitlab", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=7 tok https://g.example.com", "TESTPILOT_NAME=srv-a-gitlab-0-abc")
+		out, err := cmd.CombinedOutput()
+		said, _ := os.ReadFile(filepath.Join(state, "said"))
+		if labelled && (err != nil || string(said) != "mount /tmp/tp-cache/0-abc.sock:/run/testpilot/cache.sock\nkey 7 tok https://g.example.com cache=unix:/run/testpilot/cache.sock\n") {
+			t.Errorf("the container got %q, %v\n%s", said, err, out)
+		}
+		if !labelled && (err == nil || len(said) != 0 || !strings.Contains(string(out), "CACHE needs an image built from images/linux/service.Dockerfile")) {
+			t.Errorf("an image without the cache gave %v, ran %q\n%s", err, said, out)
 		}
 	}
 }
