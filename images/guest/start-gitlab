@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs exactly one GitLab job, with the line services/gitlab.sh made, from
-# TESTPILOT_KEY or standard input.
+# TESTPILOT_KEY or standard input. With the word docker the job runs in its
+# image, with its services, and one that names no image in the image that
+# the next word names, or ruby:3.1, as on GitLab's own hosted runners.
 set -euo pipefail
 # The service that watches the machine may end while a job runs, as a
 # restart ends it. Then say prints nothing more, and the job goes on.
@@ -19,15 +21,32 @@ unset TESTPILOT_KEY
 # A later word of the line, which a later service may add, is passed over.
 read -r _ token url _ <<<"$key"
 
+# GitLab's own Docker executor runs a job's image and services, and its shell
+# executor runs every job on the machine, as one runner has one executor.
+# Docker must answer before a job comes, and asking wakes one that systemd
+# starts when it is asked. The job's containers are privileged, as on
+# GitLab's own hosted runners, so that a service of docker:dind works, and
+# they share /certs/client, where that service puts the keys the job reaches
+# it with. The machine is one job's, and the job is root on it either way.
+executor=shell
+case ${1:-} in
+  '') ;;
+  docker)
+    executor=docker
+    docker version >/dev/null 2>&1 || { say "start-gitlab docker needs Docker in the image, which images/guest/setup-docker.sh installs"; exit 1; } ;;
+  *) say "start-gitlab takes the word docker or none, not $1"; exit 1 ;;
+esac
+
 cd "$(mktemp -d)"
 (umask 077; cat > config.toml <<END
 [[runners]]
   name = "testpilot"
   url = "$url"
   token = "$token"
-  executor = "shell"
+  executor = "$executor"
   shell = "bash"
 END
+[ "$executor" != docker ] || printf '  [runners.docker]\n    image = "%s"\n    privileged = true\n    volumes = ["/certs/client", "/cache"]\n' "${2:-ruby:3.1}" >> config.toml
 )
 
 # The run log looks for the lines that GitHub's runner prints.

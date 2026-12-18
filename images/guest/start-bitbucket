@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs exactly one Bitbucket step, with the line services/bitbucket.sh made,
-# from TESTPILOT_KEY or standard input.
+# from TESTPILOT_KEY or standard input. With the word docker the step runs in
+# its image, with its services and pipes.
 set -euo pipefail
 # The service that watches the machine may end while a job runs, as a
 # restart ends it. Then say prints nothing more, and the job goes on.
@@ -27,13 +28,46 @@ case $repo in *=*) repo= ;; esac
 cd "${RUNNER_DIR:-$HOME/bitbucket-runner/bin}"
 work=$(mktemp -d)
 
+# With the word docker the runner is Bitbucket's Linux Docker one, which runs
+# each step in containers of the machine's Docker. It is started as
+# Atlassian's own command starts it, in a container of its own, with the
+# machine's /tmp as its working folder. Its secret comes from a file that is
+# on no disk, and it is given the same week to finish its step. Docker must
+# answer first, and asking wakes one that systemd starts when it is asked.
+# sig sends the runner a signal, or does the same to its container. Docker
+# signals no container that is paused, so that one goes on first.
+box=
+image=docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:8.0.0
+sig() {
+  if [ -z "$box" ]; then kill "-$1" "$java"; return; fi
+  case $1 in
+    STOP) docker pause "$box" ;;
+    CONT) docker unpause "$box" 2>/dev/null ;;
+    *) docker unpause "$box" 2>/dev/null; docker kill -s "$1" "$box" ;;
+  esac >/dev/null
+}
+case ${1:-} in
+  '') ;;
+  docker)
+    docker version >/dev/null 2>&1 || { say "start-bitbucket docker needs Docker in the image, which images/guest/setup-docker.sh installs"; exit 1; }
+    box=testpilot-runner work=/tmp
+    # shellcheck disable=SC2086
+    exec 3< <(exec docker run --rm --name "$box" -v /tmp:/tmp -v /var/run/docker.sock:/var/run/docker.sock \
+      -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
+      -e ACCOUNT_UUID="{$account}" ${repo:+-e REPOSITORY_UUID=$repo} -e RUNNER_UUID="{$runner}" -e OAUTH_CLIENT_ID="$id" \
+      -e RUNTIME_PREREQUISITES_ENABLED=true -e WORKING_DIRECTORY=/tmp \
+      -e JAVA_TOOL_OPTIONS=-Dbitbucket.pipelines.runner.shutdown.timeout.seconds=604800 \
+      --env-file <(echo "OAUTH_CLIENT_SECRET=$secret") "$image" 2>&1 </dev/null) ;;
+  *) say "start-bitbucket takes the word docker or none, not $1"; exit 1 ;;
+esac
+
 # A step can read the runner's environment and its command line, so the
 # secret reaches java as an option in a file that is on no disk. Java would
 # still show its options to the same user, in its hsperfdata file and to
 # jcmd, so it keeps both shut. A runner that is told to stop waits thirty
 # seconds for its step, and sending what the step made can take longer, so
 # it is given a week.
-exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$secret") \
+[ -n "$box" ] || exec 3< <(exec java @<(echo "-Dbitbucket.pipelines.runner.oauth.client.secret=$secret") \
   -XX:+IgnoreUnrecognizedVMOptions -XX:UseAVX=2 \
   -XX:-UsePerfData -XX:+DisableAttachMechanism \
   -Dbitbucket.pipelines.runner.environment=PRODUCTION \
@@ -49,7 +83,7 @@ java=$!
 
 # end stops the runner at once, and the machine with it, before a step in it
 # can run a command.
-end() { kill -9 "$java" || true; say "start-bitbucket ended the runner. $*"; exit 1; }
+end() { sig KILL || true; say "start-bitbucket ended the runner. $*"; exit 1; }
 sure() { [ -n "$known" ] || end "It did not say which version it is."; }
 online() { [ -n "$ready" ] || say "Listening for Jobs"; ready=yes; }
 
@@ -78,7 +112,7 @@ while IFS= read -r line <&3; do
       say "$(sed -E 's/.*pipelineUuid=\{(.*)\}, stepUuid=\{(.*)\}\}/::testpilot:: RUN_ID=\1\n::testpilot:: JOB=\2\nRunning job: \2/' <<<"$line")" ;;
     # The runner prints IDs and no names. Its clone knows the repository's.
     *'] Updating step progress to BUILDING.')
-      say "::testpilot:: REPOSITORY=$(sed -n 's|^\turl = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config 2>/dev/null)" ;;
+      say "::testpilot:: REPOSITORY=$(sed -n 's|^\turl = [a-z]*://[^/]*/||p' "$work"/*/build/.git/config "$work"/*/*/build/.git/config 2>/dev/null | head -n 1)" ;;
     # The step's own work is over. A runner that is told to stop goes offline
     # at once, finishes its step and exits. Bitbucket fails the steps that
     # wait when none is online, so this one is halted first, which keeps it
@@ -86,16 +120,16 @@ while IFS= read -r line <&3; do
     # unless it is the last one online.
     *'] Updating step progress to PARSING_TEST_RESULTS.')
       if [ -z "$told" ]; then
-        kill -STOP "$java" || true
+        sig STOP || true
         say "::testpilot:: LEAVING"
         cat >/dev/null || true
-        kill "$java" || true
-        kill -CONT "$java" || true
+        sig TERM || true
+        sig CONT || true
       fi
       told=yes ;;
     # A step that had nothing to do gets no further than these.
     *'] Tearing down directories.'|*'] Setting runner state to not executing step.')
-      [ -n "$told" ] || kill "$java" || true
+      [ -n "$told" ] || sig TERM || true
       told=yes ;;
     *'] Completing step with result Result{status=PASSED,'*) say "Job completed with result: Succeeded" ;;
     *'] Completing step with result '*) say "Job completed with result: Failed" ;;

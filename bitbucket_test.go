@@ -551,7 +551,9 @@ pause() { for _ in $(seq "${PAUSES:-100}"); do [ -n "$told" ] || [ "$PLAY" = dea
 step() {
   say "Setting runner state to executing step."
   say "Executing step. StepId{accountUuid={w-w}, repositoryUuid={r-r}, pipelineUuid={p-p}, stepUuid={s-$1}}"
-  [ "$1" = 1 ] || { sleep 0.5; touch "$NOTES/second"; }
+  # start-bitbucket ends the runner as it reads the line above. A runner
+  # still here 5 seconds on was not ended, however busy the host.
+  [ "$1" = 1 ] || { sleep 5 </dev/null >/dev/null 2>&1; touch "$NOTES/second"; }
   if [ "$PLAY" != skipped ]; then
     mkdir -p "$clone"
     printf '[core]\n\tbare = false\n[remote "origin"]\n\turl = http://bitbucket.org/acme/api\n\tfetch = +refs/heads/main:refs/remotes/origin/main\n' >"$clone/config"
@@ -704,7 +706,6 @@ func TestStartBitbucketHolds(t *testing.T) {
 // command, and that is an error.
 func TestStartBitbucketFailsClosed(t *testing.T) {
 	out, err, noted := guest(t, "deaf", "u-1 id-1 sec-1 w-w r-r", "")
-	time.Sleep(time.Second)
 	if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. It took a second step.\n") || noted("second") != "missing" {
 		t.Errorf("it gave %v\n%s", err, out)
 	}

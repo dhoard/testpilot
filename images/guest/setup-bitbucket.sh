@@ -16,3 +16,6 @@ echo "$sum  /tmp/runner.tar.gz" | sha256sum -c -
 mkdir -p ~/bitbucket-runner
 tar xzf /tmp/runner.tar.gz -C ~/bitbucket-runner
 rm /tmp/runner.tar.gz
+# With Docker in the image, as setup-docker.sh puts it there when it runs
+# before this, the runner that start-bitbucket docker starts is in it too.
+if command -v docker >/dev/null; then sudo docker pull -q "docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:$version"; fi

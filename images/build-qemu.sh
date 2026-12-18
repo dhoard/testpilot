@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# Builds an Ubuntu image for backends/qemu.sh, on a Linux host. The
-# script, if given, runs in the guest to install whatever jobs need.
+# Builds an Ubuntu image for backends/qemu.sh, on a Linux host. Each
+# script, if any is given, runs in the guest in turn to install whatever
+# jobs need.
 #
-#   images/build-qemu.sh key image.qcow2 [script]
+#   images/build-qemu.sh key image.qcow2 [script...]
 #
 # Settings are ARCH (the host's), CPUS (4), MEMORY_MB (4096), DISK_SIZE (40G),
 # BUILD_PORT (2299) and FETCH_MOST (3600), the seconds that Ubuntu's image
 # may take to download.
 set -euo pipefail
-usage="usage: build-qemu.sh key image.qcow2 [script]"
-SSH_KEY=${1:?$usage} image=${2:?$usage} script=${3:-}
+usage="usage: build-qemu.sh key image.qcow2 [script...]"
+SSH_KEY=${1:?$usage} image=${2:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../backends/lib.sh"
 ends=yes
 . "$here/guest/fetch.sh"
-[ -z "$script" ] || [ -f "$script" ] || { echo "there is no script $script" >&2; exit 1; }
+# The scripts are what follows the key and the image.
+shift 2
+for script; do [ -z "$script" ] || [ -f "$script" ] || { echo "there is no script $script" >&2; exit 1; }; done
 [ -f "$SSH_KEY" ] || ssh-keygen -q -t ed25519 -N '' -f "$SSH_KEY"
 
 # The new image replaces the old one only when it is finished. Machines that
@@ -55,8 +58,8 @@ guest_wait "$qpid"
 guest 'cloud-init status --wait >/dev/null || true; sudo touch /etc/cloud/cloud-init.disabled' </dev/null
 tar -C "$here" -c guest | guest tar -x
 guest "guest/setup-unix.sh '$(cat "$SSH_KEY.pub")'" </dev/null
-# The script runs beside the guest folder's, so that it may use what they do.
-[ -z "$script" ] || guest 'cat > guest/tools && chmod +x guest/tools && guest/tools </dev/null' < "$script"
+# A script runs beside the guest folder's, so that it may use what they do.
+for script; do [ -z "$script" ] || guest 'cat > guest/tools && chmod +x guest/tools && guest/tools </dev/null' < "$script"; done
 guest rm -r guest </dev/null
 guest sudo poweroff </dev/null || true
 wait "$qpid"
