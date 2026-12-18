@@ -24,7 +24,7 @@ func fakePodman(t *testing.T) (bin, calls string) {
 	os.WriteFile(filepath.Join(bin, "podman"), []byte(`#!/usr/bin/env bash
 echo "$*" >> "`+calls+`"
 case $1 in
-  info) echo "$FAKE_INFO" ;;
+  info) if [ $# = 1 ]; then echo "    rootless: true"; else echo "$FAKE_INFO"; fi ;;
   image) echo sha256:0123 ;;
   run) echo "with TMPDIR=$TMPDIR" >> "`+calls+`"; printf '%s\n' "${FAKE_SAYS:-}"; sleep "${FAKE_RUNS:-0}" ;;
 esac

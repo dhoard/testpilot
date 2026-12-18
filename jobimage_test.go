@@ -31,6 +31,28 @@ func TestGitLabDockerWord(t *testing.T) {
   executor = "shell"
   shell = "bash"
 `
+	// In a container that cannot run one, a job that names an image ends
+	// before its sources are fetched, with the sentence that every service's
+	// job gets there. GitLab's shell executor would run it with the wrong
+	// tools and say nothing. GitLab shows the script's first line in every
+	// job's log, so that line says whose it is.
+	const refuses = `  pre_get_sources_script = '''
+# Testpilot looks whether this job asks for containers
+if [ -n "${CI_JOB_IMAGE:-}" ]; then
+  echo "` + cannotSentence + `"
+  exit 1
+fi
+'''
+`
+	script := strings.TrimSuffix(strings.SplitN(refuses, "'''\n", 2)[1], "'''\n")
+	for image, want := range map[string]int{"": 0, "postgres:17": 1} {
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(), "CI_JOB_IMAGE="+image)
+		out, _ := cmd.CombinedOutput()
+		if cmd.ProcessState.ExitCode() != want || (want == 1) != (string(out) == cannotSentence+"\n") {
+			t.Errorf("a job with the image %q ended with %d before its sources and said %q", image, cmd.ProcessState.ExitCode(), out)
+		}
+	}
 	docker := func(image string) string {
 		return strings.Replace(before, `"shell"`, `"docker"`, 1) + "  [runners.docker]\n    image = \"" + image + "\"\n    privileged = true\n    volumes = [\"/certs/client\", \"/cache\"]\n"
 	}
@@ -62,8 +84,12 @@ func TestGitLabDockerWord(t *testing.T) {
 		config string
 		asked  string
 		says   string
+		// A virtual machine reads its key on standard input, and a
+		// container has it in TESTPILOT_KEY.
+		machine bool
 	}{
-		{name: "no word", has: "docker podman", config: before},
+		{name: "no word in a virtual machine", has: "docker podman", config: before, machine: true},
+		{name: "no word in a container", has: "docker podman", config: before + refuses},
 		{name: "docker", words: []string{"docker"}, has: "docker podman", config: docker("ruby:3.1"), asked: "docker version\n"},
 		{name: "an image", words: []string{"docker", "registry.example.com/ci/base:1"}, has: "docker", config: docker("registry.example.com/ci/base:1"), asked: "docker version\n"},
 		{name: "Docker that does not answer", words: []string{"docker"}, has: "docker broken",
@@ -91,6 +117,9 @@ func TestGitLabDockerWord(t *testing.T) {
 		}
 		cmd := exec.Command("bash", append([]string{filepath.Join(here, "start-gitlab")}, c.words...)...)
 		cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + tools, "HOME=" + bin, "TMPDIR=" + bin, "BIN=" + bin, "TESTPILOT_KEY=7 tok https://gitlab.example.com"}
+		if c.machine {
+			cmd.Env, cmd.Stdin = cmd.Env[:len(cmd.Env)-1], strings.NewReader("7 tok https://gitlab.example.com\n")
+		}
 		out, err := cmd.CombinedOutput()
 		work, _ := os.ReadFile(filepath.Join(bin, "work"))
 		there := func(s string) string {

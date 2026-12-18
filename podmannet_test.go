@@ -12,9 +12,10 @@ import (
 // A job's own Podman, in a container of images/linux/podman.Dockerfile, gives
 // its containers slirp4netns's network, 10.0.2.0/24 unless told. On a host of
 // that network a Forgejo job's container could not reach the runner's cache
-// by this machine's address, as was seen on December 17, 2026. So both start
+// by this machine's address, as was seen on December 17, 2026. So the start
 // scripts tell Podman the first of four networks that holds none of the
-// machine's routes and resolvers. GitLab's cache is given to the job's
+// machine's routes and resolvers, which the image's testpilot-podman-net
+// prints. An image without that helper has slirp4netns's own, as before. GitLab's cache is given to the job's
 // containers at that network's second address, which is this machine's own
 // 127.0.0.1 once slirp4netns may pass it, so no address of the host is in it.
 func TestPodmanNetworkOfAJob(t *testing.T) {
@@ -33,6 +34,8 @@ func TestPodmanNetworkOfAJob(t *testing.T) {
 		}
 	}
 	onLinux(tools)
+	// images/linux/podman.Dockerfile puts the helper in the image by this name.
+	os.Symlink(filepath.Join(here, "podman-net"), filepath.Join(tools, "testpilot-podman-net"))
 	mktemp, err := exec.LookPath("mktemp")
 	if err != nil {
 		t.Skip("there is no mktemp")
@@ -48,6 +51,7 @@ func TestPodmanNetworkOfAJob(t *testing.T) {
 		routes, resolvers string
 		options           string
 		cache             string
+		bare              bool // the image has no testpilot-podman-net
 	}{
 		{name: "an ordinary host", script: "start-gitlab", key: "7 tok https://g.example.com cache=unix:/run/cache.sock",
 			routes: gateway + route("0001A8C0", "00FFFFFF"), resolvers: "nameserver 192.168.1.1\n",
@@ -68,6 +72,8 @@ func TestPodmanNetworkOfAJob(t *testing.T) {
 		{name: "every one of the four taken", script: "start-forgejo", key: "5 uuid tok https://f.example.com linux",
 			routes: route("0000000A", "000000FF") + route("00001EAC", "0000FFFF") + route("0000A8C0", "0000FFFF"), options: `"cidr=10.0.2.0/24"`},
 		{name: "routes that cannot be read", script: "start-forgejo", key: "5 uuid tok https://f.example.com linux", routes: "-", options: `"cidr=10.0.2.0/24"`},
+		{name: "an image without the helper", script: "start-gitlab", key: "7 tok https://g.example.com cache=unix:/run/cache.sock", bare: true,
+			routes: gateway + route("0002000A", "00FFFFFF"), options: `"cidr=10.0.2.0/24", "allow_host_loopback=true"`, cache: `ServerAddress = "10.0.2.2:47111"`},
 	} {
 		bin := t.TempDir()
 		// Podman's service notes the settings it was started with, and makes its socket.
@@ -80,8 +86,23 @@ func TestPodmanNetworkOfAJob(t *testing.T) {
 			os.WriteFile(routes, []byte(head+c.routes), 0o600)
 		}
 		os.WriteFile(filepath.Join(bin, "resolvers"), []byte(c.resolvers), 0o600)
+		path := tools
+		if c.bare {
+			// The same tools, without the helper.
+			path = t.TempDir()
+			found, _ := os.ReadDir(tools)
+			for _, f := range found {
+				if f.Name() != "testpilot-podman-net" {
+					real, _ := filepath.EvalSymlinks(filepath.Join(tools, f.Name()))
+					if f.Type()&os.ModeSymlink == 0 {
+						real = filepath.Join(tools, f.Name())
+					}
+					os.Symlink(real, filepath.Join(path, f.Name()))
+				}
+			}
+		}
 		cmd := exec.Command("bash", filepath.Join(here, c.script), "docker")
-		cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + tools, "HOME=" + bin, "TMPDIR=" + bin, "BIN=" + bin, "TESTPILOT_KEY=" + c.key,
+		cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + path, "HOME=" + bin, "TMPDIR=" + bin, "BIN=" + bin, "TESTPILOT_KEY=" + c.key,
 			"TESTPILOT_ROUTES=" + routes, "TESTPILOT_RESOLVERS=" + filepath.Join(bin, "resolvers")}
 		out, err := cmd.CombinedOutput()
 		conf, _ := os.ReadFile(filepath.Join(bin, "conf"))

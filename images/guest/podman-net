@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Prints the network for the containers of a job's own Podman, by its first
+# three numbers. images/linux/podman.Dockerfile puts it in the image as
+# testpilot-podman-net, and the start scripts tell Podman what it prints.
+#
+# That Podman gives its containers a network of slirp4netns's, which is
+# 10.0.2.0/24 unless it is told another. On a host whose own network that
+# is, or part of it, the job's containers could reach nothing there, not this
+# machine by its address and no resolver or server beside it. So this is the
+# first of four networks that holds none of this machine's routes and
+# resolvers.
+set -euo pipefail
+for net in 10.0.2 10.153.84 172.30.84 192.168.184; do
+  IFS=. read -r a b c <<<"$net"
+  n=$(((a << 24) | (b << 16) | (c << 8))) busy=
+  # The kernel writes each route's network and mask as eight hex digits,
+  # the last number first. The default route has no mask and is no network.
+  while read -r _ dest _ _ _ _ _ mask _; do
+    if [[ $dest =~ ^[0-9A-Fa-f]{8}$ && $mask =~ ^[0-9A-Fa-f]{8}$ ]]; then
+      d=$((16#${dest:6:2}${dest:4:2}${dest:2:2}${dest:0:2})) m=$((16#${mask:6:2}${mask:4:2}${mask:2:2}${mask:0:2}))
+      if [ "$m" != 0 ] && { [ $((n & m)) = "$d" ] || [ $((d & 0xffffff00)) = "$n" ]; }; then busy=yes; fi
+    fi
+  done < <(cat "${TESTPILOT_ROUTES:-/proc/net/route}" 2>/dev/null)
+  while read -r word addr _; do
+    if [ "$word" = nameserver ] && [ "${addr%.*}" = "$net" ]; then busy=yes; fi
+  done < <(cat "${TESTPILOT_RESOLVERS:-/etc/resolv.conf}" 2>/dev/null)
+  [ -n "$busy" ] || break
+done
+# Where all four are taken, the first is as good as any.
+[ -z "$busy" ] || net=10.0.2
+echo "$net"
