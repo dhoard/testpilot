@@ -14,3 +14,22 @@ call() {
   fi
   return "$code"
 }
+
+# setup_args takes, for the word setup, the scope from the name that follows
+# it, and asks for $2 on the terminal if SERVICE_TOKEN is not set, without
+# showing it.
+setup_args() {
+  SERVICE_SCOPE=$1
+  [ -z "${SERVICE_TOKEN:-}" ] || return 0
+  printf 'Paste %s. It is not shown. ' "$2" >&2
+  IFS= read -rs SERVICE_TOKEN || true
+  echo >&2
+  [ -n "$SERVICE_TOKEN" ] || { echo "No token was given." >&2; exit 1; }
+}
+
+# setup_done prints the settings that setup found, for host.env.
+setup_done() {
+  echo "$1" >&2
+  shift
+  printf '%s\n' "$@"
+}

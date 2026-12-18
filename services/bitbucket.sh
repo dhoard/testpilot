@@ -3,6 +3,7 @@
 # Settings are SERVICE_TOKEN, an API token of an Atlassian account, and
 # SERVICE_SCOPE, which is workspaces/NAME or repositories/WORKSPACE/REPO.
 set -euo pipefail
+[ "${1:-}" != setup ] || { . "$(dirname "$0")/lib.sh"; setup_args "${2:-}" "an API token of your Atlassian account, with scopes, for the app Bitbucket"; }
 : "${SERVICE_TOKEN:?set SERVICE_TOKEN to an API token of an Atlassian account}"
 url=${SERVICE_URL:-https://api.bitbucket.org}
 scope=${SERVICE_SCOPE:?set SERVICE_SCOPE, such as workspaces/NAME}
@@ -95,6 +96,19 @@ case ${1:-} in
     id=$(ask "$runners" -d '{"name": "testpilot-check", "labels": ["linux.shell"]}' | jq -er '.uuid[1:-1]')
     ask -X DELETE "$runners/%7B$id%7D" >/dev/null
     echo "Bitbucket lets us manage runners for $scope." ;;
+  setup)
+    out=$(call -w '\n%{http_code}' "$api") || exit 1
+    case ${out##*$'\n'} in
+      200) ;;
+      401) echo "Bitbucket refused the token, which must be an API token with scopes, for the app Bitbucket." >&2; exit 1 ;;
+      403) echo "The token needs the scope $([ "${scope%%/*}" = workspaces ] && echo read:workspace:bitbucket || echo read:repository:bitbucket), and read:runner:bitbucket and write:runner:bitbucket." >&2; exit 1 ;;
+      404) echo "Bitbucket has no $scope that this token can see, so check the name." >&2; exit 1 ;;
+      *) echo "Bitbucket answered ${out##*$'\n'}." >&2; exit 1 ;;
+    esac
+    id=$(ask "$runners" -d '{"name": "testpilot-check", "labels": ["linux.shell"]}' | jq -er '.uuid[1:-1]') ||
+      { echo "Bitbucket did not let the token make a runner, so it needs read:runner:bitbucket and write:runner:bitbucket, and its owner must be an admin of $scope." >&2; exit 1; }
+    ask -X DELETE "$runners/%7B$id%7D" >/dev/null
+    setup_done "Bitbucket lets us manage runners for $scope." "SERVICE_TOKEN=$SERVICE_TOKEN" "SERVICE_SCOPE=$scope" ;;
   left)
     names=$(named "$TESTPILOT_HOST." '^[^.]+-[0-9]+-[a-z0-9]+$' | cut -d' ' -f2-)
     [ -n "$names" ] || exit 0
@@ -105,5 +119,5 @@ case ${1:-} in
   # Bitbucket fails a step when no runner with its labels is online.
   online) ;;
   pause) away ;;
-  *) echo "usage: bitbucket.sh start|stop|check|left|online|pause" >&2; exit 2 ;;
+  *) echo "usage: bitbucket.sh start|stop|check|setup|left|online|pause" >&2; exit 2 ;;
 esac
