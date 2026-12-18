@@ -17,5 +17,6 @@ mkdir -p ~/bitbucket-runner
 tar xzf /tmp/runner.tar.gz -C ~/bitbucket-runner
 rm /tmp/runner.tar.gz
 # With Docker in the image, as setup-docker.sh puts it there when it runs
-# before this, the runner that start-bitbucket docker starts is in it too.
-if command -v docker >/dev/null; then sudo docker pull -q "docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:$version"; fi
+# before this, the runner that start-bitbucket docker starts is in it too,
+# by the same sum as there. A Mac's runner has no Docker kind.
+if [ "$(uname -s)" != Darwin ] && command -v docker >/dev/null; then sudo docker pull -q "docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:$version@sha256:c69c58b2826a2ebbf98a9d470aa39cae47066f0d1465bf8f4ad7fdb14e031dc6"; fi
