@@ -57,6 +57,22 @@ need() {
 ssh_opts=(-F /dev/null -i "$SSH_KEY" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no
   -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=60
   -o ServerAliveInterval=30 -o BatchMode=yes)
+# On Linux the firewall lets the pool's user reach a guest's sshd only from
+# 127.0.0.2. QEMU's user network runs as that user too, and the kernel gives
+# what it sends to this host the source 127.0.0.1, whatever a guest asks, so
+# a job cannot reach the sshd of another machine, nor a service of this host.
+[ "$(uname)" != Linux ] || ssh_opts=(-o BindAddress=127.0.0.2 "${ssh_opts[@]}")
+
+# port_taken fails unless something listens on the TCP port $1 of this host.
+# On Linux the firewall would refuse a try from here, so the kernel's table
+# of sockets is read.
+port_taken() {
+  if [ -r /proc/net/tcp ]; then
+    awk -v p="$(printf ':%04X' "$1")" '$4 == "0A" && substr($2, length($2) - 4) == p { found = 1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+  else
+    (: < "/dev/tcp/127.0.0.1/$1") 2>/dev/null
+  fi
+}
 
 # key_check fails at once if SSH_KEY cannot be read. Without it the only sign
 # is a guest that never answers.

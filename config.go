@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -179,6 +180,8 @@ func (e *env) config() config {
 	if cfg.Run != "" {
 		if err := findProgram(cfg.Run); err != nil {
 			e.fail("BACKEND cannot be started (%v)", err)
+		} else if dir, old := olderBackends(cfg.Run); old {
+			e.fail("The backends in %s are older than this Testpilot, and its firewall would keep the pool from its machines. Copy them again, as Upgrading in testpilot help setup shows", dir)
 		}
 	}
 	if cfg.Cache != "" {
@@ -197,6 +200,20 @@ func (e *env) config() config {
 		e.fail("LOG_DIR cannot be created (%v)", err)
 	}
 	return cfg
+}
+
+// olderBackends tells of qemu.sh on Linux whether its lib.sh is from before
+// 1.1.0, whose ssh reaches a machine from 127.0.0.1. The firewall of 1.1.0
+// lets the pool reach its machines only from 127.0.0.2, so such a pool would
+// wait for machines it never reaches. A qemu.sh with no lib.sh beside it is
+// someone's own.
+func olderBackends(run string) (string, bool) {
+	if runtime.GOOS != "linux" || filepath.Base(run) != "qemu.sh" {
+		return "", false
+	}
+	dir := filepath.Dir(run)
+	lib, err := os.ReadFile(filepath.Join(dir, "lib.sh"))
+	return dir, err == nil && !strings.Contains(string(lib), "BindAddress=127.0.0.2")
 }
 
 // cacheBackends give each machine the cache of TESTPILOT_CACHE.

@@ -53,7 +53,7 @@ fi
 host=127.0.0.1 port=$(( ${BASE_PORT:-2200} + TESTPILOT_SLOT ))
 # QEMU would not start on a port that is taken, and whatever has the port
 # would answer in the machine's place.
-if (: < "/dev/tcp/$host/$port") 2>/dev/null; then
+if port_taken "$port"; then
   echo "port $port is in use, so no machine can start on it. Give each qemu.sh pool a BASE_PORT of its own. A pool can try, open or check one thing at a time." >&2
   exit 1
 fi

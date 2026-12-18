@@ -90,7 +90,9 @@ table inet testpilot {
   chain job {
     ct state established,related accept
     meta l4proto { tcp, udp } th dport 53 jump dns
-    ip daddr 127.0.0.0/8 tcp dport 2200-2999 accept   # testpilot reaching guest sshd
+    # The pool's ssh reaching a guest's sshd, which it does from 127.0.0.2.
+    # What QEMU's user network sends to this host comes from 127.0.0.1.
+    ip saddr 127.0.0.2 ip daddr 127.0.0.0/8 tcp dport 2200-2999 accept
     fib daddr type local drop   # every address this host has
     ip daddr $private4 drop
     ip6 daddr $private6 drop
