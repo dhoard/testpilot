@@ -33,6 +33,19 @@ done
 cd "$(mktemp -d)"
 (umask 077; echo "$token" > token)
 
+# A job that names a container needs Docker, which the runner finds by
+# itself. With the word docker, as images/linux/podman.Dockerfile gives it,
+# and no Docker but a Podman, the runner is given that, at a socket that only
+# its user can reach.
+if [ "${1:-}" = docker ] && ! docker version >/dev/null 2>&1 && command -v podman >/dev/null 2>&1; then
+  podman system service --time=0 "unix://$PWD/podman.sock" >/dev/null 2>&1 &
+  # Forgejo's runner looks for Docker as it starts, so the socket must be
+  # there first, however busy the machine.
+  for _ in {1..100}; do [ -S podman.sock ] || sleep 0.1; done
+  [ -S podman.sock ] || { say "start-forgejo docker could not start Podman's service"; exit 1; }
+  export DOCKER_HOST=unix://$PWD/podman.sock
+fi
+
 # The runner declares itself to Forgejo before it takes a job, and fails if
 # Forgejo is slow or away for a moment. Then it is started again, three times
 # in all and five seconds apart, but not when Forgejo refused it. The run log
@@ -52,8 +65,16 @@ for try in 1 2 3; do
           repo=${line#*repo is }
           say "::testpilot:: REPOSITORY=${repo%% *}"
           say "Running job: ${repo%% *}" ;;
+        # Forgejo forgets the runner of a job that it stopped, and the runner
+        # goes on with the job all the same, heard by no one. So it is ended
+        # here, and the machine goes.
+        *"ReportState error: unauthenticated: unregistered runner"*)
+          [ -e stopped ] || say "Job completed with result: Canceled"
+          : > stopped
+          pkill -9 -x forgejo-runner || true ;;
       esac
     done || status=$?
+  [ ! -e stopped ] || exit 0
   [ -e again ] && [ "$try" -lt 3 ] || exit "$status"
   say "The runner could not declare itself to Forgejo, so it starts again in 5 seconds"
   sleep 5

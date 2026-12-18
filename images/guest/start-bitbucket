@@ -34,16 +34,21 @@ work=$(mktemp -d)
 # machine's /tmp as its working folder. Its secret comes from a file that is
 # on no disk, and it is given the same week to finish its step. Docker must
 # answer first, and asking wakes one that systemd starts when it is asked.
+# The image is the one that was tried, for x64 and ARM, by its sum.
 # sig sends the runner a signal, or does the same to its container. Docker
-# signals no container that is paused, so that one goes on first.
+# signals no container that is paused, so that one goes on first. And the
+# container's first process is a shell that passes no signal on, so one that
+# the runner should hear goes to its java.
 box=
-image=docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:8.0.0
+image=docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:8.0.0@sha256:c69c58b2826a2ebbf98a9d470aa39cae47066f0d1465bf8f4ad7fdb14e031dc6
 sig() {
   if [ -z "$box" ]; then kill "-$1" "$java"; return; fi
   case $1 in
     STOP) docker pause "$box" ;;
     CONT) docker unpause "$box" 2>/dev/null ;;
-    *) docker unpause "$box" 2>/dev/null; docker kill -s "$1" "$box" ;;
+    KILL) docker kill "$box" ;;
+    *) docker unpause "$box" 2>/dev/null
+      docker exec "$box" sh -c 'for p in /proc/[0-9]*; do read -r c <"$p/comm" && [ "$c" = java ] && kill "-$0" "${p#/proc/}"; done' "$1" ;;
   esac >/dev/null
 }
 case ${1:-} in
@@ -90,6 +95,9 @@ online() { [ -n "$ready" ] || say "Listening for Jobs"; ready=yes; }
 known= asked= ready= step= told=
 # The run log looks for the lines that GitHub's runner prints.
 while IFS= read -r line <&3; do
+  # The runner's own words for a step that was stopped would be taken for
+  # its result, so ours come first.
+  case $line in *'] Step was completed with result: '*) say "Job completed with result: Canceled" ;; esac
   say "$line"
   case $line in
     # Bitbucket has no runner that takes one step only, so this one is
@@ -133,6 +141,5 @@ while IFS= read -r line <&3; do
       told=yes ;;
     *'] Completing step with result Result{status=PASSED,'*) say "Job completed with result: Succeeded" ;;
     *'] Completing step with result '*) say "Job completed with result: Failed" ;;
-    *'] Step was completed with result: '*) say "Job completed with result: Canceled" ;;
   esac
 done

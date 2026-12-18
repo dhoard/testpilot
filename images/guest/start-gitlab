@@ -24,16 +24,17 @@ read -r _ token url _ <<<"$key"
 # GitLab's own Docker executor runs a job's image and services, and its shell
 # executor runs every job on the machine, as one runner has one executor.
 # Docker must answer before a job comes, and asking wakes one that systemd
-# starts when it is asked. The job's containers are privileged, as on
-# GitLab's own hosted runners, so that a service of docker:dind works, and
-# they share /certs/client, where that service puts the keys the job reaches
-# it with. The machine is one job's, and the job is root on it either way.
-executor=shell
+# starts when it is asked. Where there is no Docker but a Podman, as in a
+# container of images/linux/podman.Dockerfile, the executor uses that.
+executor=shell engine=
 case ${1:-} in
   '') ;;
   docker)
     executor=docker
-    docker version >/dev/null 2>&1 || { say "start-gitlab docker needs Docker in the image, which images/guest/setup-docker.sh installs"; exit 1; } ;;
+    if docker version >/dev/null 2>&1; then engine=docker
+    elif command -v podman >/dev/null 2>&1; then engine=podman
+    else say "start-gitlab docker needs Docker in the image, which images/guest/setup-docker.sh installs"; exit 1
+    fi ;;
   *) say "start-gitlab takes the word docker or none, not $1"; exit 1 ;;
 esac
 
@@ -46,8 +47,25 @@ cd "$(mktemp -d)"
   executor = "$executor"
   shell = "bash"
 END
-[ "$executor" != docker ] || printf '  [runners.docker]\n    image = "%s"\n    privileged = true\n    volumes = ["/certs/client", "/cache"]\n' "${2:-ruby:3.1}" >> config.toml
+# With Docker the job's containers are privileged, as on GitLab's own hosted
+# runners, so that a service of docker:dind works, and they share
+# /certs/client, where that service puts the keys the job reaches it with.
+# The machine is one job's, and the job is root on it either way. With
+# Podman they are the runner's own user's, never privileged, and each job
+# has a network of its own, which its services need there.
+case $engine in
+  docker) printf '  [runners.docker]\n    image = "%s"\n    privileged = true\n    volumes = ["/certs/client", "/cache"]\n' "${2:-ruby:3.1}" ;;
+  podman) printf '  environment = ["FF_NETWORK_PER_BUILD=true"]\n  [runners.docker]\n    host = "unix://%s/podman.sock"\n    image = "%s"\n' "$PWD" "${2:-ruby:3.1}" ;;
+esac >> config.toml
 )
+
+# Podman has no service of its own in a container, so this starts one for
+# the job, at a socket that only the runner's user can reach.
+if [ "$engine" = podman ]; then
+  podman system service --time=0 "unix://$PWD/podman.sock" >/dev/null 2>&1 &
+  for _ in $(seq 100); do [ -S podman.sock ] || sleep 0.1; done
+  [ -S podman.sock ] || { say "start-gitlab docker could not start Podman's service"; exit 1; }
+fi
 
 # The run log looks for the lines that GitHub's runner prints.
 gitlab-runner --log-format text run-single --config config.toml --runner testpilot --max-builds 1 2>&1 |

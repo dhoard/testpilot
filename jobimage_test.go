@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -14,7 +15,10 @@ import (
 // so a pool that stands runs every job on the machine as before. With the
 // word docker it asks Docker first and has GitLab's Docker executor run the
 // job, in ruby:3.1 where the job names no image, or in the image that the
-// next word names. The runner's token stays in a file of its user alone.
+// next word names. Where there is no Docker but a Podman, it starts Podman's
+// service at a socket of its own and gives the executor that, with a network
+// for each job and nothing privileged. The runner's token stays in a file of
+// its user alone.
 func TestGitLabDockerWord(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the guest scripts need bash")
@@ -30,34 +34,68 @@ func TestGitLabDockerWord(t *testing.T) {
 	docker := func(image string) string {
 		return strings.Replace(before, `"shell"`, `"docker"`, 1) + "  [runners.docker]\n    image = \"" + image + "\"\n    privileged = true\n    volumes = [\"/certs/client\", \"/cache\"]\n"
 	}
+	podman := func(image string) string {
+		return strings.Replace(before, `"shell"`, `"docker"`, 1) + "  environment = [\"FF_NETWORK_PER_BUILD=true\"]\n  [runners.docker]\n    host = \"unix://{DIR}/podman.sock\"\n    image = \"" + image + "\"\n"
+	}
+	// The script finds only the tools it needs and the stand-ins, so that a
+	// Docker or Podman of this computer is not taken for the image's.
+	tools := t.TempDir()
+	for _, name := range []string{"bash", "sh", "cat", "cut", "ls", "mktemp", "pwd", "python3", "sed", "seq", "sleep", "uname"} {
+		if path, err := exec.LookPath(name); err == nil {
+			os.Symlink(path, filepath.Join(tools, name))
+		} else if name == "python3" {
+			t.Skip("the stand-in for Podman needs python3")
+		}
+	}
 	for _, c := range []struct {
 		name   string
 		words  []string
-		broken bool
+		has    string
 		config string
 		asked  string
 		says   string
 	}{
-		{name: "no word", config: before},
-		{name: "docker", words: []string{"docker"}, config: docker("ruby:3.1"), asked: "version\n"},
-		{name: "an image", words: []string{"docker", "registry.example.com/ci/base:1"}, config: docker("registry.example.com/ci/base:1"), asked: "version\n"},
-		{name: "no Docker", words: []string{"docker"}, broken: true, asked: "version\n",
-			says: "start-gitlab docker needs Docker in the image, which images/guest/setup-docker.sh installs\n"},
-		{name: "another word", words: []string{"podman"}, says: "start-gitlab takes the word docker or none, not podman\n"},
+		{name: "no word", has: "docker podman", config: before},
+		{name: "docker", words: []string{"docker"}, has: "docker podman", config: docker("ruby:3.1"), asked: "docker version\n"},
+		{name: "an image", words: []string{"docker", "registry.example.com/ci/base:1"}, has: "docker", config: docker("registry.example.com/ci/base:1"), asked: "docker version\n"},
+		{name: "Docker that does not answer", words: []string{"docker"}, has: "docker broken",
+			asked: "docker version\n", says: "start-gitlab docker needs Docker in the image, which images/guest/setup-docker.sh installs\n"},
+		{name: "neither", words: []string{"docker"}, says: "start-gitlab docker needs Docker in the image, which images/guest/setup-docker.sh installs\n"},
+		{name: "Podman alone", words: []string{"docker"}, has: "podman", config: podman("ruby:3.1"), asked: "podman system service --time=0 unix://{DIR}/podman.sock\n"},
+		{name: "Podman and an image", words: []string{"docker", "alpine:3.22"}, has: "docker broken podman", config: podman("alpine:3.22"),
+			asked: "docker version\npodman system service --time=0 unix://{DIR}/podman.sock\n"},
+		{name: "Podman whose service does not start", words: []string{"docker"}, has: "podman mute",
+			asked: "podman system service --time=0 unix://{DIR}/podman.sock\n", says: "start-gitlab docker could not start Podman's service\n"},
+		{name: "another word", words: []string{"podman"}, has: "docker podman", says: "start-gitlab takes the word docker or none, not podman\n"},
 	} {
 		bin := t.TempDir()
-		os.WriteFile(filepath.Join(bin, "gitlab-runner"), []byte("#!/bin/sh\ncat config.toml > \"$BIN/config\"; ls -l config.toml | cut -c1-10 > \"$BIN/mode\"\n"), 0o755)
-		os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho \"$*\" >> \"$BIN/asked\"; [ ! -e \"$BIN/broken\" ]\n"), 0o755)
-		if c.broken {
-			os.WriteFile(filepath.Join(bin, "broken"), nil, 0o600)
+		os.WriteFile(filepath.Join(bin, "gitlab-runner"), []byte("#!/bin/sh\npwd > \"$BIN/work\"; cat config.toml > \"$BIN/config\"; ls -l config.toml | cut -c1-10 > \"$BIN/mode\"\n"), 0o755)
+		for _, has := range strings.Fields(c.has) {
+			switch has {
+			case "docker":
+				os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho \"docker $*\" >> \"$BIN/asked\"; [ ! -e \"$BIN/broken\" ]\n"), 0o755)
+			case "podman":
+				// Podman's service makes its socket, unless it is mute.
+				os.WriteFile(filepath.Join(bin, "podman"), []byte("#!/bin/sh\necho \"podman $*\" >> \"$BIN/asked\"\n[ -e \"$BIN/mute\" ] || python3 -c 'import os, socket, sys; os.chdir(os.path.dirname(sys.argv[1][7:])); socket.socket(socket.AF_UNIX).bind(\"podman.sock\")' \"$4\"\n"), 0o755)
+			default:
+				os.WriteFile(filepath.Join(bin, has), nil, 0o600)
+			}
 		}
 		cmd := exec.Command("bash", append([]string{filepath.Join(here, "start-gitlab")}, c.words...)...)
-		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin, "TESTPILOT_KEY=7 tok https://gitlab.example.com")
+		cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + tools, "HOME=" + bin, "TMPDIR=" + bin, "BIN=" + bin, "TESTPILOT_KEY=7 tok https://gitlab.example.com"}
 		out, err := cmd.CombinedOutput()
+		work, _ := os.ReadFile(filepath.Join(bin, "work"))
+		there := func(s string) string {
+			if len(work) == 0 {
+				found, _ := filepath.Glob(filepath.Join(bin, "tmp.*"))
+				work = []byte(strings.Join(found, ""))
+			}
+			return strings.ReplaceAll(s, "{DIR}", strings.TrimSpace(string(work)))
+		}
 		config, _ := os.ReadFile(filepath.Join(bin, "config"))
 		asked, _ := os.ReadFile(filepath.Join(bin, "asked"))
-		if string(config) != c.config || string(asked) != c.asked || (err == nil) != (c.says == "") || string(out) != c.says {
-			t.Errorf("%s: it gave %v and said %q, asked Docker %q, and the runner read\n%s", c.name, err, out, asked, config)
+		if string(config) != there(c.config) || string(asked) != there(c.asked) || (err == nil) != (c.says == "") || string(out) != c.says {
+			t.Errorf("%s: it gave %v and said %q, asked %q, and the runner read\n%s", c.name, err, out, asked, config)
 		}
 		if mode, _ := os.ReadFile(filepath.Join(bin, "mode")); c.config != "" && string(mode) != "-rw-------\n" {
 			t.Errorf("%s: the runner's token is in a file of mode %s", c.name, mode)
@@ -68,7 +106,7 @@ func TestGitLabDockerWord(t *testing.T) {
 // guestDocker stands in for the docker command in a guest. It notes what it
 // is asked, without the secret's file, runs the pretend runner as a
 // container's process, and pauses, resumes and signals it as Docker does a
-// container. Like Docker, it signals no container that is paused.
+// container. Like Docker, it runs nothing in a container that is paused.
 const guestDocker = `#!/usr/bin/env bash
 note=$*
 case $1 in
@@ -82,14 +120,16 @@ case $1 in
     echo $$ >"$NOTES/pid"
     exec java from-docker "-Dbitbucket.pipelines.runner.directory.working=$NOTES/work" ;;
 esac
+[ "$1" != exec ] || note="exec $2 ${!#}"
 echo "$note" >>"$NOTES/asked"
 pid=$(cat "$NOTES/pid")
 case $1 in
   pause) kill -STOP "$pid" && touch "$NOTES/paused" ;;
   unpause) [ -e "$NOTES/paused" ] || { echo "the container is not paused" >&2; exit 1; }
     rm "$NOTES/paused"; kill -CONT "$pid" ;;
-  kill) [ ! -e "$NOTES/paused" ] || { echo "the container is paused" >&2; exit 1; }
-    kill "-$3" "$pid" ;;
+  kill) kill -KILL "$pid" ;;
+  exec) [ ! -e "$NOTES/paused" ] || { echo "the container is paused" >&2; exit 1; }
+    kill "-${!#}" "$pid" ;;
 esac
 `
 
@@ -134,7 +174,7 @@ func TestStartBitbucketDocker(t *testing.T) {
 	const run = "run --rm --name testpilot-runner -v /tmp:/tmp -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/docker/containers:/var/lib/docker/containers:ro " +
 		"-e ACCOUNT_UUID={w-w} -e REPOSITORY_UUID={r-r} -e RUNNER_UUID={u-1} -e OAUTH_CLIENT_ID=id-1 -e RUNTIME_PREREQUISITES_ENABLED=true -e WORKING_DIRECTORY=/tmp " +
 		"-e JAVA_TOOL_OPTIONS=-Dbitbucket.pipelines.runner.shutdown.timeout.seconds=604800 --env-file FILE " +
-		"docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:8.0.0"
+		"docker-public.packages.atlassian.com/sox/atlassian/bitbucket-pipelines-runner:8.0.0@sha256:c69c58b2826a2ebbf98a9d470aa39cae47066f0d1465bf8f4ad7fdb14e031dc6"
 	out, err, noted := dockerGuest(t, "passed", key, "docker")
 	at := 0
 	for _, w := range []string{"] Runner version: 8.0.0\nCurrent runner version: '8.0.0'\n", "stepUuid={s-1}}\nListening for Jobs\n::testpilot:: RUN_ID=p-p\n::testpilot:: JOB=s-1\nRunning job: s-1\n",
@@ -145,7 +185,7 @@ func TestStartBitbucketDocker(t *testing.T) {
 		}
 		at += i
 	}
-	want := "version\n" + run + "\npause testpilot-runner\nunpause testpilot-runner\nkill -s TERM testpilot-runner\nunpause testpilot-runner"
+	want := "version\n" + run + "\npause testpilot-runner\nunpause testpilot-runner\nexec testpilot-runner TERM\nunpause testpilot-runner"
 	if got := noted("asked"); err != nil || got != want {
 		t.Errorf("it gave %v, and Docker was asked\n%s\nwant\n%s", err, got, want)
 	}
@@ -164,12 +204,12 @@ func TestStartBitbucketDocker(t *testing.T) {
 		t.Errorf("a workspace's runner gave %v, and Docker was asked\n%s\n%s", err, noted("asked"), out)
 	}
 	// A step that was over before it began is told to stop as it is.
-	if out, err, noted := dockerGuest(t, "skipped", key, "docker"); err != nil || !strings.HasSuffix(noted("asked"), "\nkill -s TERM testpilot-runner") || strings.Contains(noted("asked"), "\npause ") {
+	if out, err, noted := dockerGuest(t, "skipped", key, "docker"); err != nil || !strings.HasSuffix(noted("asked"), "\nexec testpilot-runner TERM") || strings.Contains(noted("asked"), "\npause ") {
 		t.Errorf("a step that was skipped gave %v, and Docker was asked\n%s\n%s", err, noted("asked"), out)
 	}
 	// A runner that does not stop is ended with its container.
 	out, err, noted = dockerGuest(t, "deaf", key, "docker")
-	if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. It took a second step.\n") || noted("second") != "missing" || !strings.HasSuffix(noted("asked"), "\nkill -s KILL testpilot-runner") {
+	if err == nil || !strings.HasSuffix(out, "start-bitbucket ended the runner. It took a second step.\n") || noted("second") != "missing" || !strings.HasSuffix(noted("asked"), "\nkill testpilot-runner") {
 		t.Errorf("a deaf runner gave %v, and Docker was asked\n%s\n%s", err, noted("asked"), out)
 	}
 	// Without Docker in the image it says so, and with another word too,
@@ -260,5 +300,70 @@ esac`,
 		if err != nil || string(ran) != c.ran || built != nil {
 			t.Errorf("%s: it gave %v, ran %q and built %v\n%s", c.name, err, ran, built == nil, out)
 		}
+	}
+}
+
+// Forgejo forgets the runner of a job that someone stopped, and the runner
+// then runs the job on, reporting to no one. The guest ends it, says that the
+// job was stopped, and leaves as after any job.
+func TestForgejoStoppedJob(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	bin := t.TempDir()
+	// The runner takes a job and, as Forgejo stops it, says so once a moment
+	// for as long as it lives, as v13.3.0 did on 2026-12-17.
+	runner := `echo $$ > "$BIN/pid"
+echo 'level=info msg="runner: r, with version: v13.3.0, with labels: [self-hosted], ephemeral: true, declared successfully"'
+echo 'level=info msg="task 7 repo is acme/api https://data.forgejo.org https://f.example.com"'
+for n in $(seq 200); do
+  echo 'level=warning msg="ReportLog error: unauthenticated: unregistered runner" task_id=7'
+  echo 'level=warning msg="ReportState error: unauthenticated: unregistered runner" task_id=7'
+  sleep 0.05
+done
+touch "$BIN/outlived"`
+	os.WriteFile(filepath.Join(bin, "forgejo-runner"), []byte("#!/bin/sh\n"+runner+"\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "pkill"), []byte("#!/bin/sh\necho \"$*\" >> \"$BIN/ended\"; kill \"$(cat \"$BIN/pid\")\"\n"), 0o755)
+	cmd := exec.Command("bash", filepath.Join(here, "start-forgejo"))
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin, "BIN="+bin, "TESTPILOT_KEY=7 u-u tok https://f.example.com self-hosted")
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	asked, _ := os.ReadFile(filepath.Join(bin, "ended"))
+	_, outlived := os.Stat(filepath.Join(bin, "outlived"))
+	if err != nil || time.Since(start) > 5*time.Second || outlived == nil || !strings.HasPrefix(string(asked), "-9 -x forgejo-runner\n") ||
+		strings.Count(string(out), "Job completed with result: Canceled\n") != 1 || !strings.Contains(string(out), "Running job: acme/api\n") {
+		t.Errorf("it gave %v after %s, ended the runner with %q, and said\n%s", err, time.Since(start), asked, out)
+	}
+}
+
+// A Bitbucket step that someone stopped is recorded as Canceled, and not by
+// the runner's own words for it.
+func TestBitbucketStoppedStepRecord(t *testing.T) {
+	out, err, _ := guest(t, "stopped", "u-1 id-1 sec-1 w-w r-r", "")
+	r := newRun(testConfig(""), "x", 0)
+	for line := range strings.Lines(out) {
+		r.line(strings.TrimSpace(line))
+	}
+	if err != nil || r.Result != "Canceled" {
+		t.Errorf("it gave %v and the record says %q\n%s", err, r.Result, out)
+	}
+}
+
+// The image of Bitbucket's runner that a machine image holds is the one the
+// start script starts, by the same sum.
+func TestBitbucketRunnerImagePinned(t *testing.T) {
+	sum := regexp.MustCompile(`bitbucket-pipelines-runner:(\$version|8\.0\.0)@(sha256:[0-9a-f]{64})`)
+	var sums []string
+	for _, name := range []string{"images/guest/start-bitbucket", "images/guest/setup-bitbucket.sh"} {
+		b, _ := os.ReadFile(name)
+		m := sum.FindSubmatch(b)
+		if m == nil {
+			t.Fatalf("%s names the runner's image by no sum", name)
+		}
+		sums = append(sums, string(m[2]))
+	}
+	if sums[0] != sums[1] {
+		t.Errorf("the start script has %s and the setup script %s", sums[0], sums[1])
 	}
 }
