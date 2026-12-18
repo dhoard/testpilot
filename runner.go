@@ -24,7 +24,13 @@ var (
 	errNoJob   = errors.New("the runner stopped without taking a job")
 	errTimeout = errors.New("the job ran longer than JOB_TIMEOUT")
 	errBoot    = errors.New("no runner connected within BOOT_TIMEOUT. The image may be broken, or older than Testpilot and in need of a rebuild")
+	errHeld    = errors.New("the machine did not end within 2 minutes of the pool's last word to it, so it was stopped")
 )
+
+// heldGrace is how long a machine has to end once the pool has said its
+// last word to it. A job is root on its machine, and can hold the machine's
+// input open, so the pool does not wait for that. Only the tests change it.
+var heldGrace = 2 * time.Minute
 
 // maxPrinted is how much of a runner's output is printed, so that a job cannot
 // fill the disk with it. One line may pass it, and only the tests change it.
@@ -39,7 +45,7 @@ func (p *pool) keepAlive(ctx context.Context, n int) {
 		name := runnerName(cfg, n)
 		err := p.once(ctx, name, n)
 		// A job that ran too long says nothing about the backend.
-		if err == nil || err == errTimeout || ctx.Err() != nil {
+		if err == nil || err == errTimeout || err == errHeld || ctx.Err() != nil {
 			failures = 0
 			continue
 		}
@@ -109,27 +115,45 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	cm, forward := p.cacheFor(n)
 	defer cm.close()
 	cfg.Env = slices.Concat(cfg.Env, forward)
+	// With a service that tells how a job ended, the record and whether a
+	// failed machine is kept go by what the service said, which the pool
+	// writes to TESTPILOT_RESULT for the backend, and never by what the
+	// machine prints, as the job could print anything.
+	result := ""
+	if p.tells {
+		f, err := os.CreateTemp("", "testpilot-result-")
+		if err != nil {
+			return err
+		}
+		f.Close()
+		result = f.Name()
+		defer os.Remove(result)
+		cfg.Env = slices.Concat(cfg.Env, []string{"TESTPILOT_RESULT=" + result})
+	}
 	r := newRun(cfg, name, n)
+	r.told = p.tells
 	log := openRunLog(cfg.LogDir, cfg.LogSize, r)
 	slog.Info("runner started", "runner", name)
 
 	// What the machine reads after its key is written from more than one
 	// place, each line whole.
 	var letMu sync.Mutex
+	var held *time.Timer
 	tell := func(line string, end bool) {
 		letMu.Lock()
 		defer letMu.Unlock()
 		if line != "" {
 			let.WriteString(line + "\n")
 		}
-		if end {
+		if end && held == nil {
 			let.Close()
+			held = time.AfterFunc(heldGrace, func() { stop(errHeld) })
 		}
 	}
 	// A service that tells more of a job is asked once the job has begun,
 	// and again when the machine asks how it ended. asking waits for both.
 	var asking sync.WaitGroup
-	asked, ended, bound := false, false, false
+	asked, ended, bound, named, said := false, false, false, false, false
 	var limit, wait *time.Timer
 	printed, leaving := int64(0), false
 	err = backend(ctx, cfg, name, reg.key, n, in, func(s string) {
@@ -140,10 +164,19 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 		if p.tells && !asked {
 			if _, _, ok := r.asked(); ok {
 				asked, bound = true, true
+				actx := context.WithoutCancel(ctx)
 				asking.Go(func() {
-					p.ask(context.WithoutCancel(ctx), r, 2, false)
+					p.ask(actx, r, 2, false)
 					cm.bind(r.repository(), r.isTrusted())
 				})
+			}
+		}
+		// A job that its machine knows by its IDs alone is named once.
+		if p.names && !named {
+			if repo, run, job, ok := r.ids(); ok {
+				named = true
+				actx := context.WithoutCancel(ctx)
+				asking.Go(func() { p.name(actx, r, repo, run, job) })
 			}
 		}
 		// Without the service's word, a job is not taken to be of the
@@ -152,12 +185,22 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 			bound = true
 			cm.bind(r.repository(), false)
 		}
+		// A machine of an older image never asks, and its own word is all
+		// there is, so the backend gets that to keep a failed one by.
+		if p.tells && !ended && !said && !asked {
+			if res := r.result(); res != "" {
+				said = true
+				os.WriteFile(result, []byte(res+"\n"), 0o600)
+			}
+		}
 		if p.tells && !ended && strings.Contains(s, endedLine) {
 			ended = true
+			actx := context.WithoutCancel(ctx)
 			asking.Go(func() {
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), toldWait)
+				ctx, cancel := context.WithTimeout(actx, toldWait)
 				defer cancel()
 				p.ask(ctx, r, toldTries, true)
+				os.WriteFile(result, []byte(r.result()+"\n"), 0o600)
 				tell(r.result(), !p.keeps)
 			})
 		}
@@ -195,6 +238,11 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	if wait != nil {
 		wait.Stop()
 	}
+	letMu.Lock()
+	if held != nil {
+		held.Stop()
+	}
+	letMu.Unlock()
 	cause := context.Cause(ctx)
 	switch cause {
 	case nil:
@@ -203,7 +251,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 		if err == nil && !r.begun() {
 			err = errNoJob
 		}
-	case errBoot, errTimeout:
+	case errBoot, errTimeout, errHeld:
 		err = cause
 	default:
 		err = nil
@@ -215,11 +263,12 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	}
 	// The slot need not wait for this before it starts its next runner.
 	ctx = context.WithoutCancel(ctx)
+	machineAsked := ended
 	p.tidying.Go(func() {
 		// A machine that could not ask how its job ended, as one with no
 		// standard input, leaves the asking to now.
 		asking.Wait()
-		if p.tells && !stopped && r.result() == "" {
+		if p.tells && !stopped && !machineAsked && r.result() == "" {
 			ctx, cancel := context.WithTimeout(ctx, toldWait)
 			p.ask(ctx, r, 2, true)
 			cancel()
@@ -267,6 +316,9 @@ var (
 	toldPause = 5 * time.Second
 )
 
+// toldFailures is how many errors of a teller end the asking.
+const toldFailures = 2
+
 // ask asks the service what it knows of a run's job, up to tries times,
 // until it gives the result if that is wanted, and adds it to the run.
 func (p *pool) ask(ctx context.Context, r *run, tries int, result bool) {
@@ -275,6 +327,7 @@ func (p *pool) ask(ctx context.Context, r *run, tries int, result bool) {
 	if !ok || !tells {
 		return
 	}
+	failed := 0
 	for try := range tries {
 		if try > 0 {
 			select {
@@ -291,6 +344,11 @@ func (p *pool) ask(ctx context.Context, r *run, tries int, result bool) {
 		done()
 		if err != nil {
 			slog.Warn("the service did not say how the job went", "runner", r.Runner, "err", err)
+			// What fails twice, as a token that may not read the job, fails
+			// on, and a machine waits for the answer.
+			if failed++; failed == toldFailures {
+				return
+			}
 			continue
 		}
 		r.heard(got)
@@ -298,6 +356,28 @@ func (p *pool) ask(ctx context.Context, r *run, tries int, result bool) {
 			return
 		}
 	}
+}
+
+// name asks the service once for the name of a job that its machine knows
+// by its IDs alone.
+func (p *pool) name(ctx context.Context, r *run, repo, run, job string) {
+	n, ok := p.svc.(namer)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	done, err := p.turn(ctx)
+	if err != nil {
+		return
+	}
+	name, err := n.Name(ctx, repo, run, job)
+	done()
+	if err != nil {
+		slog.Warn("the service did not name the job", "runner", r.Runner, "err", err)
+		return
+	}
+	r.named(name)
 }
 
 // retire stops a runner without a job once it has idled longer than

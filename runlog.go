@@ -35,7 +35,9 @@ type run struct {
 	record
 	start, ready, job, jobEnd time.Time
 	serverURL                 string
-	trusted                   bool // the service says the job is of the repository's own branches
+	trusted                   bool   // the service says the job is of the repository's own branches
+	told                      bool   // the result is the service's word alone
+	name                      string // the job's name, as its service gave it
 }
 
 // A record is one line of runs.jsonl.
@@ -109,8 +111,13 @@ func (r *run) line(s string) {
 		r.job = now
 	case r.jobEnd.IsZero() && strings.Contains(s, "completed with result:"):
 		r.jobEnd = now
-		_, result, _ := strings.Cut(s, "completed with result:")
-		r.Result = short(result)
+		// A machine image from before 1.1 names no run that the service
+		// could be asked about, so what it says of its job stands, as it
+		// did then. One of 1.1 has named the run before the job began.
+		if !r.told || r.RunID == "" {
+			_, result, _ := strings.Cut(s, "completed with result:")
+			r.Result = short(result)
+		}
 	}
 }
 
@@ -229,6 +236,24 @@ func (r *run) asked() (repository, id string, ok bool) {
 	return r.Repository, r.RunID, !r.job.IsZero() && r.Repository != "" && r.RunID != ""
 }
 
+// ids returns the repository, run and job that a service can name the job
+// by, once the machine has said all three.
+func (r *run) ids() (repository, run, job string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Repository, r.RunID, r.record.Job, !r.job.IsZero() && r.Repository != "" && r.RunID != "" && r.record.Job != ""
+}
+
+// named gives the job the name its service gave it, in place of the ID
+// that its machine printed.
+func (r *run) named(name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if name != "" {
+		r.record.Job, r.name = name, name
+	}
+}
+
 // begun is whether the machine said that its job began.
 func (r *run) begun() bool {
 	r.mu.Lock()
@@ -244,6 +269,9 @@ func (r *run) fill(rec *record) {
 		if from, to := toldField(&r.record, name), toldField(rec, name); from != nil && *to == "" {
 			*to = *from
 		}
+	}
+	if r.name != "" {
+		rec.Job = r.name
 	}
 }
 

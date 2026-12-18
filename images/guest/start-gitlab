@@ -93,8 +93,10 @@ if [ "$engine" = podman ]; then
   [ -S podman.sock ] || { say "start-gitlab docker could not start Podman's service"; exit 1; }
 fi
 
-# The run log looks for the lines that GitHub's runner prints.
-gitlab-runner --log-format text run-single --config config.toml --runner testpilot --max-builds 1 2>&1 |
+# The run log looks for the lines that GitHub's runner prints. The runner gets
+# no standard input, which is kept for the answer below.
+status=0
+gitlab-runner --log-format text run-single --config config.toml --runner testpilot --max-builds 1 </dev/null 2>&1 |
   while IFS= read -r line; do
     say "$line"
     case $line in
@@ -107,7 +109,19 @@ gitlab-runner --log-format text run-single --config config.toml --runner testpil
         say "::testpilot:: JOB=$job"
         [ -z "$id" ] || say "::testpilot:: RUN_ID=$id"
         say "Running job: $job" ;;
-      *'msg="Job succeeded"'*) say "Job completed with result: Succeeded" ;;
-      *'msg="Job failed'*) say "Job completed with result: Failed" ;;
+      *'msg="Job succeeded"'*) echo Succeeded > result ;;
+      *'msg="Job failed'*) echo Failed > result ;;
     esac
-  done
+  done || status=$?
+
+# GitLab's runner says that a job failed when it was canceled too. So the
+# machine asks Testpilot, which asks GitLab, and reads the answer within two
+# minutes. Without one, what the runner said stands.
+if [ -e result ]; then
+  say "::testpilot:: ENDED"
+  answer=
+  read -r -t 120 answer || true
+  case $answer in Succeeded|Failed|Canceled|Skipped) ;; *) answer=$(cat result) ;; esac
+  say "Job completed with result: $answer"
+fi
+exit "$status"

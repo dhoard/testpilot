@@ -1445,14 +1445,15 @@ case $1 in
     [ -e "containers/$3" ] || { echo "Error response from daemon: No such container: $3" >&2; exit 1; }
     rm "containers/$3"; echo "$3" ;;
   run)
-    name=c$RANDOM labels=() gone='' image=''
+    name=c$RANDOM labels=() gone='' image='' interactive=''
     shift
     while [ $# -gt 0 ] && [ -z "$image" ]; do
       case $1 in
         --name) name=$2; shift 2 ;;
         --label) labels+=("$2"); shift 2 ;;
         --rm) gone=yes; shift ;;
-        --init|-i|-it) shift ;;
+        --init|-it) shift ;;
+        -i) interactive=yes; shift ;;
         --network|--memory|--pids-limit|--log-driver|--cpuset-cpus|--cpus|-e|-v|--entrypoint) shift 2 ;;
         -*) no "unknown flag $1" ;;
         *) image=$1; shift ;;
@@ -1473,6 +1474,12 @@ case $1 in
     } > "containers/$name"
     echo "$name" $(sed -n 's/^label //p' "containers/$name" | cut -d' ' -f1) >> runs
     printf '%s\n' "${FAKE_SAYS:-}"
+    # A machine that asks how its job ended reads the answer, if it has
+    # standard input.
+    if [ -n "${FAKE_ASKS:-}" ]; then
+      echo "::testpilot:: ENDED"
+      if [ -n "$interactive" ] && read -r answer; then echo "Job completed with result: $answer"; fi
+    fi
     [ -n "${FAKE_STAYS:-}" ] || { if [ -n "$gone" ]; then rm "containers/$name"; else sed -i.bak 's/^running$/exited/' "containers/$name" && rm "containers/$name.bak"; fi; } ;;
   image)
     [ "$2" = inspect ] || no "unknown use of image"
@@ -1500,6 +1507,45 @@ case $1 in
 esac
 `), 0o755)
 	return bin, state
+}
+
+// A container's start script reads what the pool writes after its key, as
+// a virtual machine's does, so that a Forgejo job's result reaches it and a
+// failed one is kept.
+func TestDockerPassesInput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	bin, state := fakeDocker(t)
+	cmd := exec.Command("bash", "backends/docker.sh")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+state, "FAKE_ASKS=yes", "KEEP_FAILED=1",
+		"IMAGE=testpilot/runner-forgejo", "POOL=forgejo", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k", "TESTPILOT_NAME=srv-a-forgejo-0-abc")
+	cmd.Stdin = strings.NewReader("Failed\n")
+	out, _ := cmd.CombinedOutput()
+	if inOrder(string(out), "::testpilot:: ENDED\nJob completed with result: Failed\n", "::testpilot:: KEPT=yes") != "" {
+		t.Errorf("the container did not read its answer\n%s", out)
+	}
+}
+
+// With TESTPILOT_RESULT a container is kept as the service's word says,
+// whatever the job printed.
+func TestDockerKeepsByTheResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for printed, told := range map[string]string{"Succeeded": "Failed", "Failed": "Succeeded"} {
+		bin, state := fakeDocker(t)
+		result := filepath.Join(t.TempDir(), "result")
+		os.WriteFile(result, []byte(told+"\n"), 0o600)
+		cmd := exec.Command("bash", "backends/docker.sh")
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+state, "KEEP_FAILED=1",
+			"FAKE_SAYS=Job completed with result: "+printed, "TESTPILOT_RESULT="+result,
+			"IMAGE=testpilot/runner-forgejo", "POOL=forgejo", "TESTPILOT_SLOT=0", "TESTPILOT_KEY=k", "TESTPILOT_NAME=srv-a-forgejo-0-abc")
+		out, _ := cmd.CombinedOutput()
+		if strings.Contains(string(out), "KEPT=yes") != (told == "Failed") {
+			t.Errorf("a job that printed %s and was told %s gave\n%s", printed, told, out)
+		}
+	}
 }
 
 // marks returns the mark of a backend that still runs, and of one that no

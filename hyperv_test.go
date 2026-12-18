@@ -96,6 +96,7 @@ case "$*" in
     [ -z "$LONG" ] || { head -c "$LONG" /dev/zero | tr '\0' a; echo; }
     echo "Job test completed with result: ${RESULT:-Succeeded}" ;;
   say\ *) echo "$*" ;;
+  asks) read -r key; echo "::testpilot:: ENDED"; read -r answer; echo "Job test completed with result: $answer" ;;
   *) exec bash -c "$*" ;;
 esac
 `
@@ -426,5 +427,32 @@ func TestHypervFence(t *testing.T) {
 	want = append(want, "start srv-a.linux-0-fence0")
 	if strings.Join(acl, "\n") != strings.Join(want, "\n") {
 		t.Errorf("the machine got\n%s\nwant\n%s", strings.Join(acl, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The guest reads what Testpilot writes after the key, as on the other
+// hosts, so that a machine that asks how its job ended is told, and a
+// failed one is kept.
+func TestHypervPassesInput(t *testing.T) {
+	h := newHyperV(t)
+	for _, keep := range []string{"0", "1"} {
+		out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-asks0" + keep, "GUEST_CMD=asks", "KEEP_FAILED=" + keep}, "Failed\n")
+		if code != 0 || !strings.Contains(out, "::testpilot:: ENDED\nJob test completed with result: Failed\n") || (keep == "1") != strings.Contains(out, "KEPT=yes") {
+			t.Errorf("with KEEP_FAILED=%s it gave %d and\n%s", keep, code, out)
+		}
+	}
+}
+
+// With TESTPILOT_RESULT a machine is kept as the service's word says,
+// whatever the job printed.
+func TestHypervKeepsByTheResult(t *testing.T) {
+	h := newHyperV(t)
+	for printed, told := range map[string]string{"Succeeded": "Failed", "Failed": "Succeeded"} {
+		result := filepath.Join(h.dir, "result")
+		os.WriteFile(result, []byte(told+"\n"), 0o600)
+		out, _ := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-" + strings.ToLower(printed), "KEEP_FAILED=1", "RESULT=" + printed, "TESTPILOT_RESULT=" + result}, "")
+		if strings.Contains(out, "KEPT=yes") != (told == "Failed") {
+			t.Errorf("a job that printed %s and was told %s gave\n%s", printed, told, out)
+		}
 	}
 }

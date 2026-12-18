@@ -85,6 +85,17 @@ type teller interface {
 	Told(ctx context.Context, repository, id string) (map[string]string, error)
 }
 
+// A namer is a service whose machine knows a job by its IDs alone, and
+// that can say the job's name, as Bitbucket's runner prints a step's ID
+// and no name.
+type namer interface {
+	// Names reports whether it can.
+	Names(ctx context.Context) bool
+	// Name returns the name of the job that the machine named by its
+	// repository, the ID of its run, and its own ID, or nothing.
+	Name(ctx context.Context, repository, run, job string) (string, error)
+}
+
 // endedLine is what a machine prints when its runner is done but cannot say
 // how the job ended. It then reads one line, the job's result, which the
 // pool asks a teller for.
@@ -241,6 +252,20 @@ func (s *script) Pause(ctx context.Context, r runner) error {
 func (s *script) Tells(ctx context.Context) bool {
 	_, err := s.run(ctx, "told")
 	return err == nil
+}
+
+// Names asks a script with the word name and nothing to look up, which one
+// that knows the word answers with nothing.
+func (s *script) Names(ctx context.Context) bool {
+	_, err := s.run(ctx, "name")
+	return err == nil
+}
+
+// Name is the first line that the script's word name prints.
+func (s *script) Name(ctx context.Context, repository, run, job string) (string, error) {
+	out, err := s.run(ctx, "name", "TESTPILOT_REPOSITORY="+repository, "TESTPILOT_RUN_ID="+run, "TESTPILOT_JOB="+job)
+	name, _, _ := strings.Cut(out, "\n")
+	return short(name), err
 }
 
 func (s *script) Told(ctx context.Context, repository, id string) (map[string]string, error) {

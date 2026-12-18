@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -128,6 +129,7 @@ type tellingService struct {
 	mu     sync.Mutex
 	result string
 	asked  []string
+	fails  bool // every answer is an error
 }
 
 func (s *tellingService) Start(ctx context.Context, name string, labels []string) (runner, error) {
@@ -145,6 +147,9 @@ func (s *tellingService) Told(ctx context.Context, repo, id string) (map[string]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked = append(s.asked, repo+"#"+id)
+	if s.fails {
+		return nil, errors.New("403 Forbidden")
+	}
 	got := map[string]string{"JOB": "build", "TRUSTED": "yes"}
 	if s.result != "" {
 		got["RESULT"] = s.result
@@ -188,6 +193,132 @@ func TestPoolTellsTheMachine(t *testing.T) {
 	}
 }
 
+// A machine whose image was built before 1.1 names no run and never asks,
+// as was seen on December 18, 2026, with a GitLab pool that was updated and
+// its image left as it was. Its record had no result. What such a machine
+// says of its job stands, as it did before 1.1, and the backend is given it
+// to keep a failed machine by. The service is not asked, as there is no run
+// to ask about. A machine of 1.1, which named its run, is not believed.
+func TestMachineOfAnOlderImage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in machine is a shell script")
+	}
+	defer func(p time.Duration) { toldPause = p }(toldPause)
+	toldPause = 10 * time.Millisecond
+	for _, c := range []struct {
+		name, backend, record, file, asked string
+	}{
+		{"an older image", `echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: JOB=build"; echo "Running job: build"
+			echo "Job completed with result: Failed"; sleep 0.2`, "Failed", "Failed\n", ""},
+		{"an image of 1.1 whose job prints a result", `echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=240"; echo "Running job: acme/api"
+			echo "Job completed with result: Failed"; sleep 0.2`, "Succeeded", "", "acme/api#240"},
+	} {
+		dir := t.TempDir()
+		seen := filepath.Join(dir, "seen")
+		svc := &tellingService{result: "Succeeded"}
+		cfg := testConfig(writeScript(t, c.backend+`; cat "$TESTPILOT_RESULT" > `+seen, ""))
+		cfg.LogDir = dir
+		if err := once(t, newPoolTelling(cfg, svc), "srv-a.linux-0-abc", 0); err != nil {
+			t.Fatal(err)
+		}
+		file, _ := os.ReadFile(seen)
+		runs, _ := recentRuns(dir, 1)
+		if len(runs) != 1 || runs[0].Result != c.record || string(file) != c.file || !strings.HasPrefix(svc.said(), c.asked) || (c.asked == "") != (svc.said() == "") {
+			t.Errorf("%s: the backend read %q, the service was asked %q, and the record is %+v", c.name, file, svc.said(), runs)
+		}
+	}
+}
+
+// A job is root on its machine, so it can print any result and write any
+// answer to the machine's own input, and hold that input open. The record
+// and TESTPILOT_RESULT, which decides whether a failed machine is kept, go
+// by the service's word alone, and a machine that does not end soon after
+// the pool's last word to it is stopped.
+func TestPoolTrustsNoMachineWithTheResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in machine is a shell script")
+	}
+	defer func(p, g time.Duration) { toldPause, heldGrace = p, g }(toldPause, heldGrace)
+	toldPause, heldGrace = 10*time.Millisecond, time.Second
+	dir := t.TempDir()
+	out := filepath.Join(dir, "kept")
+	cfg := testConfig(writeScript(t, `echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=240"; echo "Running job: acme/api"
+		echo "Job completed with result: Succeeded"
+		echo "::testpilot:: ENDED"; read -r answer; echo "Job completed with result: Succeeded"
+		cp "$TESTPILOT_RESULT" `+out+`
+		sleep 30`, ""))
+	cfg.LogDir = dir
+	began := time.Now()
+	if err := once(t, newPoolTelling(cfg, &tellingService{result: "Failed"}), "srv-a.linux-0-abc", 0); err != errHeld {
+		t.Errorf("a machine that held on gave %v", err)
+	}
+	kept, _ := os.ReadFile(out)
+	runs, _ := recentRuns(dir, 1)
+	if len(runs) != 1 || runs[0].Result != "Failed" || string(kept) != "Failed\n" {
+		t.Errorf("the backend was told %q, and the record is %+v", kept, runs)
+	}
+	if took := time.Since(began); took > 15*time.Second {
+		t.Errorf("a machine that held its input kept the slot for %v", took)
+	}
+}
+
+// A namingService names a job that its machine knows by its IDs alone.
+type namingService struct {
+	tellingService
+	named []string
+}
+
+func (s *namingService) Names(ctx context.Context) bool { return true }
+func (s *namingService) Name(ctx context.Context, repo, run, job string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.named = append(s.named, repo+" "+run+" "+job)
+	return "Build and test", nil
+}
+
+// A job that its machine knows by its IDs alone is named by its service
+// once, for status, why and the history.
+func TestPoolNamesTheJob(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in machine is a shell script")
+	}
+	dir := t.TempDir()
+	svc := &namingService{}
+	cfg := testConfig(writeScript(t, `echo "::testpilot:: RUN_ID=p-p"; echo "::testpilot:: JOB=s-1"; echo "Running job: s-1"
+		echo "::testpilot:: REPOSITORY=acme/api"; for i in 1 2 3 4 5; do echo "step output $i"; done
+		echo "Job completed with result: Succeeded"`, ""))
+	cfg.LogDir = dir
+	p := newPool(cfg, svc)
+	p.names = true
+	if err := once(t, p, "srv-a.bitbucket-0-abc", 0); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := recentRuns(dir, 1)
+	if len(runs) != 1 || runs[0].Job != "Build and test" || runs[0].RunID != "p-p" || strings.Join(svc.named, ",") != "acme/api p-p s-1" {
+		t.Errorf("the service was asked %q, and the record is %+v", svc.named, runs)
+	}
+}
+
+// A service that cannot say how a job went, as with a token that may not
+// read it, is asked twice each time and no more, so that a machine that
+// waits for the answer is not held for long.
+func TestPoolAsksLittleOfAServiceThatFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in machine is a shell script")
+	}
+	defer func(p time.Duration) { toldPause = p }(toldPause)
+	toldPause = 10 * time.Millisecond
+	svc := &tellingService{fails: true}
+	cfg := testConfig(writeScript(t, `echo "::testpilot:: REPOSITORY=acme/api"; echo "::testpilot:: RUN_ID=240"; echo "Running job: acme/api"
+		echo "::testpilot:: ENDED"; read -r result; echo "Job completed with result: ${result:-Failed}"`, ""))
+	if err := once(t, newPoolTelling(cfg, svc), "srv-a.linux-0-abc", 0); err != nil {
+		t.Fatal(err)
+	}
+	if asked := strings.Fields(svc.said()); len(asked) != 4 {
+		t.Errorf("the service was asked %d times, not twice when the job began and twice when it ended", len(asked))
+	}
+}
+
 // newPoolTelling makes a pool that has asked its service whether it tells,
 // as run does when a pool starts.
 func newPoolTelling(cfg config, svc service) *pool {
@@ -224,6 +355,34 @@ if read -r x; then echo "the runner read $x"; fi
 	}
 }
 
+// GitLab's runner says that a job failed when it was canceled, so
+// start-gitlab asks how its job ended and prints the answer, and what the
+// runner said when there is none. The runner gets none of what the pool says.
+func TestStartGitLabAsks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guest scripts need bash")
+	}
+	here, _ := filepath.Abs("images/guest")
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "gitlab-runner"), []byte(`#!/bin/sh
+echo 'time="x" level=info msg="Checking for jobs... received" job=9 repo_url="https://g.example.com/acme/api.git" job_name="slow" runner=tok'
+if read -r x; then echo "the runner read $x"; fi
+echo 'time="x" level=error msg="Job failed: canceled" duration_s=27 job=9 project=1 runner=tok'
+`), 0o755)
+	for answer, want := range map[string]string{"Canceled\n": "Canceled", "Exploded\n": "Failed", "": "Failed"} {
+		cmd := exec.Command("bash", filepath.Join(here, "start-gitlab"))
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMPDIR="+bin)
+		cmd.Stdin = strings.NewReader("7 tok https://g.example.com\n" + answer)
+		out, err := cmd.CombinedOutput()
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if err != nil || !strings.Contains(string(out), "::testpilot:: RUN_ID=9\n") || strings.Contains(string(out), "the runner read") ||
+			inOrder(string(out), "Job failed: canceled", "::testpilot:: ENDED\n") != "" || lines[len(lines)-1] != "Job completed with result: "+want ||
+			strings.Count(string(out), "completed with result") != 1 {
+			t.Errorf("answered %q, it gave %v and printed\n%s", answer, err, out)
+		}
+	}
+}
+
 // gitlab.sh told says how a GitLab job ended, and that it is of the
 // project's own branches only when its branch or tag is protected.
 func TestGitLabTold(t *testing.T) {
@@ -235,6 +394,7 @@ func TestGitLabTold(t *testing.T) {
 		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/11":                     `{"name": "release", "status": "success", "ref": "v1", "tag": true}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/12":                     `{"name": "release", "status": "success", "ref": "v2", "tag": true}`,
 		"/api/v4/projects/acme%2Fteam%2Fapi/protected_tags/v2":           `{"name": "v2"}`,
+		"/api/v4/projects/acme%2Fteam%2Fapi/jobs/13":                     `{"name": "slow", "status": "canceling", "ref": "v1", "tag": true}`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a, ok := answers[r.URL.EscapedPath()]; ok && r.Header.Get("PRIVATE-TOKEN") == "s3cret" {
@@ -250,6 +410,7 @@ func TestGitLabTold(t *testing.T) {
 		"10": "EVENT_NAME=merge_request_event JOB=test REF=fix/x TRUSTED=no",
 		"11": "JOB=release REF=v1 RESULT=Succeeded TRUSTED=no",
 		"12": "JOB=release REF=v2 RESULT=Succeeded TRUSTED=yes",
+		"13": "JOB=slow REF=v1 RESULT=Canceled TRUSTED=no",
 	} {
 		got, err := s.Told(t.Context(), "acme/team/api", id)
 		if err != nil || told(got) != want {
@@ -261,5 +422,44 @@ func TestGitLabTold(t *testing.T) {
 	}
 	if !s.Tells(t.Context()) {
 		t.Error("gitlab.sh does not say it tells")
+	}
+}
+
+// A machine that asked how its job ended may be gone before the pool has
+// the service's word, as when a job wrote an answer of its own to the
+// machine's input. The backend then waits for the pool's word, so that a
+// failed job's machine is kept all the same. One that never asked is not
+// waited for.
+func TestPassingWaitsForTheWord(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the backends need bash")
+	}
+	for _, c := range []struct {
+		name, printed, word string
+		want                int
+		least, most         time.Duration
+	}{
+		{"asked, and the word is Failed", "::testpilot:: ENDED\nJob completed with result: Succeeded\n", "Failed", 99, 900 * time.Millisecond, 20 * time.Second},
+		{"asked, and the word is Succeeded", "::testpilot:: ENDED\nJob completed with result: Failed\n", "Succeeded", 0, 900 * time.Millisecond, 20 * time.Second},
+		{"asked, and the service did not say", "::testpilot:: ENDED\n", "", 0, 900 * time.Millisecond, 20 * time.Second},
+		{"never asked", "Job completed with result: Failed\n", "none", 0, 0, 900 * time.Millisecond},
+	} {
+		result := filepath.Join(t.TempDir(), "result")
+		os.WriteFile(result, nil, 0o600)
+		// The pool writes its word a second after the machine is gone.
+		if c.word != "none" {
+			go func() {
+				time.Sleep(time.Second)
+				os.WriteFile(result, []byte(c.word+"\n"), 0o600)
+			}()
+		}
+		cmd := exec.Command("bash", "-c", ". backends/lib.sh; passing")
+		cmd.Env = append(os.Environ(), "TESTPILOT_RESULT="+result)
+		cmd.Stdin = strings.NewReader(c.printed)
+		start := time.Now()
+		cmd.Run()
+		if took := time.Since(start); cmd.ProcessState.ExitCode() != c.want || took < c.least || took > c.most {
+			t.Errorf("%s: it gave %d after %s, want %d", c.name, cmd.ProcessState.ExitCode(), took, c.want)
+		}
 	}
 }
