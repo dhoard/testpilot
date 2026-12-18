@@ -10,11 +10,54 @@ and set SERVICE to one of these scripts.
 The host needs curl, and jq for all but http.sh. Settings that start
 with SERVICE_ are kept from your jobs.
 
+testpilot setup connects these as it does GitHub. It asks for the
+token, makes and deletes a runner to prove it, says what is wrong if
+anything is, and writes host.env in the current folder. The name that
+follows the script is its SERVICE_SCOPE.
+
+    cd /etc/testpilot
+    sudo testpilot setup /opt/testpilot/services/gitlab.sh groups/1234
+    sudo chown testpilot host.env
+
+Set SERVICE_URL first for a GitLab other than gitlab.com, or a Forgejo
+other than Codeberg.
+
+A pool notes the runners it has at the service in LOG_DIR, such as
+linux.runners, and when it starts it deletes those that an earlier run
+left there, as after a power cut. With LOG_DIR=off they stay. testpilot
+remove deletes them too, and names up to twenty others that a host left
+at any of the three, and counts the rest.
+
+A server of your own may have its certificate from your company's own
+authority. Set SERVICE_CA first too, to a file of that authority in
+PEM, and setup writes it to host.env.
+
+    SERVICE_CA=/etc/testpilot/authority.pem
+
+Testpilot and the service scripts then check your server by it and by
+the public authorities. So do the runner, git and a job's actions on
+each machine, with every backend. Nothing has its checking turned off.
+The file may hold several certificates, in 16 KB at most. Build the
+images with this version of Testpilot.
+
+A Windows machine puts the authority among its trusted roots as it
+starts, which needs the user that runs jobs there to be an
+administrator. If that user is not one, put the authority there in the
+image. On a Mac, GitLab's runner takes the authority as it is. The
+runners of GitHub and Forgejo read the keychain alone there, so put the
+authority in the System keychain of the Mac's image, as a trusted root.
+
+On a Windows host, use the script of the same name that ends in .ps1,
+such as C:\testpilot\services\gitlab.ps1. It needs nothing more than
+the PowerShell that Windows has.
+
 GitLab
 
-Create a GitLab access token with the create_runner and manage_runner
-scopes, owned by an owner of the group or project. Put this in host.env
-in place of the GitHub settings.
+Create a GitLab access token with the create_runner, manage_runner and
+read_api scopes, owned by an owner of the group or project. A GitLab
+under a path of its host, such as https://example.com/gitlab, takes
+manage_runner for nothing, so give the token the api scope there. Put
+this in host.env in place of the GitHub settings.
 
     SERVICE=/opt/testpilot/services/gitlab.sh
     SERVICE_URL=https://gitlab.com
@@ -22,25 +65,81 @@ in place of the GitHub settings.
     SERVICE_SCOPE=groups/1234
 
 SERVICE_SCOPE can be groups/ID, projects/ID, or instance for a whole
-server, which needs an administrator. Build an image with GitLab's
-runner, and use it in a pool.
+server, which needs an administrator. Build an image with Docker and
+GitLab's runner, and use it in a pool.
 
-    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-gitlab.sh
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/gitlab.qcow2 images/guest/setup-docker.sh images/guest/setup-gitlab.sh
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/gitlab.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=/usr/local/bin/start-gitlab
+    GUEST_CMD="/usr/local/bin/start-gitlab docker"
     BASE_PORT=2700
 
 Jobs ask for the pool with tags. A job without tags is left alone.
 
     test:
       tags: [self-hosted, linux]
+      image: golang:1.25
+      services: [postgres:17]
       script: make test
 
-Jobs run right on the machine, so image and services in a job do
-nothing. Testpilot cannot see how long a job waited.
+The word docker has GitLab's own Docker executor run each job in its
+image, with its services, inside the job's machine. A job that names no
+image runs in ruby:3.1, as on GitLab's own hosted runners, or in the
+image you name after docker.
+
+    GUEST_CMD="/usr/local/bin/start-gitlab docker ubuntu:24.04"
+
+As on GitLab's hosted runners, a job's containers are privileged, so a
+service of docker:dind works. The machine is still one job's. In a
+machine that KEEP_FAILED kept, the job's files are in Docker's volume,
+under /var/lib/docker/volumes.
+
+GitLab jobs on the machine
+
+Without the word docker, jobs run right on the machine, with the tools
+in its image, and image and services in a job do nothing. Pools from
+before 1.1 run this way, and still do. GitLab gives a runner one way to
+run its jobs, so for both ways use two pools with tags of their own.
+The image needs no Docker then.
+
+    GUEST_CMD=/usr/local/bin/start-gitlab
+
+GitLab in containers
+
+A pool of containers takes GitLab's jobs too, with this image and
+deploy/pools/gitlab.env. Jobs run right in the container. A job that
+names an image fails there at once, and its log says that it asks for
+containers and which pools can run them, so that it never runs with
+the wrong tools. Services in a job that names no image do nothing, as
+on the machine.
+
+    docker build --build-arg SERVICE=gitlab -t testpilot/runner-gitlab -f images/linux/service.Dockerfile images
+
+With rootless Podman, a job's image and services can run inside the
+job's container, in a Podman of its own. Build the image above with
+podman build --format docker, give it a Podman, and use
+deploy/pools/gitlab-podman.env, which has four more words for Podman.
+
+    podman build --format docker --build-arg IMAGE=testpilot/runner-gitlab -t testpilot/runner-gitlab-podman -f images/linux/podman.Dockerfile images
+
+    BACKEND=/opt/testpilot/backends/podman.sh
+    IMAGE=testpilot/runner-gitlab-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/*"
+
+A job and its services share the pool's CPUS and MEMORY, stay behind
+the same firewall, and are deleted with the job's container. Nothing
+there is privileged, so a service of docker:dind does not work.
+testpilot help security says what the four words give a job. With
+Docker in place of Podman they would give a job this host's root, so
+docker.sh starts no job with them and a Docker pool runs jobs in the
+container alone.
+
+Testpilot cannot see how long a job waited. GitLab's runner says that a
+canceled job failed, so Testpilot asks GitLab how each job ended, which
+needs read_api. Without it, a job shows no result, and KEEP_FAILED keeps
+no machine.
 
 GitLab's runner keys work more than once, so a job that reads its key
 can take other jobs with the same tags until it ends. Give projects that
@@ -54,7 +153,8 @@ Bitbucket
        with scopes, for the app Bitbucket. Give it the scopes
        read:runner:bitbucket and write:runner:bitbucket, plus
        read:workspace:bitbucket for a workspace or
-       read:repository:bitbucket for a repository.
+       read:repository:bitbucket for a repository, and
+       read:pipeline:bitbucket so that each step shows by its name.
     3. Put this in host.env in place of the GitHub settings.
 
     SERVICE=/opt/testpilot/services/bitbucket.sh
@@ -66,14 +166,15 @@ where the token's owner must be an admin. When the token expires, the
 pool gets no runners. testpilot check makes and deletes a runner, and
 shows what Bitbucket refuses.
 
-Build an image with Bitbucket's runner, and use it in a pool.
+Build an image with Docker and Bitbucket's runner, and use it in a
+pool.
 
-    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-bitbucket.sh
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/bitbucket.qcow2 images/guest/setup-docker.sh images/guest/setup-bitbucket.sh
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/bitbucket.qcow2
     SSH_KEY=/etc/testpilot/vm_key
-    GUEST_CMD=/usr/local/bin/start-bitbucket
+    GUEST_CMD="/usr/local/bin/start-bitbucket docker"
     BASE_PORT=2600
     SIZE=2
     LABELS=x64
@@ -81,9 +182,41 @@ Build an image with Bitbucket's runner, and use it in a pool.
 Steps ask for the pool with runs-on.
 
     - step:
+        runs-on: [self.hosted, linux, x64]
+        image: golang:1.25
+        script:
+          - make test
+
+The word docker starts Bitbucket's Linux Docker runner, which runs each
+step in its image, with its services and pipes, inside the step's
+machine.
+
+Bitbucket steps on the machine
+
+Without the word docker, the runner is Bitbucket's Linux Shell one.
+Steps run right on the machine, with the tools in its image, and ask
+for linux.shell in place of linux. Pools from before 1.1 run this way,
+and still do. The image needs no Docker then. Where it has one, a step
+that runs docker clears DOCKER_HOST first, which Bitbucket sets.
+
+    GUEST_CMD=/usr/local/bin/start-bitbucket
+
+    - step:
         runs-on: [self.hosted, linux.shell, x64]
         script:
           - make test
+
+Bitbucket in containers
+
+A pool of containers takes Bitbucket's steps too, on the machine's way
+alone, with this image and deploy/pools/bitbucket.env. Bitbucket's
+Linux Docker runner needs Docker itself, which no container pool has.
+Bitbucket fails a step with an image, services or pipes before any
+machine sees it, and says that the Custom image feature or the Docker
+feature "is not supported on this self-hosted runner's platform." Send
+such a step to a pool of virtual machines with the word docker.
+
+    docker build --build-arg SERVICE=bitbucket -t testpilot/runner-bitbucket -f images/linux/service.Dockerfile images
 
 Bitbucket labels
 
@@ -91,7 +224,9 @@ Labels hold only lowercase letters, digits and dots, so My_Pool becomes
 my.pool, and names that differ only in other characters become one.
 Bitbucket adds self.hosted, and reserves labels starting with linux,
 macos, windows, bitbucket or atlassian. Testpilot leaves those out, even
-a pool's or host's name. Every machine gets linux.shell instead.
+a pool's or host's name. A Linux machine gets linux.shell instead, or
+linux where its steps run in Docker. A Windows or macOS machine gets
+windows or macos, where the pool's LABELS has that word.
 
 A runner takes ten labels of your own. Labels and the runner's name,
 which is the host, pool, slot and six more, are 50 characters at most.
@@ -136,14 +271,18 @@ remove names up to twenty runners a host left, and counts the rest.
 
 What Bitbucket does not support
 
-Steps run right on the machine, so image in a step does nothing, and
-pipes and services are not supported. The machines must run Linux.
-Bitbucket Data Center has no Pipelines, so it is not supported.
+Where steps run on the machine, on Linux Shell, Windows or macOS,
+Bitbucket's runner supports no image, pipes or services. On Linux it
+refuses a step that names an image, with "The Custom image feature is
+not supported on this self-hosted runner's platform". Bitbucket Data
+Center has no Pipelines, so it is not supported.
 
-testpilot status and the logs show a step's ID as the job, and the
-repository only once cloned. Testpilot cannot see how long a step
-waited. A machine counts as started half a minute after it connects, or
-when it takes a step.
+Bitbucket's runner prints a step's ID and no name, so Testpilot asks
+Bitbucket for the name once, which needs read:pipeline:bitbucket.
+Without it, testpilot status, why and the history show the step's ID.
+They show the repository only once it is cloned. Testpilot cannot see
+how long a step waited. A machine counts as started half a minute after
+it connects, or when it takes a step.
 
 Bitbucket's runner keys work more than once, so a step that gets its
 key can take other steps with the same labels until the machine is
@@ -161,10 +300,10 @@ the GitHub settings.
     SERVICE_SCOPE=orgs/my-org
 
 SERVICE_SCOPE can be orgs/NAME, repos/OWNER/REPO, user, or admin for the
-whole server. Build an image with Forgejo's runner, and use it in a
-pool.
+whole server. Build an image with Docker and Forgejo's runner, and use
+it in a pool.
 
-    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-forgejo.sh
+    images/build-qemu.sh /etc/testpilot/vm_key /var/lib/testpilot/images/forgejo.qcow2 images/guest/setup-docker.sh images/guest/setup-forgejo.sh
 
     BACKEND=/opt/testpilot/backends/qemu.sh
     IMAGE=/var/lib/testpilot/images/forgejo.qcow2
@@ -172,18 +311,165 @@ pool.
     GUEST_CMD=/usr/local/bin/start-forgejo
     BASE_PORT=2500
 
-Jobs run right on the machine, without containers. Forgejo does not
-name the job or say whether it passed, so testpilot status and the logs
-leave those blank, and KEEP_FAILED does nothing.
+A job runs right on the machine, unless it names a container. Then it
+runs in that container, with its services, inside the job's machine.
+
+    test:
+      runs-on: [self-hosted, linux]
+      container:
+        image: node:24-bookworm
+      services:
+        db:
+          image: postgres:17
+      steps:
+        - run: make test
+
+Forgejo starts services only beside a container, so a job that names
+none gets none.
+
+Forgejo's runner does not say how a job ended, so Testpilot asks
+Forgejo, which needs the scope read:repository in the token. testpilot
+status and the logs then name the job, testpilot why finds a failed one,
+and KEEP_FAILED keeps its machine. A job that someone stops shows as
+Canceled, and its machine goes at once.
+
+Forgejo in containers
+
+A pool of containers takes Forgejo's jobs too, with this image and
+deploy/pools/forgejo.env. Jobs run right in the container. A job that
+names a container fails there at once, and its log says that it asks
+for containers and which pools can run them. One that names services
+alone gets none, as on the machine.
+
+    docker build --build-arg SERVICE=forgejo -t testpilot/runner-forgejo -f images/linux/service.Dockerfile images
+
+With rootless Podman, a job's container and services can run inside the
+job's own container, as GitLab in containers shows. Build the images
+the same way, with forgejo for gitlab, and use
+deploy/pools/forgejo-podman.env.
+
+Caches that outlive the machine
+
+A GitLab or Forgejo job's cache goes with its machine, unless the pool
+has a folder for it, in host.env or the pool's file.
+
+    CACHE=/var/lib/testpilot/cache
+    CACHE_SIZE=10GB
+
+Each machine reaches the folder through its own ssh connection, at port
+47111 of its 127.0.0.1, and never sees it. Testpilot keeps each
+project's cache apart, by the project the runner names before the job's
+code runs, so one project cannot read or change another's. Past
+CACHE_SIZE a project's least used files go first, and files unused for
+7 days go when the pool starts. The folder can be a bucket mounted on
+the host. Give each service a folder of its own.
+
+qemu.sh and tart.sh forward the machine's own socket. hyperv.ps1
+forwards a port of the host's 127.0.0.1 in its place, which no machine
+reaches, as Windows' own ssh forwards no socket. docker.sh and
+podman.sh give a container that socket and nothing more of the folder,
+and socat in the image serves it at the same port, so build the image
+again from images/linux/service.Dockerfile. A pool with CACHE refuses
+any other backend, and an image built before, so that no job runs
+without its cache. With the word docker, a GitLab job's containers
+reach it through Docker's bridge, or through the network of the job's
+own Podman, and a machine with neither takes no job.
+
+GitLab keeps the cache of protected branches and tags apart, and gives
+it also to the pipelines that a Maintainer or Owner starts. So does
+Testpilot, which asks GitLab. Give the token the scope read_api too, or
+every job counts as one of an unprotected branch, and those that GitLab
+gives the protected cache get none.
+
+A Forgejo job of a pull request reads the cache of the repository's own
+branches and keeps none of its own, so that a fork's code cannot change
+what they restore.
+
+Bitbucket keeps a step's caches itself, for a week. A bucket of your
+own is set in the step, under runtime and self-hosted storage, as
+Atlassian's page on configuring runners shows.
+
+Windows and macOS machines
+
+GitLab jobs and Bitbucket steps run on Windows and macOS machines too.
+For Windows, run the script for the service in the guest after
+setup-windows.ps1, in PowerShell as administrator, as testpilot help
+images shows.
+
+    powershell -ExecutionPolicy Bypass -File setup-gitlab.ps1
+    powershell -ExecutionPolicy Bypass -File setup-bitbucket.ps1
+
+Then the pool runs the script that it put there.
+
+    GUEST_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-gitlab.ps1"
+    GUEST_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File C:/testpilot/start-bitbucket.ps1"
+
+For macOS, give build-tart.sh the script for the service, and set
+GUEST_CMD as on Linux.
+
+    images/build-tart.sh /usr/local/etc/testpilot/vm_key testpilot-macos-gitlab images/guest/setup-gitlab.sh
+
+GitLab runs a job's script in PowerShell 7 on Windows, as its shell
+executor does there, and in bash on macOS. Bitbucket runs a step in
+Windows PowerShell or in bash. Keep windows or macos in the pool's
+LABELS, as the pools in deploy/pools have, and ask for it.
+
+    - step:
+        runs-on: [self.hosted, windows]
+
+Apple allows two macOS machines at a time on one Mac, and a Bitbucket
+pool needs SIZE of 2. So a Mac that runs Bitbucket's macOS steps has
+room for no other macOS machine, of another pool or of testpilot try.
+
+Neither service runs a job's image or services there, nor Bitbucket's
+pipes, as their own runners run each job right on the machine. So the
+word docker is for Linux machines, and the start scripts refuse it on
+Windows and macOS. Forgejo supports its runner on Linux alone, so
+Forgejo jobs run on Linux machines.
 
 A service on your local network
 
 The firewall keeps jobs off your local network, and so blocks a git
 service there. Allow it in /opt/testpilot/testpilot.nft with a line
-like this, above the rules that drop private4 in the forward and output
+like this, above the rules that drop private4 in the forward and job
 chains.
 
     ip daddr 192.168.1.5 tcp dport 443 accept
+
+A neighbour with a public address takes the same line, with ip6 daddr
+for IPv6. So does a resolver on your local network that only your jobs
+use, with port 53 for udp and tcp.
+
+Jobs send to no multicast group. QEMU guests that you join by one in
+QEMU_ARGS need it named by a line in the job chain, at the same place.
+
+    ip daddr 230.0.0.1 udp dport 1234 accept
+
+A service on this host itself is given to the machines of a qemu.sh
+pool by ssh, with a line in the pool's file. This one gives each
+machine port 18080 of this host as its own port 8080.
+
+    GUEST_SSH_ARGS="-R 8080:localhost:18080"
+
+The firewall lets it through with a line in the job chain, above the
+rule that drops this host's addresses. That line opens the port to
+every job of the pool directly as well, which is what the setting means.
+
+    ip daddr 127.0.0.1 tcp dport 18080 accept
+
+A new version brings a new file, so keep your lines to add them again.
+
+On Windows, name it in ALLOW_LOCAL in the pool's settings instead, with
+commas between several.
+
+    ALLOW_LOCAL=192.168.1.5
+
+On a Mac, the fence of a qemu.sh pool takes a line too, in
+/usr/local/opt/testpilot/testpilot.pf above the rules that block, and
+sudo /usr/local/opt/testpilot/testpilot-fence.sh loads it. A service
+on the Mac itself is not reached by a line.
+
+    pass out quick proto tcp from any to 192.168.1.5 port 443 group _testpilot
 
 Your own service
 
@@ -232,6 +518,17 @@ of these words.
     pause   optional, for such a service. Keep new jobs from the runner
             with TESTPILOT_NAME and TESTPILOT_KEY, which goes on with
             the job it has
+    name    optional. Print the name of the job that the machine named
+            only by REPOSITORY, RUN_ID and JOB, given as
+            TESTPILOT_REPOSITORY, TESTPILOT_RUN_ID and TESTPILOT_JOB,
+            on one line. Without them, print nothing
+    told    optional. Print what the service says of the job that the
+            machine named with REPOSITORY and RUN_ID, given as
+            TESTPILOT_REPOSITORY and TESTPILOT_RUN_ID, as NAME=value
+            lines of JOB, RESULT, SHA, REF, EVENT_NAME and TRUSTED,
+            which is yes for a job of the repository's own branches.
+            Without them, print nothing. A job's record and KEEP_FAILED
+            then go by RESULT alone
 
 TESTPILOT_NAME is the host, a dot, the pool, the slot and six random
 characters, such as srv-a.linux-0-k3x9qd. All but the last part names
@@ -251,7 +548,18 @@ done, and keeps its runner online and busy until standard input ends.
 Testpilot pauses the runner and ends that input once another runner is
 online, or after BOOT_TIMEOUT, and the job shows as running until then.
 This needs SIZE of 2 or more, and a backend that passes standard input
-to the machine, as qemu.sh and tart.sh do.
+to the machine, as all those in backends do.
+
+A machine whose runner cannot see how its job ended prints this line,
+and reads the result from standard input, which Testpilot gets from
+told. RESULT is Succeeded, Failed, Canceled or Skipped.
+
+    ::testpilot:: ENDED
+
+A job is root on its machine and could write that input itself, so
+Testpilot goes by told and not by what the machine prints. A machine
+has 2 minutes to end once Testpilot has said its last word on its
+input, and is stopped after, as a job could hold that input open.
 
 Busy services
 
@@ -299,11 +607,12 @@ Jobs waiting while a pool turns this on or off are taken once it is
 back. Pools with and without a scale set share jobs with the same labels
 like any two pools. testpilot check makes and deletes a trial scale set
 to prove the App may, and shows its labels. GitHub Enterprise Server
-needs the feature flag DistributedTask.AllowRunnerScaleSetCustomLabels
-on, or the pool makes none and testpilot check says so.
+3.23 needs nothing more for them. 3.19 keeps their labels only with the
+feature flag DistributedTask.AllowRunnerScaleSetCustomLabels on. A
+server that refuses has the pool make none, and testpilot check says so.
 
 A stopped pool leaves its scale set, so jobs can wait for it. Starting
-with GITHUB_SCALE_SET off deletes it, as does testpilot remove on Linux.
+with GITHUB_SCALE_SET off deletes it, as does testpilot remove.
 Scale sets made by other programs are left alone, even of the same name.
 A host is named up to its first dot, so ci1.east and ci1.west would
 share scale sets. Give each host its own name.

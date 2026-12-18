@@ -95,6 +95,10 @@ func TestPodmanInsideImage(t *testing.T) {
 			}
 		}
 	}
+	help, _ := os.ReadFile("help/services.txt")
+	if !strings.Contains(string(help), `DOCKER_ARGS="`+words+`"`) {
+		t.Error("the help does not show the pool's four words")
+	}
 	for _, service := range []string{"gitlab", "forgejo"} {
 		vars, err := readFiles([]string{"deploy/pools/" + service + "-podman.env"})
 		if err != nil || vars["IMAGE"] != "testpilot/runner-"+service+"-podman" || vars["BACKEND"] != "/opt/testpilot/backends/podman.sh" || vars["DOCKER_ARGS"] != words || vars["POOL"] != service+"-podman" {
