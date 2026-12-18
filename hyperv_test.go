@@ -324,6 +324,38 @@ func TestHypervListingBroken(t *testing.T) {
 	}
 }
 
+// A failed job whose name was kept before, as when a name comes again, is
+// kept in place of the old one. A step after the job that fails ends the
+// backend with words and an exit, and no wait.
+func TestHypervKeepsOverSameName(t *testing.T) {
+	h := newHyperV(t)
+	run := func(env ...string) (string, int) {
+		cmd := h.cmd(append([]string{"TESTPILOT_NAME=srv-a.linux-0-same00", "RESULT=Failed", "KEEP_FAILED=1"}, env...))
+		cmd.Stdin = strings.NewReader("")
+		done := time.AfterFunc(60*time.Second, func() { cmd.Process.Kill() })
+		defer done.Stop()
+		out, _ := cmd.CombinedOutput()
+		return string(out), cmd.ProcessState.ExitCode()
+	}
+	if out, code := run(); code != 0 || !strings.Contains(out, "::testpilot:: KEPT=yes") {
+		t.Fatalf("the first job gave %d and said %s", code, out)
+	}
+	disk := filepath.Join(h.kept, "srv-a.linux-0-same00.vhdx")
+	os.WriteFile(disk, []byte("the old one"), 0o600)
+	out, code := run()
+	if b, _ := os.ReadFile(disk); code != 0 || !strings.Contains(out, "::testpilot:: KEPT=yes") || string(b) == "the old one" || h.there() != "" {
+		t.Errorf("a job kept over its name's old disk gave %d and said %s\nand kept %q, and left %q", code, out, b, h.there())
+	}
+	// A kept folder that cannot be written fails the backend at once.
+	os.Chmod(h.kept, 0o500)
+	defer os.Chmod(h.kept, 0o700)
+	start := time.Now()
+	out, code = run()
+	if code == 0 || strings.Contains(out, "KEPT=yes") || time.Since(start) > 50*time.Second {
+		t.Errorf("a job that could not be kept gave %d after %v and said %s", code, time.Since(start), out)
+	}
+}
+
 // A machine that stops while it boots fails the backend at once, rather than
 // when BOOT_TIMEOUT comes, and is removed.
 func TestHypervDiesBooting(t *testing.T) {

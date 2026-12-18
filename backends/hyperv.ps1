@@ -272,7 +272,8 @@ try {
     Stop-VM -Name $vm -TurnOff -Force
     Remove-VM -Name $vm -Force
     New-Item -ItemType Directory -Force $kept | Out-Null
-    Move-Item $vhd (Join-Path $kept "$name.vhdx")
+    # A machine kept before under the same name gives way, as with qemu.sh.
+    Move-Item -Force $vhd (Join-Path $kept "$name.vhdx")
     (New-Item -ItemType File -Force (Join-Path $kept "$name.base")).LastWriteTimeUtc = (Get-Item $image).LastWriteTimeUtc
     [Console]::Out.WriteLine('::testpilot:: KEPT=yes')
     Get-ChildItem (Join-Path $kept '*.vhdx') | Sort-Object LastWriteTimeUtc -Descending | Select-Object -Skip $keep | ForEach-Object {

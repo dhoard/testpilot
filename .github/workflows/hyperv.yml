@@ -263,13 +263,13 @@ jobs:
       - name: Read a very long line in pieces
         shell: powershell
         env:
-          KEEP_FAILED: '1'
-          TESTPILOT_NAME: ci-0-long
+          KEEP_FAILED: '2'
         run: |
           $ErrorActionPreference = 'Continue'
-          # peak runs a job that prints one line of the given length, and
-          # returns the most memory the backend took.
-          function peak([long]$length) {
+          # peak runs a job of its own name that prints one line of the given
+          # length, and returns the most memory the backend took.
+          function peak([string]$name, [long]$length) {
+            $env:TESTPILOT_NAME = $name
             $env:GUEST_CMD = "head -c $length /dev/zero | tr '\0' a; echo; echo Job test completed with result: Failed"
             $out = "$env:RUNNER_TEMP\long.out"
             $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'backends\hyperv.ps1' -PassThru -NoNewWindow -RedirectStandardOutput $out
@@ -281,7 +281,14 @@ jobs:
             }
             $p.WaitForExit()
             $size = (Get-Item $out).Length
-            $end = Get-Content $out -Tail 2
+            # The last lines, read from the file's end, as Get-Content -Tail
+            # would read a whole long line before them.
+            $f = [IO.File]::OpenRead($out)
+            $null = $f.Seek(-[Math]::Min(200, $f.Length), 'End')
+            $b = New-Object byte[] 200
+            $got = $f.Read($b, 0, 200)
+            $f.Close()
+            $end = ([Text.Encoding]::ASCII.GetString($b, 0, $got).TrimEnd() -split "`r?`n")[-2, -1]
             "a line of $length bytes, the job printed $size bytes, and the backend took $([int]($most / 1MB)) MB at most" | Out-Host
             $end | Out-Host
             if ($p.ExitCode -ne 0) { throw "hyperv.ps1 exited with $($p.ExitCode)" }
@@ -291,8 +298,8 @@ jobs:
           }
           # Both lines are far past what .NET collects at once, so both peaks
           # hold the same garbage, and a line kept even once adds 900 MB more.
-          $short = peak 300000000
-          $long = peak 1200000000
+          $short = peak 'ci-0-short' 300000000
+          $long = peak 'ci-0-long' 1200000000
           "the longer line took $([int](($long - $short) / 1MB)) MB more"
           if ($long - $short -gt 150MB) { throw 'the backend held the line in memory' }
 
