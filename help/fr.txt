@@ -93,7 +93,7 @@ langue maternelle. Si vous trouvez une erreur, écrivez-nous à
 product@testpilot.ci. Certains messages des programmes et les articles
 du blog ne sont qu'en anglais.
 
-== b84747dd setup
+== 411721d8 setup
 Quatre étapes vous mènent à un premier job.
 
     1. Téléchargez et installez Testpilot.
@@ -102,8 +102,8 @@ Quatre étapes vous mènent à un premier job.
     4. Démarrez un pool, c'est-à-dire un ensemble de runners tous
        identiques.
 
-Pour un autre service git, faites l'étape 1, puis lisez testpilot help
-services.
+Pour un autre service git, faites l'étape 1, puis connectez-le comme le
+montre testpilot help services.
 
 Linux
 
@@ -119,8 +119,10 @@ Installez-le.
     sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
-    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
-    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
+    sudo mkdir -p /opt/testpilot/backends /opt/testpilot/services /etc/testpilot/pools
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
 
 Créez l'image et ajoutez un pool qui l'utilise.
@@ -139,6 +141,100 @@ Connectez GitHub avec le nom de votre organisation, et démarrez le pool.
 Sur ARM, écrivez arm64 à la place de amd64 dans le téléchargement, et à
 la place de x64 dans le pool.
 
+Podman sans root
+
+Un pool Linux peut utiliser Podman 4.9 ou plus récent à la place de
+Docker, pour que l'utilisateur testpilot n'ait pas besoin du groupe
+docker. L'hôte a besoin de systemd et de cgroup v2. Suivez les étapes
+pour Linux, mais installez podman passt uidmap catatonit à la place de
+docker.io, et laissez de côté docker dans usermod ainsi que les
+commandes docker. Donnez ensuite à l'utilisateur testpilot son propre
+systemd, et au pool ce dont il a besoin.
+
+    id=$(id -u testpilot)
+    sudo usermod --add-subuids 1000000-1065535 --add-subgids 1000000-1065535 testpilot
+    sudo mkdir -p /etc/systemd/system/user@$id.service.d /etc/systemd/system/testpilot@podman.service.d
+    sudo cp deploy/delegate.conf /etc/systemd/system/user@$id.service.d/
+    sed "s/UID/$id/" deploy/podman.conf | sudo tee /etc/systemd/system/testpilot@podman.service.d/podman.conf >/dev/null
+    sudo systemctl daemon-reload
+    sudo loginctl enable-linger testpilot
+
+Créez l'image sous l'utilisateur testpilot et dans son propre dossier,
+car son Podman peut ne pas voir /home ni /tmp. Ajoutez ensuite le pool.
+
+    sudo cp -r images /var/lib/testpilot/
+    sudo chown -R testpilot /var/lib/testpilot/images
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker -t testpilot/runner-linux -f images/linux/Dockerfile images'
+    sudo cp deploy/pools/podman.env /etc/testpilot/pools/
+
+Connectez GitHub comme pour Linux, et démarrez testpilot@podman. Un pool
+d'un autre nom a besoin de podman.conf dans un dossier à son nom.
+
+Le pare-feu se charge au démarrage du pool, comme avec Docker, donc
+démarrez le pool avant testpilot check --boot. Chaque job reçoit un
+réseau à lui, que le pare-feu tient à l'écart de cet hôte, du réseau
+local et des autres jobs, comme le dit testpilot help security. Un job
+ne démarre pas si le pare-feu ou une limite n'a pas pu tenir, et il est
+arrêté en quelques secondes si le pare-feu est déchargé pendant qu'il
+tourne. Le journal dit quoi faire. Si vous tenez les jobs à l'écart du
+réseau d'une autre façon, mettez FIREWALL=own.
+
+Le root d'un job n'est aucun des utilisateurs de cet hôte. Pour cela,
+Podman copie une fois chaque nouvelle image, donc le premier job après
+une création d'image démarre quelques secondes plus tard.
+
+Le container et les services d'un workflow, et les commandes docker
+d'une étape, tournent dans un Podman propre au job, dans son conteneur.
+Donnez-en un à l'image, et ces deux lignes au fichier du pool. testpilot
+help security pèse les quatre premiers mots, et le dernier permet à un
+service de prendre un port sous 1024.
+
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker --build-arg IMAGE=testpilot/runner-linux -t testpilot/runner-linux-podman -f images/linux/podman.Dockerfile images'
+
+    IMAGE=testpilot/runner-linux-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/* --sysctl net.ipv4.ip_unprivileged_port_start=0"
+
+Le conteneur d'un job ne peut pas y être privilégié. Sans ces deux
+lignes, un tel job échoue aussitôt sur GitHub, tout comme un job qui
+nomme une image ou un conteneur sur GitLab et Forgejo. Son journal dit
+que le job demande des conteneurs et que cette machine ne peut pas les
+faire tourner, et nomme les pools qui le peuvent. Un pool de machines
+virtuelles dont l'image a Docker fait aussi tourner un tel job, comme le
+montre testpilot help images. Pour GitLab, Forgejo et Bitbucket, voyez
+testpilot help services.
+
+Conteneurs dans un pool Docker
+
+Dans un pool Docker, le root d'un job est le root de cet hôte, donc un
+job ne peut pas y faire tourner ses propres conteneurs, et docker.sh ne
+démarre aucun job avec les mots ci-dessus. Il le peut là où Docker
+remappe les utilisateurs, ce que cette ligne dans
+/etc/docker/daemon.json et un redémarrage de Docker activent pour chaque
+conteneur de l'hôte.
+
+    { "userns-remap": "default" }
+
+Docker n'a alors plus les images, les jobs conservés ni les réseaux
+qu'il avait, donc recréez les images et le réseau testpilot. Le root
+d'un job est un autre utilisateur de l'hôte, donc un dossier de SHARE
+doit laisser les autres écrire, et aucun conteneur ne peut être
+privilégié. Installez golang-github-containers-common pour le profil
+seccomp qu'utilise Podman, créez l'image avec son propre Podman par
+docker build, et donnez ces deux lignes au fichier du pool.
+
+    IMAGE=testpilot/runner-linux-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt systempaths=unconfined --security-opt apparmor=unconfined --security-opt seccomp=/usr/share/containers/seccomp.json --sysctl net.ipv4.ip_unprivileged_port_start=0"
+
+Là où Docker ne remappe pas les utilisateurs, docker.sh ne démarre aucun
+job dont les DOCKER_ARGS lui donnent l'hôte, par CAP_SYS_ADMIN, toutes
+les capabilities, --privileged, les processus de l'hôte ou le socket de
+Docker, et le journal du pool le dit. Pour garder un tel pool, pour des
+dépôts dont vous faites confiance à chaque job, dites-le dans son
+fichier. Tout job peut alors lire et modifier tout ce qui se trouve sur
+l'hôte.
+
+    GIVE_JOBS_THE_HOST=yes
+
 Mac
 
 Sur un Mac avec une puce Apple et Homebrew, téléchargez Testpilot.
@@ -154,7 +250,11 @@ Installez-le.
     sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
     sudo install -m 755 testpilot /usr/local/bin/
-    cp -r backends services /usr/local/opt/testpilot/
+    mkdir -p /usr/local/opt/testpilot/backends /usr/local/opt/testpilot/services
+    install -m 755 backends/* /usr/local/opt/testpilot/backends/
+    install -m 755 services/* /usr/local/opt/testpilot/services/
+    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/
+    mkdir -p ~/Library/LaunchAgents
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
 Créez l'image, qui est un gros téléchargement, et ajoutez un pool qui
@@ -171,7 +271,12 @@ Connectez GitHub, démarrez le pool et gardez le Mac éveillé.
     sudo pmset -c sleep 0 disablesleep 1
 
 Les runners s'arrêtent quand vous fermez votre session. Activez donc la
-connexion automatique.
+connexion automatique. Un pool avec qemu.sh a aussi besoin que ses
+machines soient cloisonnées hors de votre Mac et de votre réseau local.
+Lancez ceci une fois, en tant que la personne à qui sont les pools, car
+cela vous ajoute à un groupe.
+
+    sudo /usr/local/opt/testpilot/testpilot-fence.sh
 
 Windows
 
@@ -211,10 +316,32 @@ Pour d'autres hôtes, copiez host.env sur chacun en corrigeant les
 chemins qui diffèrent, et donnez à chacun son propre app.pem, créé sous
 Private keys dans les paramètres de l'App.
 
-Avec GitHub Enterprise Server, créez l'App vous-même et remplissez
-deploy/host.env.example. Elle a besoin de la lecture et de l'écriture
-sur Self-hosted runners pour une organisation, ou sur Administration
-pour un dépôt, et de la lecture sur Actions.
+Avec GitHub Enterprise Server, mettez son adresse devant votre
+organisation. host.env a alors GITHUB_URL, l'API du serveur, par exemple
+https://github.example.com/api/v3.
+
+    sudo testpilot setup github https://github.example.com/my-org
+
+Si le serveur tient son certificat de l'autorité de certification
+propre à votre entreprise, mettez d'abord dans SERVICE_CA un fichier de
+cette autorité au format PEM, comme le montre testpilot help services.
+
+    sudo SERVICE_CA=/etc/testpilot/authority.pem testpilot setup github https://github.example.com/my-org
+
+Activez d'abord GitHub Actions dans la Management Console du serveur.
+Jusque-là, testpilot check dit que GitHub a refusé l'App. GitHub prend
+en charge Enterprise Server 3.19 à 3.23, et sa liste des versions nomme
+le plus ancien runner que chacune accepte.
+
+L'image récupère le runner le plus récent sur github.com au moment de sa
+création. Un hôte qui ne peut pas joindre github.com prend une image
+créée ailleurs, par docker save et docker load. Pour créer un runner
+plus ancien, donnez sa version.
+
+    sudo docker build --build-arg RUNNER_VERSION=2.337.0 -t testpilot/runner-linux -f images/linux/Dockerfile images
+
+testpilot check --boot montre quel runner l'image contient, et si le
+serveur le laisse se connecter.
 
 Dépôts publics
 
@@ -271,29 +398,58 @@ n'accepte que des lettres, des chiffres, des tirets et des tirets bas,
 
 Téléchargez ensuite la nouvelle version. Sous Linux, installez-la et
 videz chaque pool avec drain, qui finit ses jobs et redémarre sur la
-nouvelle version. Les règles de pare-feu de cette version tiennent les
-jobs à l'écart de toutes les adresses de l'hôte, pas seulement de la
-boucle locale.
+nouvelle version. install met chaque script à la place de l'ancien,
+qu'un job en cours continue de lire, là où cp l'écraserait pendant qu'il
+tourne.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
     sudo install -m 755 services/* /opt/testpilot/services/
     sudo cp deploy/testpilot.nft /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+    sudo systemctl daemon-reload
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+Les règles de pare-feu de 1.1.0 tiennent les jobs à l'écart de plus de
+choses qu'avant, comme le dit testpilot help security. Si vos jobs
+joignent un voisin par une adresse publique, ou un résolveur de votre
+réseau local que l'hôte lui-même n'utilise pas, ou si vous reliez des
+invités QEMU par un groupe multicast, autorisez-le d'abord, comme le
+montre Un service sur votre réseau local dans testpilot help services.
+Une machine QEMU n'atteint plus aucun port de cet hôte, donc donnez un
+service d'ici à ses jobs par GUEST_SSH_ARGS, comme le montre aussi cette
+aide. Les backends et le pare-feu vont ensemble, car un pool de qemu.sh
+qui a l'un sans l'autre n'atteint pas ses machines.
+
+Un pool Docker dont les DOCKER_ARGS donnent l'hôte à un job, comme le
+fait --privileged, ne démarre plus aucun job à partir de 1.1.0 tant que
+son fichier n'a pas GIVE_JOBS_THE_HOST=yes, comme le dit Conteneurs dans
+un pool Docker ci-dessus.
 
 Sur un Mac, c'est pareil, avec les dossiers du Mac.
 
     sudo install -m 755 testpilot /usr/local/bin/
-    cp -r backends services /usr/local/opt/testpilot/
+    install -m 755 backends/* /usr/local/opt/testpilot/backends/
+    install -m 755 services/* /usr/local/opt/testpilot/services/
+    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
-Recréez ensuite l'image macOS, pour que les jobs reçoivent
-l'environnement d'une session et trouvent Homebrew.
+Un pool avec tart.sh reste tel qu'il était. À partir de 1.1.0, un pool
+avec qemu.sh signale pour chaque machine qu'elle peut joindre votre Mac
+et votre réseau local, tant que vous ne l'avez pas cloisonnée, comme le
+montre Mac ci-dessus. Lancez ceci une fois, en tant que la personne à
+qui sont les pools.
 
-Sous Windows, décompressez la nouvelle version là où elle se trouve, car
-un programme en cours d'exécution ne peut pas être remplacé. Dans
-PowerShell en tant qu'administrateur, videz le pool, copiez les
-fichiers, puis relancez la tâche.
+    sudo /usr/local/opt/testpilot/testpilot-fence.sh
+
+À partir de 1.1.0, les jobs sous Windows sont tenus à l'écart du réseau
+local et les uns des autres. Si les vôtres ont besoin d'un service du
+réseau local, nommez-le d'abord dans ALLOW_LOCAL dans le fichier du
+pool, comme le montre testpilot help services. Décompressez ensuite la
+nouvelle version là où elle se trouve, car un programme en cours
+d'exécution ne peut pas être remplacé. Dans PowerShell en tant
+qu'administrateur, videz le pool, copiez les fichiers, puis relancez la
+tâche.
 
     Push-Location C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -301,41 +457,44 @@ fichiers, puis relancez la tâche.
     Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
     schtasks /run /tn testpilot-windows-hyperv
 
-Recréez vos images si les notes de version le demandent.
+Les images créées par 1.0 continuent comme avant, sur tous les hôtes.
+Une image macOS de 1.0.1 ne fait tourner que les jobs de GitHub, car sa
+préparation pour GitLab et Bitbucket était faite pour Linux, donc
+recréez-la avec 1.1.0 pour ces deux-là. Recréez n'importe quelle image
+pour ce que 1.1.0 y ajoute. C'est le mot docker pour GitLab et
+Bitbucket, CACHE pour GitLab et Forgejo, le nom d'un job et son résultat
+tel que le service le donne pour les trois, et pour GitHub une ligne
+dans le journal du job qui dit pourquoi, là où un pool ne peut pas faire
+tourner les conteneurs d'un job. Donnez d'abord au jeton le scope dont
+Testpilot a besoin pour demander ces informations au service, comme le
+dit testpilot help services pour chaque service.
 
 Retirer Testpilot
 
-Sous Linux, cette commande retire ce que l'installation a mis en place
-et les scale sets de runners de cet hôte, et retire l'App de votre
-compte GitHub. Elle liste tout et demande d'abord. Docker, QEMU et vos
-propres images restent.
+Cette commande retire ce que setup a installé, les pools et leurs
+machines, et les scale sets de runners de cet hôte, et retire l'App de
+votre compte GitHub. Elle liste tout et demande d'abord.
+
+Sous Linux, Docker, Podman, QEMU et vos propres images restent.
 
     sudo testpilot remove
 
-Sur un Mac, lancez ceci. Tart, softnet et QEMU restent.
+Sur un Mac, lancez-la sous votre propre utilisateur. Tart, softnet et
+QEMU restent, et softnet vous appartient de nouveau. La mise en veille
+reste telle que setup l'a laissée, et ceci la rétablit.
 
-    launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
-    rm ~/Library/LaunchAgents/testpilot.macos.plist
-    tart delete testpilot-macos
-    sudo rm -rf /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
-    sudo rm /usr/local/bin/testpilot
-    sudo chmod u-s "$(realpath "$(which softnet)")"
-    sudo chown "$USER" "$(realpath "$(which softnet)")"
+    testpilot remove
     sudo pmset -c sleep 1 disablesleep 0
 
-Sous Windows, lancez ceci dans PowerShell en tant qu'administrateur.
+Sous Windows, lancez-la dans PowerShell en tant qu'administrateur.
 Hyper-V reste.
 
-    cd C:\testpilot
-    .\testpilot.exe drain host.env pools\windows-hyperv.env
-    schtasks /delete /tn testpilot-windows-hyperv /f
-    cd \
-    Remove-Item -Recurse -Force C:\testpilot
+    C:\testpilot\testpilot.exe remove
 
 Sur tous les systèmes, supprimez en dernier l'App elle-même sur GitHub.
 Dans les Settings de votre organisation, ou dans les vôtres, ouvrez
 Developer settings, GitHub Apps, Edit à côté de l'App, Advanced, puis
-Delete GitHub App. Sous Linux, testpilot remove affiche cette adresse.
+Delete GitHub App. testpilot remove affiche cette adresse.
 
 Vérifier un téléchargement
 
@@ -343,7 +502,10 @@ Chaque version est construite depuis son tag par le workflow de
 publication de GitHub, et signée là-bas une fois que l'auteur l'a
 approuvée. checksums.txt porte la signature GPG de l'auteur, les
 programmes Windows une signature Authenticode, et les programmes macOS
-une signature Developer ID avec la notarisation d'Apple.
+une signature Developer ID avec la notarisation d'Apple. Une version
+dont les notes disent que ses programmes Windows n'ont pas de signature
+Authenticode liste aussi windows-unsigned.txt dans checksums.txt, donc
+la signature de l'auteur le couvre aussi.
 
 Sous Linux, téléchargez et vérifiez.
 
@@ -395,16 +557,22 @@ peu de gens l'ont lancé. Vérifiez le zip avec checksums.txt sous Linux
 ou sur un Mac, car Windows n'a pas gpgv, et Get-FileHash montre
 seulement que le fichier est bien celui que sert GitHub.
 
+Dans une version avec windows-unsigned.txt, PowerShell indique
+NotSigned, et cette vérification du zip est la seule preuve. Windows
+peut indiquer un éditeur inconnu, et un PC où le Contrôle intelligent
+des applications est activé peut refuser le programme.
+
 Pour vérifier qu'une version est bien ce que construit son tag, lancez
 ceci dans une copie du dépôt avec gh, gpgv, zip et Go, sous Linux ou sur
 un Mac.
 
     release/check.sh v1.0.0
 
-Les programmes Linux doivent être identiques octet pour octet. Ceux pour
-Windows et macOS le sont une fois que le script a retiré leurs
-signatures. Il dit ce qu'il a prouvé pour chaque système, mais pas à qui
-sont les signatures. Les commandes ci-dessus le montrent.
+Les programmes Linux doivent être identiques octet pour octet, tout
+comme les programmes Windows d'une version avec windows-unsigned.txt.
+Les autres programmes Windows et macOS le sont une fois que le script a
+retiré leurs signatures. Il dit ce qu'il a prouvé pour chaque système,
+mais pas à qui sont les signatures. Les commandes ci-dessus le montrent.
 
 == 73859732 backends
 Un backend est le script qui crée une machine pour chaque job et la

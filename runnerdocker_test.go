@@ -69,6 +69,10 @@ func TestRunnerSaysWhyNoContainers(t *testing.T) {
 			t.Errorf("with %s the job's log has %q, after\n%s", name, out, calls)
 		}
 	}
+	help, _ := os.ReadFile("help/setup.txt")
+	if !strings.Contains(strings.Join(strings.Fields(string(help)), " "), "says that the job asks for containers and that this machine cannot run them") {
+		t.Error("the help does not name the sentence that a job's log shows")
+	}
 }
 
 // A container with a Podman of its own that can start one gives GitHub's

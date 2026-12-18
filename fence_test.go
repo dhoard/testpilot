@@ -222,6 +222,10 @@ func TestFenceRules(t *testing.T) {
 	if !strings.Contains(string(help), "\n    pass out quick proto tcp from any to 192.168.1.5 port 443 group _testpilot\n") {
 		t.Error("the help does not show how a service on the local network is let through on a Mac")
 	}
+	help, _ = os.ReadFile("help/setup.txt")
+	if strings.Count(string(help), "\n    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/\n") != 2 {
+		t.Error("the help does not have setup and update on a Mac both copy the fence's files")
+	}
 }
 
 // The fence's daemon loads the rules with this Mac's resolvers in front of

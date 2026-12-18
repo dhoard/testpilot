@@ -15,7 +15,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,5 +163,68 @@ func TestEnterprise(t *testing.T) {
 	}
 	if _, err := setupGitHub(context.Background(), "https://ghe.example.com/a/b/c", t.TempDir()); err == nil || !strings.Contains(err.Error(), "owner/repo") {
 		t.Errorf("a path too long gave %v", err)
+	}
+}
+
+// A new account on a Mac has no ~/Library/LaunchAgents, so the help's Mac
+// steps make it before they copy the pool's agent there, as cp alone fails
+// with "No such file or directory". The steps are run as the help has them,
+// with a home of the test's own.
+func TestHelpMacAgentsFolder(t *testing.T) {
+	help, err := os.ReadFile("help/setup.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac, _, _ := strings.Cut(string(help), "\nWindows\n")
+	_, mac, _ = strings.Cut(mac, "\nMac\n")
+	home, src := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(src+"/deploy", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src+"/deploy/testpilot.plist", []byte("<plist/>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	for line := range strings.Lines(mac) {
+		if l := strings.TrimSpace(line); strings.HasPrefix(line, "    ") && strings.Contains(l, "Library/LaunchAgents") && !strings.HasPrefix(l, "launchctl") {
+			steps = append(steps, l)
+		}
+	}
+	if len(steps) == 0 {
+		t.Fatal("the Mac steps do not put the agent in ~/Library/LaunchAgents")
+	}
+	cmd := exec.Command("sh", "-ec", strings.Join(steps, "\n"))
+	cmd.Dir, cmd.Env = src, append(os.Environ(), "HOME="+home)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the Mac steps %q failed for a new account, %v, %s", steps, err, out)
+	}
+	if _, err := os.Stat(home + "/Library/LaunchAgents/testpilot.macos.plist"); err != nil {
+		t.Error(err)
+	}
+}
+
+// bash reads a script from its file as it runs, so a line that writes over
+// a running backend in place, as cp does, ends the job that runs it in a
+// syntax error, as seen on a Mac. install puts a new file in its place. So
+// the help's lines, which people also run again to update, install the
+// backends and the services, on Linux and on a Mac, at setup and update.
+func TestHelpInstallsScripts(t *testing.T) {
+	help, err := os.ReadFile("help/setup.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(help)) {
+		if f := strings.Fields(line); strings.HasPrefix(line, "    ") && len(f) > 0 && slices.Contains(f, "cp") &&
+			(slices.ContainsFunc(f, func(w string) bool { return strings.HasPrefix(w, "backends") || strings.HasPrefix(w, "services") })) {
+			t.Errorf("the help copies scripts over running ones, %q", strings.TrimSpace(line))
+		}
+	}
+	for _, line := range []string{
+		"sudo install -m 755 backends/* /opt/testpilot/backends/", "sudo install -m 755 services/* /opt/testpilot/services/",
+		"install -m 755 backends/* /usr/local/opt/testpilot/backends/", "install -m 755 services/* /usr/local/opt/testpilot/services/",
+	} {
+		if n := strings.Count(string(help), "\n    "+line+"\n"); n != 2 {
+			t.Errorf("the help has %q %d times, not at setup and at update", line, n)
+		}
 	}
 }

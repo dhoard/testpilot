@@ -86,7 +86,7 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
 발견하시면 product@testpilot.ci로 알려 주십시오. 프로그램의 일부 메시지와
 블로그 글은 영어로만 제공됩니다.
 
-== b84747dd setup
+== 411721d8 setup
 네 단계면 첫 작업까지 갈 수 있습니다.
 
     1. Testpilot을 내려받아 설치합니다.
@@ -94,7 +94,8 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
     3. GitHub를 연결합니다.
     4. 풀을 시작합니다. 똑같은 러너의 묶음입니다.
 
-다른 Git 서비스를 쓰려면 1단계를 마친 뒤 testpilot help services를 보십시오.
+다른 Git 서비스를 쓰려면 1단계를 마친 뒤 testpilot help services의 설명대로
+그 서비스를 연결하십시오.
 
 Linux
 
@@ -110,8 +111,10 @@ Ubuntu나 Debian에서 Testpilot을 내려받습니다.
     sudo useradd --system --create-home --home-dir /var/lib/testpilot testpilot
     sudo usermod -aG docker,kvm testpilot
     sudo install -m 755 testpilot /usr/local/bin/
-    sudo mkdir -p /opt/testpilot /etc/testpilot/pools
-    sudo cp -r backends services deploy/testpilot.nft /opt/testpilot/
+    sudo mkdir -p /opt/testpilot/backends /opt/testpilot/services /etc/testpilot/pools
+    sudo install -m 755 backends/* /opt/testpilot/backends/
+    sudo install -m 755 services/* /opt/testpilot/services/
+    sudo cp deploy/testpilot.nft /opt/testpilot/
     sudo cp deploy/testpilot@.service /etc/systemd/system/
 
 이미지를 만들고, 그 이미지를 쓰는 풀을 추가합니다.
@@ -129,6 +132,94 @@ Ubuntu나 Debian에서 Testpilot을 내려받습니다.
 
 ARM에서는 내려받기의 amd64와 풀의 x64를 arm64로 바꿉니다.
 
+루트리스 Podman
+
+Linux 풀은 Docker 대신 Podman 4.9 이상을 쓸 수 있습니다. 그러면 testpilot
+사용자를 docker 그룹에 넣지 않아도 됩니다. 호스트에는 systemd와 cgroup v2가
+필요합니다. Linux 단계를 따르되, docker.io 대신 podman passt uidmap
+catatonit을 설치하고, usermod의 docker와 docker 명령은 빼십시오. 그다음
+testpilot 사용자에게 자체 systemd를 주고, 풀에 필요한 것을 줍니다.
+
+    id=$(id -u testpilot)
+    sudo usermod --add-subuids 1000000-1065535 --add-subgids 1000000-1065535 testpilot
+    sudo mkdir -p /etc/systemd/system/user@$id.service.d /etc/systemd/system/testpilot@podman.service.d
+    sudo cp deploy/delegate.conf /etc/systemd/system/user@$id.service.d/
+    sed "s/UID/$id/" deploy/podman.conf | sudo tee /etc/systemd/system/testpilot@podman.service.d/podman.conf >/dev/null
+    sudo systemctl daemon-reload
+    sudo loginctl enable-linger testpilot
+
+이미지는 testpilot 사용자로, 그 사용자의 폴더에서 빌드하십시오. 그 사용자의
+Podman은 /home이나 /tmp를 보지 못할 수 있기 때문입니다. 그다음 풀을
+추가합니다.
+
+    sudo cp -r images /var/lib/testpilot/
+    sudo chown -R testpilot /var/lib/testpilot/images
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker -t testpilot/runner-linux -f images/linux/Dockerfile images'
+    sudo cp deploy/pools/podman.env /etc/testpilot/pools/
+
+Linux처럼 GitHub를 연결하고 testpilot@podman을 시작합니다. 다른 이름의 풀은
+그 이름의 폴더에 podman.conf가 있어야 합니다.
+
+방화벽은 Docker와 같이 풀이 시작될 때 로드되므로, testpilot check --boot
+전에 풀을 시작하십시오. 작업마다 자체 네트워크를 받고, testpilot help
+security의 설명대로 방화벽이 그 네트워크를 이 호스트, 로컬 네트워크, 다른
+작업에서 떼어 놓습니다. 방화벽이나 제한이 적용되지 못하면 작업은 시작되지
+않고, 실행 중에 방화벽이 내려지면 몇 초 안에 작업이 중지됩니다. 무엇을 해야
+하는지는 로그에 나옵니다. 다른 방법으로 작업을 네트워크에서 떼어 놓는다면
+FIREWALL=own을 설정하십시오.
+
+작업의 root는 이 호스트의 어떤 사용자도 아닙니다. 이를 위해 Podman은 새
+이미지를 한 번 복사하므로, 빌드 뒤 첫 작업은 몇 초 늦게 시작됩니다.
+
+워크플로의 container와 services, 그리고 단계의 docker 명령은 작업의 컨테이너
+안에 있는 작업 전용 Podman에서 실행됩니다. 이미지에 Podman을 넣고, 풀 파일에
+아래 두 줄을 넣으십시오. 앞의 네 옵션이 무엇을 허용하는지는 testpilot help
+security에서 설명하고, 마지막 옵션은 서비스가 1024 미만의 포트를 쓸 수 있게
+합니다.
+
+    sudo -u testpilot sh -c 'cd && XDG_RUNTIME_DIR=/run/user/$(id -u) podman build --format docker --build-arg IMAGE=testpilot/runner-linux -t testpilot/runner-linux-podman -f images/linux/podman.Dockerfile images'
+
+    IMAGE=testpilot/runner-linux-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt unmask=/proc/* --sysctl net.ipv4.ip_unprivileged_port_start=0"
+
+그곳에서는 작업의 컨테이너를 특권 컨테이너로 만들 수 없습니다. 두 줄이
+없으면 GitHub에서 그런 작업은 바로 실패하고, GitLab과 Forgejo에서 이미지나
+컨테이너를 지정하는 작업도 마찬가지입니다. 로그에는 작업이 컨테이너를
+요청한다는 것, 이 머신에서는 컨테이너를 실행할 수 없다는 것, 실행할 수 있는
+풀의 이름이 나옵니다. testpilot help images의 설명대로 Docker가 든 이미지를
+쓰는 가상 머신 풀도 그런 작업을 실행합니다. GitLab, Forgejo, Bitbucket은
+testpilot help services를 보십시오.
+
+Docker 풀의 컨테이너
+
+Docker 풀에서는 작업의 root가 이 호스트의 root입니다. 그래서 작업은 그곳에서
+자기 컨테이너를 실행할 수 없고, docker.sh는 위 옵션을 지정한 작업을 시작하지
+않습니다. Docker가 사용자를 다시 매핑하는 곳에서는 실행할 수 있습니다.
+/etc/docker/daemon.json에 아래 한 줄을 넣고 Docker를 다시 시작하면 호스트의
+모든 컨테이너에 그것이 켜집니다.
+
+    { "userns-remap": "default" }
+
+그러면 Docker에는 전에 있던 이미지, 남겨 둔 작업, 네트워크가 더 이상
+없으므로, 이미지를 다시 빌드하고 testpilot 네트워크를 다시 만드십시오.
+작업의 root는 호스트의 다른 사용자이므로, SHARE의 폴더는 다른 사용자가 쓸 수
+있어야 하고, 어떤 컨테이너도 특권 컨테이너가 될 수 없습니다. Podman이 쓰는
+seccomp 프로필을 위해 golang-github-containers-common을 설치하고, 자체
+Podman이 든 이미지를 docker build로 빌드한 뒤, 풀 파일에 아래 두 줄을
+넣으십시오.
+
+    IMAGE=testpilot/runner-linux-podman
+    DOCKER_ARGS="--cap-add SYS_ADMIN --device /dev/fuse --device /dev/net/tun --security-opt systempaths=unconfined --security-opt apparmor=unconfined --security-opt seccomp=/usr/share/containers/seccomp.json --sysctl net.ipv4.ip_unprivileged_port_start=0"
+
+Docker가 사용자를 다시 매핑하지 않는 곳에서는, DOCKER_ARGS가 CAP_SYS_ADMIN,
+모든 capability, --privileged, 호스트의 프로세스, Docker의 소켓 가운데
+하나로 작업에 호스트를 넘기면 docker.sh는 그 작업을 시작하지 않고, 풀의
+로그에 그렇게 나옵니다. 모든 작업을 신뢰하는 저장소를 위해 그런 풀을
+유지하려면 그 파일에 그렇게 적으십시오. 그러면 어떤 작업이든 호스트의 모든
+것을 읽고 바꿀 수 있습니다.
+
+    GIVE_JOBS_THE_HOST=yes
+
 Mac
 
 Apple silicon과 Homebrew가 있는 Mac에서 Testpilot을 내려받습니다.
@@ -144,7 +235,11 @@ Apple silicon과 Homebrew가 있는 Mac에서 Testpilot을 내려받습니다.
     sudo mkdir -p /usr/local/bin /usr/local/opt/testpilot /usr/local/etc/testpilot/pools /usr/local/var/testpilot
     sudo chown -R "$USER" /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
     sudo install -m 755 testpilot /usr/local/bin/
-    cp -r backends services /usr/local/opt/testpilot/
+    mkdir -p /usr/local/opt/testpilot/backends /usr/local/opt/testpilot/services
+    install -m 755 backends/* /usr/local/opt/testpilot/backends/
+    install -m 755 services/* /usr/local/opt/testpilot/services/
+    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/
+    mkdir -p ~/Library/LaunchAgents
     cp deploy/testpilot.plist ~/Library/LaunchAgents/testpilot.macos.plist
 
 이미지를 만들고, 그 이미지를 쓰는 풀을 추가합니다. 이미지는 내려받을 양이
@@ -160,7 +255,11 @@ GitHub를 연결하고, 풀을 시작하고, Mac이 잠들지 않게 합니다.
     launchctl load -w ~/Library/LaunchAgents/testpilot.macos.plist
     sudo pmset -c sleep 0 disablesleep 1
 
-로그아웃하면 러너가 멈추므로 자동 로그인을 켜십시오.
+로그아웃하면 러너가 멈추므로 자동 로그인을 켜십시오. qemu.sh 풀은 머신을
+Mac과 로컬 네트워크에서 펜스로 떼어 놓아야 합니다. 아래를 풀의 주인으로 한
+번 실행하십시오. 실행한 사람을 그룹에 넣기 때문입니다.
+
+    sudo /usr/local/opt/testpilot/testpilot-fence.sh
 
 Windows
 
@@ -195,9 +294,31 @@ GitHub가 자신만 소유하는 App을 만듭니다. 다음 페이지에서 그
 호스트를 늘리려면 host.env를 각 호스트에 복사하고 다른 경로를 고칩니다.
 호스트마다 App 설정의 Private keys에서 만든 자기 app.pem을 줍니다.
 
-GitHub Enterprise Server에서는 App을 직접 만들고 deploy/host.env.example을
-채웁니다. 조직이면 Self-hosted runners의 읽기와 쓰기, 저장소이면
-Administration 권한이 필요하고, Actions에는 읽기 권한이 필요합니다.
+GitHub Enterprise Server에서는 조직 앞에 서버의 주소를 붙입니다. 그러면
+host.env에 https://github.example.com/api/v3 같은 서버의 API인 GITHUB_URL이
+들어갑니다.
+
+    sudo testpilot setup github https://github.example.com/my-org
+
+서버의 인증서가 회사 자체 인증 기관에서 발급되었다면, testpilot help
+services의 설명대로 먼저 SERVICE_CA에 그 인증 기관의 PEM 파일을
+지정하십시오.
+
+    sudo SERVICE_CA=/etc/testpilot/authority.pem testpilot setup github https://github.example.com/my-org
+
+먼저 서버의 Management Console에서 GitHub Actions를 켜십시오. 그 전에는
+testpilot check가 GitHub가 App을 거부했다고 알립니다. GitHub는 Enterprise
+Server 3.19부터 3.23까지를 지원하며, 그 릴리스 목록에 각 버전이 받는 가장
+오래된 러너가 나옵니다.
+
+이미지는 빌드될 때 github.com에서 최신 러너를 가져옵니다. github.com에 닿지
+않는 호스트는 docker save와 docker load로 다른 곳에서 빌드한 이미지를
+씁니다. 더 오래된 러너로 빌드하려면 그 버전을 지정하십시오.
+
+    sudo docker build --build-arg RUNNER_VERSION=2.337.0 -t testpilot/runner-linux -f images/linux/Dockerfile images
+
+testpilot check --boot는 이미지에 어떤 러너가 있는지, 서버가 그 러너의
+연결을 허용하는지 보여 줍니다.
 
 공개 저장소
 
@@ -205,8 +326,8 @@ Administration 권한이 필요하고, Actions에는 읽기 권한이 필요합�
 저장소의 작업을 자신의 러너에 보내지 않습니다. 허용하려면 다음 두 가지를
 모두 합니다.
 
-    1. 저장소의 Settings에서 Actions와 General 아래의 모든 외부 기여자에
-       대해 승인을 요구합니다.
+    1. 저장소의 Settings에서 Actions와 General 아래의 모든 외부 기여자에 대해
+       승인을 요구합니다.
     2. 조직의 Settings에서 Actions와 Runner groups 아래의 Default를 엽니다.
        저장소를 추가하고 공개 저장소를 허용합니다.
 
@@ -248,27 +369,51 @@ images/build-qemu.sh도 MEMORY_MB=4096처럼 받습니다.
 최대 32자입니다.
 
 그다음 새 버전을 내려받습니다. Linux에서는 설치한 뒤 풀마다 drain을
-실행합니다. 풀은 맡은 작업을 끝내고 새 버전으로 다시 시작합니다. 새 방화벽
-규칙은 루프백뿐 아니라 호스트의 모든 주소에서 작업을 떼어 놓습니다.
+실행합니다. 풀은 맡은 작업을 끝내고 새 버전으로 다시 시작합니다. install은
+각 스크립트를 옛 스크립트와 바꿔 넣고, 실행 중인 작업은 옛 스크립트를 계속
+읽습니다. cp는 실행 중인 파일을 덮어씁니다.
 
     sudo install -m 755 testpilot /usr/local/bin/
     sudo install -m 755 backends/* /opt/testpilot/backends/
     sudo install -m 755 services/* /opt/testpilot/services/
     sudo cp deploy/testpilot.nft /opt/testpilot/
+    sudo cp deploy/testpilot@.service /etc/systemd/system/
+    sudo systemctl daemon-reload
     sudo testpilot drain /etc/testpilot/host.env /etc/testpilot/pools/linux.env
+
+1.1.0의 방화벽 규칙은 testpilot help security의 설명대로 전보다 더 많은
+곳에서 작업을 떼어 놓습니다. 작업이 공인 주소로 이웃에 닿거나, 호스트 자신은
+쓰지 않는 로컬 네트워크의 리졸버에 닿거나, QEMU 게스트를 멀티캐스트 그룹으로
+잇는다면, testpilot help services의 "로컬 네트워크의 서비스"에 나온 대로
+먼저 그것을 허용하십시오. QEMU 머신은 이제 이 호스트의 어떤 포트에도 닿지
+않으므로, 이곳의 서비스는 같은 곳의 설명대로 GUEST_SSH_ARGS로 작업에
+주십시오. 백엔드와 방화벽은 함께 바꿉니다. 둘 중 하나만 바꾼 qemu.sh 풀은
+자기 머신에 닿지 못합니다.
+
+DOCKER_ARGS가 --privileged처럼 작업에 호스트를 넘기는 Docker 풀은, 위
+"Docker 풀의 컨테이너"의 설명대로 파일에 GIVE_JOBS_THE_HOST=yes가 있을
+때까지 1.1.0부터 작업을 시작하지 않습니다.
 
 Mac에서도 같으며, Mac의 폴더를 씁니다.
 
     sudo install -m 755 testpilot /usr/local/bin/
-    cp -r backends services /usr/local/opt/testpilot/
+    install -m 755 backends/* /usr/local/opt/testpilot/backends/
+    install -m 755 services/* /usr/local/opt/testpilot/services/
+    cp deploy/testpilot.pf deploy/testpilot-fence.sh /usr/local/opt/testpilot/
     testpilot drain /usr/local/etc/testpilot/host.env /usr/local/etc/testpilot/pools/macos.env
 
-그다음 macOS 이미지를 다시 만듭니다. 그러면 작업이 로그인 환경으로 시작되어
-Homebrew를 찾습니다.
+tart.sh 풀은 전과 같습니다. 1.1.0부터 qemu.sh 풀은, 위 "Mac"의 설명대로
+펜스로 떼어 놓기 전까지 머신마다 그 머신이 Mac과 로컬 네트워크에 닿을 수
+있다고 알립니다. 아래를 풀의 주인으로 한 번 실행하십시오.
 
-Windows에서는 실행 중인 프로그램을 바꿀 수 없으므로 새 버전을 그 자리에서
-압축 해제합니다. 관리자 권한의 PowerShell에서 drain하고, 복사하고, 예약
-작업을 다시 실행합니다.
+    sudo /usr/local/opt/testpilot/testpilot-fence.sh
+
+1.1.0부터 Windows의 작업은 로컬 네트워크에서 떨어지고 서로에게서도
+떨어집니다. 작업에 로컬 네트워크의 서비스가 필요하다면, testpilot help
+services의 설명대로 먼저 풀 파일의 ALLOW_LOCAL에 그 서비스를 적으십시오.
+그다음 실행 중인 프로그램은 바꿀 수 없으므로 새 버전을 그 자리에서 압축
+해제합니다. 관리자 권한의 PowerShell에서 drain하고, 복사하고, 예약 작업을
+다시 실행합니다.
 
     Push-Location C:\testpilot
     .\testpilot.exe drain host.env pools\windows-hyperv.env
@@ -276,47 +421,48 @@ Windows에서는 실행 중인 프로그램을 바꿀 수 없으므로 새 버�
     Copy-Item -Recurse -Force testpilot-windows-amd64\* C:\testpilot
     schtasks /run /tn testpilot-windows-hyperv
 
-릴리스 노트에서 요구하면 이미지를 다시 만드십시오.
+1.0으로 만든 이미지는 모든 호스트에서 전처럼 동작합니다. 1.0.1의 macOS
+이미지는 GitLab과 Bitbucket용 설정이 Linux용이었으므로 GitHub의 작업만
+실행합니다. 이 두 서비스를 위해서는 1.1.0으로 다시 빌드하십시오. 1.1.0이
+더한 것을 쓰려면 어떤 이미지든 다시 빌드합니다. GitLab과 Bitbucket에서는
+docker라는 단어, GitLab과 Forgejo에서는 CACHE, 세 서비스 모두에서는 서비스가
+가진 작업의 이름과 결과, GitHub에서는 풀이 작업의 컨테이너를 실행할 수 없을
+때 이유를 알리는 작업 로그의 한 줄입니다. testpilot help services에서
+서비스마다 설명하듯, 먼저 토큰에 이를 위해 필요한 범위를 주십시오.
 
 Testpilot 제거
 
-Linux에서는 이 명령이 설치 과정에서 넣은 것과 이 호스트의 러너 스케일 세트를
-제거하고, GitHub 계정에서 App을 뺍니다. 모두 나열하고 먼저 묻습니다. Docker,
-QEMU, 자신의 이미지는 남습니다.
+이 명령은 setup이 설치한 것, 풀과 그 머신, 이 호스트의 러너 스케일 세트를
+제거하고, GitHub 계정에서 App을 뺍니다. 모두 나열하고 먼저 묻습니다.
+
+Linux에서는 Docker, Podman, QEMU, 자신의 이미지가 남습니다.
 
     sudo testpilot remove
 
-Mac에서는 아래를 실행합니다. Tart, softnet, QEMU는 남습니다.
+Mac에서는 자신의 사용자로 실행합니다. Tart, softnet, QEMU는 남고, softnet의
+소유자도 원래대로 돌아옵니다. 잠자기 설정은 setup이 바꾼 그대로이므로, 아래
+명령으로 되돌립니다.
 
-    launchctl unload -w ~/Library/LaunchAgents/testpilot.macos.plist
-    rm ~/Library/LaunchAgents/testpilot.macos.plist
-    tart delete testpilot-macos
-    sudo rm -rf /usr/local/opt/testpilot /usr/local/etc/testpilot /usr/local/var/testpilot
-    sudo rm /usr/local/bin/testpilot
-    sudo chmod u-s "$(realpath "$(which softnet)")"
-    sudo chown "$USER" "$(realpath "$(which softnet)")"
+    testpilot remove
     sudo pmset -c sleep 1 disablesleep 0
 
-Windows에서는 관리자 권한의 PowerShell에서 아래를 실행합니다. Hyper-V는
-남습니다.
+Windows에서는 관리자 권한의 PowerShell에서 실행합니다. Hyper-V는 남습니다.
 
-    cd C:\testpilot
-    .\testpilot.exe drain host.env pools\windows-hyperv.env
-    schtasks /delete /tn testpilot-windows-hyperv /f
-    cd \
-    Remove-Item -Recurse -Force C:\testpilot
+    C:\testpilot\testpilot.exe remove
 
 어느 시스템에서든 마지막으로 GitHub에서 App 자체를 삭제합니다. 조직이나
 개인의 Settings에서 Developer settings, GitHub Apps를 열고, App 옆의 Edit,
-Advanced, Delete GitHub App 순서로 누릅니다. Linux에서는 testpilot remove가
-그 주소를 출력합니다.
+Advanced, Delete GitHub App 순서로 누릅니다. testpilot remove가 그 주소를
+출력합니다.
 
 내려받은 파일 확인
 
 모든 릴리스는 GitHub의 릴리스 워크플로가 태그에서 빌드하고, 작성자가
 승인하면 그곳에서 서명합니다. checksums.txt에는 작성자의 GPG 서명이, Windows
 프로그램에는 Authenticode 서명이, macOS 프로그램에는 Developer ID 서명과
-Apple의 공증이 있습니다.
+Apple의 공증이 있습니다. Windows 프로그램에 Authenticode 서명이 없다고
+릴리스 노트에 적힌 릴리스는 checksums.txt에 windows-unsigned.txt도 올려
+두므로, 작성자의 서명이 그것도 보증합니다.
 
 Linux에서는 내려받아 확인합니다.
 
@@ -363,15 +509,20 @@ Windows에서는 testpilot.exe 속성의 디지털 서명 탭이나 PowerShell�
 checksums.txt와 대조하십시오. Get-FileHash는 파일이 GitHub가 제공하는 것과
 같다는 것만 보여 줍니다.
 
+windows-unsigned.txt가 있는 릴리스에서는 PowerShell이 NotSigned라고 알리며,
+이 zip 대조가 유일한 증명입니다. Windows가 게시자를 알 수 없다고 표시할 수
+있고, 스마트 앱 컨트롤이 켜진 PC는 프로그램을 거부할 수 있습니다.
+
 릴리스가 그 태그를 빌드한 결과와 같은지 확인하려면, Linux나 Mac에서 gh,
 gpgv, zip, Go가 있는 체크아웃에서 아래를 실행합니다.
 
     release/check.sh v1.0.0
 
-Linux 프로그램은 바이트 단위로 같아야 합니다. Windows와 macOS 프로그램은
-스크립트가 서명을 떼어 내면 같아집니다. 스크립트는 시스템별로 무엇을
-증명했는지 알려 주지만, 서명이 누구의 것인지는 알려 주지 않습니다. 그것은
-위의 명령으로 확인합니다.
+Linux 프로그램은 바이트 단위로 같아야 하며, windows-unsigned.txt가 있는
+릴리스에서는 Windows 프로그램도 마찬가지입니다. 그 밖의 Windows와 macOS
+프로그램은 스크립트가 서명을 떼어 내면 같아집니다. 스크립트는 시스템별로
+무엇을 증명했는지 알려 주지만, 서명이 누구의 것인지는 알려 주지 않습니다.
+그것은 위의 명령으로 확인합니다.
 
 == 73859732 backends
 백엔드는 작업마다 머신을 만들고 끝나면 삭제하는 스크립트입니다. 풀마다
