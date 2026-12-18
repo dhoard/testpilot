@@ -98,3 +98,6 @@ func TestBackendsIgnoreStopsAtTheEnd(t *testing.T) {
 		}
 	}
 }
+
+// peakMemory is the most memory a program that ended had at once.
+func peakMemory(s *os.ProcessState) int64 { return s.SysUsage().(*syscall.Rusage).Maxrss }
