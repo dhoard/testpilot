@@ -54,11 +54,19 @@ function left($mark) {
   try { $t = $p.StartTime.ToUniversalTime().Ticks } catch { return $false }
   [Math]::Abs($t - $began) -ge 10000000
 }
+# drop turns a machine off and removes it with its disk, and reports whether
+# it did. One that is gone by then is done, as the cleaner of a killed
+# backend may remove it at the same time. Any other error stands.
+function drop($v) {
+  $did = $true
+  try { Stop-VM $v -TurnOff -Force; Remove-VM $v -Force }
+  catch { if (Get-VM | Where-Object Name -eq $v.Name) { throw }; $did = $false }
+  Remove-Item (Join-Path $env:TEMP "$($v.Name).vhdx") -ErrorAction SilentlyContinue
+  $did
+}
 function sweep($pattern, $who) {
   Get-VM | Where-Object { $_.Name -match $pattern -and (left $_.Notes) } | ForEach-Object {
-    Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
-    Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
-    [Console]::Error.WriteLine("removed the machine $($_.Name), which $who left behind")
+    if (drop $_) { [Console]::Error.WriteLine("removed the machine $($_.Name), which $who left behind") }
   }
 }
 $pool = [regex]::Escape(($name -replace '-\d+-[^-]+$', ''))
@@ -121,10 +129,7 @@ try {
     # earlier run of this slot left, by the name it shares with this one. The
     # name must end right after the next word, or it is some other pool's.
     $slot = '^' + [regex]::Escape(($name -replace '-[^-]+$', '-')) + '[^-]+$'
-    Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object {
-      Stop-VM $_ -TurnOff -Force; Remove-VM $_ -Force
-      Remove-Item (Join-Path $env:TEMP "$($_.Name).vhdx") -ErrorAction SilentlyContinue
-    }
+    Get-VM | Where-Object { $_.Name -match $slot } | ForEach-Object { $null = drop $_ }
     if ($env:TESTPILOT_SWEEP) { sweep "^$pool-\d+-[^-]+$" 'an earlier run of this pool' }
   }
 

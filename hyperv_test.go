@@ -70,7 +70,12 @@ function Get-VMNetworkAdapter {
 }
 function Stop-VM {
   [CmdletBinding()] param([Parameter(Position = 0)] $VM, $Name, [switch] $TurnOff, [switch] $Force)
-  $v = Get-VM $(if ($VM) { $VM.Name } else { $Name })
+  $n = if ($VM) { $VM.Name } else { $Name }
+  # GONE is a machine that another removes after it was seen, and REFUSED
+  # one that Hyper-V will not stop.
+  if ($n -eq $env:GONE) { Remove-Item (Join-Path (vms) $n) -ErrorAction SilentlyContinue }
+  if ($n -eq $env:REFUSED) { throw "Hyper-V could not stop $n" }
+  $v = Get-VM $n
   if ($v) { $v.State = 'Off'; save $v }
 }
 # Windows starts a process for WMI that is no child of the caller. Here it
@@ -239,6 +244,29 @@ func TestHypervSweep(t *testing.T) {
 	}
 	if out, _ := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new002", "TESTPILOT_SWEEP=yes"}, ""); strings.Contains(out, "removed") {
 		t.Errorf("with nothing left the pool said %s", out)
+	}
+}
+
+// A machine that the cleaner of a killed backend removes while a start
+// removes it too is gone, as both want. The start goes on and says nothing
+// of it. A machine that Hyper-V will not stop still fails the start.
+func TestHypervMachineGoneMeanwhile(t *testing.T) {
+	h := newHyperV(t)
+	_, dead, _ := hypervMarks(t, h.ps)
+	h.machine("srv-a.linux-7-left07", dead)
+	out, code := h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new000", "TESTPILOT_SWEEP=yes", "GONE=srv-a.linux-7-left07"}, "")
+	if code != 0 || strings.Contains(out, "removed") || h.there() != "" {
+		t.Errorf("a sweep whose machine went meanwhile gave %d and said %s\nand left %s", code, out, h.there())
+	}
+	h.machine("srv-a.linux-0-left00", "")
+	out, code = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new001", "GONE=srv-a.linux-0-left00"}, "")
+	if code != 0 || h.there() != "" {
+		t.Errorf("a slot whose machine went meanwhile gave %d and said %s\nand left %s", code, out, h.there())
+	}
+	h.machine("srv-a.linux-7-left07", dead)
+	out, code = h.run([]string{"TESTPILOT_NAME=srv-a.linux-0-new002", "TESTPILOT_SWEEP=yes", "REFUSED=srv-a.linux-7-left07"}, "")
+	if code == 0 || !strings.Contains(out, "Hyper-V could not stop srv-a.linux-7-left07") {
+		t.Errorf("a machine that would not stop gave %d and said %s", code, out)
 	}
 }
 
