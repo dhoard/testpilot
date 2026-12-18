@@ -49,11 +49,12 @@ fi
 # The runner declares itself to Forgejo before it takes a job, and fails if
 # Forgejo is slow or away for a moment. Then it is started again, three times
 # in all and five seconds apart, but not when Forgejo refused it. The run log
-# looks for the lines that GitHub's runner prints.
+# looks for the lines that GitHub's runner prints. The runner gets no
+# standard input, which is kept for the answer below.
 for try in 1 2 3; do
   rm -f again
   status=0
-  forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" ${args[@]+"${args[@]}"} ${handle[@]+"${handle[@]}"} 2>&1 |
+  forgejo-runner one-job --wait --url "$url" --uuid "$uuid" --token-url "file://$PWD/token" ${args[@]+"${args[@]}"} ${handle[@]+"${handle[@]}"} </dev/null 2>&1 |
     while IFS= read -r line; do
       say "$line"
       case $line in
@@ -63,7 +64,10 @@ for try in 1 2 3; do
           case ${code%%:*} in deadline_exceeded|unavailable|unknown|internal) : > again ;; esac ;;
         *"msg=\"task "*" repo is "*)
           repo=${line#*repo is }
+          task=${line#*msg=\"task }
+          task=${task%% *}
           say "::testpilot:: REPOSITORY=${repo%% *}"
+          case $task in *[!0-9]*|'') ;; *) say "::testpilot:: RUN_ID=$task"; : > took ;; esac
           say "Running job: ${repo%% *}" ;;
         # Forgejo forgets the runner of a job that it stopped, and the runner
         # goes on with the job all the same, heard by no one. So it is ended
@@ -75,7 +79,19 @@ for try in 1 2 3; do
       esac
     done || status=$?
   [ ! -e stopped ] || exit 0
-  [ -e again ] && [ "$try" -lt 3 ] || exit "$status"
+  [ -e again ] && [ "$try" -lt 3 ] || break
   say "The runner could not declare itself to Forgejo, so it starts again in 5 seconds"
   sleep 5
 done
+
+# Forgejo's runner tells Forgejo how the job ended, and prints nothing of
+# it. So the machine asks Testpilot, which asks Forgejo, and reads the
+# answer within two minutes. A failed job is then kept as with any other
+# service.
+if [ -e took ]; then
+  say "::testpilot:: ENDED"
+  result=
+  read -r -t 120 result || true
+  case $result in Succeeded|Failed|Canceled|Skipped) say "Job completed with result: $result" ;; esac
+fi
+exit "$status"

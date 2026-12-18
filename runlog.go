@@ -29,9 +29,13 @@ const stamp = "2006-01-02T15:04:05.000Z07:00"
 //
 // to name the job it picked up.
 type run struct {
+	// mu keeps what a service tells of the job, which comes on its own
+	// time, from the machine's lines.
+	mu sync.Mutex
 	record
 	start, ready, job, jobEnd time.Time
 	serverURL                 string
+	trusted                   bool // the service says the job is of the repository's own branches
 }
 
 // A record is one line of runs.jsonl.
@@ -83,6 +87,8 @@ func newRun(cfg config, name string, slot int) *run {
 }
 
 func (r *run) line(s string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	now := time.Now()
 	if _, kv, ok := strings.Cut(s, "::testpilot:: "); ok {
 		key, val, _ := strings.Cut(kv, "=")
@@ -116,6 +122,8 @@ func short(s string) string {
 
 // slot is what the runner is doing now.
 func (r *run) slot() slot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	s := slot{Runner: r.Runner, State: "starting", Since: r.start}
 	if !r.ready.IsZero() {
 		s.State, s.Since = "idle", r.ready
@@ -159,6 +167,8 @@ func (r *run) jobField(key string) *string {
 
 // finish completes the record once the runner is gone.
 func (r *run) finish(err error, expired bool) record {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	end := time.Now()
 	ms := func(from, to time.Time) int64 { return to.Sub(from).Milliseconds() }
 
@@ -178,6 +188,85 @@ func (r *run) finish(err error, expired bool) record {
 		rec.RunURL = r.serverURL + "/" + rec.Repository + "/actions/runs/" + rec.RunID
 	}
 	return rec
+}
+
+// heard adds what a service told of the job, where the machine said nothing
+// of its own.
+func (r *run) heard(told map[string]string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for name, value := range told {
+		if name == "TRUSTED" {
+			r.trusted = value == "yes"
+		} else if f := toldField(&r.record, name); f != nil && *f == "" {
+			*f = value
+		}
+	}
+}
+
+// toldField is where a record keeps a value that a service told by name.
+func toldField(rec *record, name string) *string {
+	switch name {
+	case "JOB":
+		return &rec.Job
+	case "RESULT":
+		return &rec.Result
+	case "SHA":
+		return &rec.SHA
+	case "REF":
+		return &rec.Ref
+	case "EVENT_NAME":
+		return &rec.Event
+	}
+	return nil
+}
+
+// asked returns the repository and ID that a service can be asked about,
+// once the job has begun.
+func (r *run) asked() (repository, id string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Repository, r.RunID, !r.job.IsZero() && r.Repository != "" && r.RunID != ""
+}
+
+// begun is whether the machine said that its job began.
+func (r *run) begun() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.job.IsZero()
+}
+
+// fill adds to a finished record what a service told of the job since.
+func (r *run) fill(rec *record) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, name := range toldNames {
+		if from, to := toldField(&r.record, name), toldField(rec, name); from != nil && *to == "" {
+			*to = *from
+		}
+	}
+}
+
+// repository is the job's, as the machine first named it.
+func (r *run) repository() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Repository
+}
+
+// isTrusted is whether the service said the job is of the repository's own
+// branches.
+func (r *run) isTrusted() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.trusted
+}
+
+// result is how the job ended, if anyone has said.
+func (r *run) result() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Result
 }
 
 func (r record) failed() bool { return r.Error != "" || r.Result == "Failed" }

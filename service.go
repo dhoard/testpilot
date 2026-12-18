@@ -72,6 +72,34 @@ type witness interface {
 	Heard(ctx context.Context, rec *record, done bool) (removed bool)
 }
 
+// A teller is a service that can say more of a job than its machine sees,
+// such as how it ended, from the repository and the ID that the machine
+// printed first, before the job's own code ran.
+type teller interface {
+	// Tells reports whether it can.
+	Tells(ctx context.Context) bool
+	// Told returns what the service says of that job, by the names that a
+	// machine prints them with, such as JOB and RESULT. RESULT is there
+	// only once the job is over. TRUSTED is yes for a job of the
+	// repository's own branches, as a cache needs to know.
+	Told(ctx context.Context, repository, id string) (map[string]string, error)
+}
+
+// endedLine is what a machine prints when its runner is done but cannot say
+// how the job ended. It then reads one line, the job's result, which the
+// pool asks a teller for.
+const endedLine = "::testpilot:: ENDED"
+
+// toldNames are what Told may return. Anything else a script prints is left
+// out, and so is a result that is not one of these.
+var (
+	toldNames   = []string{"JOB", "RESULT", "SHA", "REF", "EVENT_NAME", "TRUSTED"}
+	toldResults = []string{"Succeeded", "Failed", "Canceled", "Skipped"}
+)
+
+// toldMost is how many lines of a script's told are read.
+const toldMost = 16
+
 // A tidier is a service that has something of an earlier run to take away
 // when its pool starts.
 type tidier interface {
@@ -161,7 +189,7 @@ type runner struct {
 }
 
 // A script is a service reached by running a program with start, stop,
-// check, setup, left, online or pause. See testpilot help services.
+// check, setup, left, online, pause or told. See testpilot help services.
 type script struct {
 	path  string
 	env   []string
@@ -206,6 +234,40 @@ func (s *script) Drops(ctx context.Context) bool {
 func (s *script) Pause(ctx context.Context, r runner) error {
 	_, err := s.run(ctx, "pause", "TESTPILOT_NAME="+r.name, "TESTPILOT_KEY="+r.key)
 	return err
+}
+
+// Tells asks a script with the word told and nothing to look up, which one
+// that knows the word answers with nothing.
+func (s *script) Tells(ctx context.Context) bool {
+	_, err := s.run(ctx, "told")
+	return err == nil
+}
+
+func (s *script) Told(ctx context.Context, repository, id string) (map[string]string, error) {
+	out, err := s.run(ctx, "told", "TESTPILOT_REPOSITORY="+repository, "TESTPILOT_RUN_ID="+id)
+	if err != nil {
+		return nil, err
+	}
+	got := map[string]string{}
+	n := 0
+	for line := range strings.Lines(out) {
+		if n++; n > toldMost {
+			break
+		}
+		name, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			return nil, fmt.Errorf("%s told printed a line that is not NAME=value", s.path)
+		}
+		value = short(value)
+		switch {
+		case !slices.Contains(toldNames, name), value == "":
+		case name == "RESULT" && !slices.Contains(toldResults, value):
+		case name == "TRUSTED" && value != "yes" && value != "no":
+		default:
+			got[name] = value
+		}
+	}
+	return got, nil
 }
 
 // left asks a script what a host's pools left at the service, in words for a

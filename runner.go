@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -80,7 +81,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	// A machine that must not go offline by itself waits for its standard
 	// input to end, which is when the pool closes let.
 	var in, let *os.File
-	if p.keeps {
+	if p.keeps || p.tells {
 		var err error
 		if in, let, err = os.Pipe(); err != nil {
 			return err
@@ -107,12 +108,45 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	r := newRun(cfg, name, n)
 	log := openRunLog(cfg.LogDir, cfg.LogSize, r)
 	slog.Info("runner started", "runner", name)
+
+	// What the machine reads after its key is written from more than one
+	// place, each line whole.
+	var letMu sync.Mutex
+	tell := func(line string, end bool) {
+		letMu.Lock()
+		defer letMu.Unlock()
+		if line != "" {
+			let.WriteString(line + "\n")
+		}
+		if end {
+			let.Close()
+		}
+	}
+	// A service that tells more of a job is asked once the job has begun,
+	// and again when the machine asks how it ended. asking waits for both.
+	var asking sync.WaitGroup
+	asked, ended := false, false
 	var limit, wait *time.Timer
 	printed, leaving := int64(0), false
 	err = backend(ctx, cfg, name, reg.key, n, in, func(s string) {
 		r.line(s)
-		if limit == nil && !r.job.IsZero() {
+		if limit == nil && r.begun() {
 			limit = time.AfterFunc(cfg.Timeout, func() { stop(errTimeout) })
+		}
+		if p.tells && !asked {
+			if _, _, ok := r.asked(); ok {
+				asked = true
+				asking.Go(func() { p.ask(context.WithoutCancel(ctx), r, 2, false) })
+			}
+		}
+		if p.tells && !ended && strings.Contains(s, endedLine) {
+			ended = true
+			asking.Go(func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), toldWait)
+				defer cancel()
+				p.ask(ctx, r, toldTries, true)
+				tell(r.result(), !p.keeps)
+			})
 		}
 		p.set(n, r.slot())
 		if p.keeps && !leaving && strings.Contains(s, leaveLine) {
@@ -125,7 +159,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 						slog.Warn("could not keep new jobs from a runner that is going", "runner", name, "err", err)
 					}
 				}
-				let.Close()
+				tell("", true)
 			})
 			// No machine waits longer than another may take to start.
 			if cfg.Boot > 0 {
@@ -153,7 +187,7 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	case nil:
 		// Without this, a runner that stops at once would be replaced at
 		// once, over and over.
-		if err == nil && r.job.IsZero() {
+		if err == nil && !r.begun() {
 			err = errNoJob
 		}
 	case errBoot, errTimeout:
@@ -169,6 +203,15 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 	// The slot need not wait for this before it starts its next runner.
 	ctx = context.WithoutCancel(ctx)
 	p.tidying.Go(func() {
+		// A machine that could not ask how its job ended, as one with no
+		// standard input, leaves the asking to now.
+		asking.Wait()
+		if p.tells && !stopped && r.result() == "" {
+			ctx, cancel := context.WithTimeout(ctx, toldWait)
+			p.ask(ctx, r, 2, true)
+			cancel()
+		}
+		r.fill(&rec)
 		w, heard := svc.(witness)
 		heard = heard && !stopped
 		ended := cause == nil && !r.jobEnd.IsZero()
@@ -201,6 +244,47 @@ func (p *pool) once(ctx context.Context, name string, n int) error {
 			"job_ms", rec.JobMS, "total_ms", rec.TotalMS, "expired", rec.Expired, "err", rec.Error)
 	})
 	return err
+}
+
+// How long and how often a pool asks a teller how a job ended. A machine
+// waits two minutes for the answer. Only the tests change them.
+var (
+	toldWait  = 100 * time.Second
+	toldTries = 6
+	toldPause = 5 * time.Second
+)
+
+// ask asks the service what it knows of a run's job, up to tries times,
+// until it gives the result if that is wanted, and adds it to the run.
+func (p *pool) ask(ctx context.Context, r *run, tries int, result bool) {
+	repo, id, ok := r.asked()
+	t, tells := p.svc.(teller)
+	if !ok || !tells {
+		return
+	}
+	for try := range tries {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(toldPause):
+			}
+		}
+		done, err := p.turn(ctx)
+		if err != nil {
+			continue
+		}
+		got, err := t.Told(ctx, repo, id)
+		done()
+		if err != nil {
+			slog.Warn("the service did not say how the job went", "runner", r.Runner, "err", err)
+			continue
+		}
+		r.heard(got)
+		if !result || got["RESULT"] != "" {
+			return
+		}
+	}
 }
 
 // retire stops a runner without a job once it has idled longer than
