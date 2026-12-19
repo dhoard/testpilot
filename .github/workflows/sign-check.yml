@@ -1,0 +1,48 @@
+name: sign check
+# Signs a copy of testpilot.exe that goes nowhere, to show that the Windows
+# signing of a release works before there is a release. Start it by hand
+# from a tag that the environment release allows, as it alone holds the
+# keys and waits for the author to approve it. Nothing is uploaded or
+# published. Its actions are pinned by commit, as in the release workflow.
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  windows:
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build a copy to sign
+        shell: pwsh
+        run: go build -trimpath -ldflags "-X main.version=sign-check" -o signed/testpilot.exe .
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: testpilot-ci
+          certificate-profile-name: testpilot
+          files: |
+            ${{ github.workspace }}\signed\testpilot.exe
+          exclude-environment-credential: true
+      - name: Check the signature
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature signed/testpilot.exe
+          $name = $s.SignerCertificate.GetNameInfo('SimpleName', $false)
+          if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate -or $name -ne 'Alex Gaetano Padula') {
+            throw "testpilot.exe is $($s.Status), signed by $name"
+          }
+          "Windows signing works. testpilot.exe is $($s.Status), signed by $name, with a timestamp." >> $env:GITHUB_STEP_SUMMARY
