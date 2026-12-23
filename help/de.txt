@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 8f4f45da testpilot
+== 65fdc45e testpilot
 Testpilot führt deine CI-Jobs auf Computern aus, die du schon besitzt.
 Es arbeitet mit der CI, die du heute nutzt, etwa GitHub oder GitLab, und
 gibt jedem Job eine frische Maschine.
@@ -76,7 +76,7 @@ Die Themen sind
 
     setup      Testpilot installieren und den ersten Job ausführen
     backends   wählen, worauf Jobs laufen
-    services   Bitbucket, GitLab, Forgejo oder einen eigenen Git-Dienst nutzen
+    services   GitLab, Forgejo, Bitbucket oder einen eigenen Git-Dienst nutzen
     images     Maschinen vorbereiten und auf Telefonen testen
     labels     wählen, welche Jobs ein Pool bekommt
     logs       sehen, was gelaufen ist
@@ -92,7 +92,7 @@ geprüft. Wenn du einen Fehler findest, schreib uns an
 product@testpilot.ci. Einige Meldungen der Programme und die Artikel im
 Blog gibt es nur auf Englisch.
 
-== 411721d8 setup
+== 079113b9 setup
 Vier Schritte führen dich zum ersten Job.
 
     1. Lade Testpilot herunter und installiere es.
@@ -456,9 +456,9 @@ neu.
 Images, die 1.0 gebaut hat, laufen auf jedem Host weiter wie bisher. Ein
 macOS-Image von 1.0.1 führt nur die Jobs von GitHub aus, da seine
 Vorbereitung für GitLab und Bitbucket für Linux war, also baue es für
-diese beiden mit 1.1.0 neu. Baue jedes Image neu für das, was 1.1.0
-hinzufügt. Das ist das Wort docker für GitLab und Bitbucket, CACHE für
-GitLab und Forgejo, der Name eines Jobs und sein Ergebnis, wie der
+diese beiden mit 1.1.0 oder neuer neu. Baue jedes Image neu für das, was
+1.1.0 hinzufügt. Das ist das Wort docker für GitLab und Bitbucket, CACHE
+für GitLab und Forgejo, der Name eines Jobs und sein Ergebnis, wie der
 Dienst es kennt, für alle drei, und für GitHub eine Zeile im Log des
 Jobs, die sagt, warum, wo ein Pool die Container eines Jobs nicht
 ausführen kann. Gib dem Token zuerst den Scope, den Testpilot braucht,

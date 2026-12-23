@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 8f4f45da testpilot
+== 65fdc45e testpilot
 Testpilot exécute vos jobs de CI sur des ordinateurs que vous possédez
 déjà. Il fonctionne avec la CI que vous utilisez aujourd'hui, comme
 GitHub ou GitLab, et donne à chaque job une machine neuve.
@@ -77,7 +77,7 @@ Les sujets sont
 
     setup      installer Testpilot et lancer votre premier job
     backends   choisir où tournent les jobs
-    services   utiliser Bitbucket, GitLab, Forgejo ou votre service git
+    services   utiliser GitLab, Forgejo, Bitbucket ou votre service git
     images     préparer des machines, et tester sur téléphone
     labels     choisir quels jobs reçoit un pool
     logs       voir ce qui a tourné
@@ -93,7 +93,7 @@ langue maternelle. Si vous trouvez une erreur, écrivez-nous à
 product@testpilot.ci. Certains messages des programmes et les articles
 du blog ne sont qu'en anglais.
 
-== 411721d8 setup
+== 079113b9 setup
 Quatre étapes vous mènent à un premier job.
 
     1. Téléchargez et installez Testpilot.
@@ -460,14 +460,14 @@ tâche.
 Les images créées par 1.0 continuent comme avant, sur tous les hôtes.
 Une image macOS de 1.0.1 ne fait tourner que les jobs de GitHub, car sa
 préparation pour GitLab et Bitbucket était faite pour Linux, donc
-recréez-la avec 1.1.0 pour ces deux-là. Recréez n'importe quelle image
-pour ce que 1.1.0 y ajoute. C'est le mot docker pour GitLab et
-Bitbucket, CACHE pour GitLab et Forgejo, le nom d'un job et son résultat
-tel que le service le donne pour les trois, et pour GitHub une ligne
-dans le journal du job qui dit pourquoi, là où un pool ne peut pas faire
-tourner les conteneurs d'un job. Donnez d'abord au jeton le scope dont
-Testpilot a besoin pour demander ces informations au service, comme le
-dit testpilot help services pour chaque service.
+recréez-la avec 1.1.0 ou une version ultérieure pour ces deux-là.
+Recréez n'importe quelle image pour ce que 1.1.0 y ajoute. C'est le mot
+docker pour GitLab et Bitbucket, CACHE pour GitLab et Forgejo, le nom
+d'un job et son résultat tel que le service le donne pour les trois, et
+pour GitHub une ligne dans le journal du job qui dit pourquoi, là où un
+pool ne peut pas faire tourner les conteneurs d'un job. Donnez d'abord
+au jeton le scope dont Testpilot a besoin pour demander ces informations
+au service, comme le dit testpilot help services pour chaque service.
 
 Retirer Testpilot
 

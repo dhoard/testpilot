@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 8f4f45da testpilot
+== 65fdc45e testpilot
 Testpilotは、お手持ちのコンピューターでCIのジョブを実行します。
 GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに新しいマシンを用意
 します。
@@ -74,7 +74,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
 
     setup      Testpilotをインストールして最初のジョブを実行する
     backends   ジョブを動かす場所を選ぶ
-    services   Bitbucket、GitLab、Forgejo、自前のGitサービスを使う
+    services   GitLab、Forgejo、Bitbucket、自前のGitサービスを使う
     images     マシンを準備し、スマートフォンでもテストする
     labels     プールが受け取るジョブを選ぶ
     logs       何が実行されたかを見る
@@ -89,7 +89,7 @@ GitHubやGitLabなど、今お使いのCIと一緒に動き、ジョブごとに
 ん。誤りを見つけたら product@testpilot.ci までお知らせください。
 プログラムの一部のメッセージとブログの記事は英語のみです。
 
-== 411721d8 setup
+== 079113b9 setup
 最初のジョブまでは、4つのステップです。
 
     1. Testpilotをダウンロードしてインストールします。
@@ -432,7 +432,7 @@ tart.sh のプールは以前のままです。1.1.0からは、qemu.sh のプ�
 
 1.0で作ったイメージは、どのホストでもこれまでどおり動きます。1.0.1のmacOSの
 イメージは、GitLabとBitbucket向けの準備がLinux用だったので、GitHubのジョブし
-か動かせません。この2つのためには、1.1.0でもう一度作ってください。1.1.0が加
+か動かせません。この2つのためには、1.1.0以降でもう一度作ってください。1.1.0が加
 えたものを使うには、どのイメージも作り直します。GitLabとBitbucketでは docker
 という語、GitLabとForgejoでは CACHE、3つすべてでサービスが持つジョブの名前と
 結果、GitHubではプールがジョブのコンテナーを動かせないときに理由を書くジョブ
