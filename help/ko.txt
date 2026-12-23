@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 8f4f45da testpilot
+== 65fdc45e testpilot
 Testpilot은 이미 가진 컴퓨터에서 CI 작업을 실행합니다. GitHub나 GitLab처럼
 지금 쓰는 CI와 함께 동작하며, 작업마다 새 머신을 줍니다.
 
@@ -71,7 +71,7 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
 
     setup      Testpilot 설치와 첫 작업 실행
     backends   작업이 실행될 환경 선택
-    services   Bitbucket, GitLab, Forgejo, 자체 Git 서비스 사용
+    services   GitLab, Forgejo, Bitbucket, 자체 Git 서비스 사용
     images     머신 준비와 휴대폰 테스트
     labels     풀이 받을 작업 선택
     logs       실행된 내용 확인
@@ -86,7 +86,7 @@ testpilot help setup부터 보십시오. 내려받기부터 첫 작업까지 안
 발견하시면 product@testpilot.ci로 알려 주십시오. 프로그램의 일부 메시지와
 블로그 글은 영어로만 제공됩니다.
 
-== 411721d8 setup
+== 079113b9 setup
 네 단계면 첫 작업까지 갈 수 있습니다.
 
     1. Testpilot을 내려받아 설치합니다.
@@ -423,7 +423,7 @@ services의 설명대로 먼저 풀 파일의 ALLOW_LOCAL에 그 서비스를 �
 
 1.0으로 만든 이미지는 모든 호스트에서 전처럼 동작합니다. 1.0.1의 macOS
 이미지는 GitLab과 Bitbucket용 설정이 Linux용이었으므로 GitHub의 작업만
-실행합니다. 이 두 서비스를 위해서는 1.1.0으로 다시 빌드하십시오. 1.1.0이
+실행합니다. 이 두 서비스를 위해서는 1.1.0 이상으로 다시 빌드하십시오. 1.1.0이
 더한 것을 쓰려면 어떤 이미지든 다시 빌드합니다. GitLab과 Bitbucket에서는
 docker라는 단어, GitLab과 Forgejo에서는 CACHE, 세 서비스 모두에서는 서비스가
 가진 작업의 이름과 결과, GitHub에서는 풀이 작업의 컨테이너를 실행할 수 없을

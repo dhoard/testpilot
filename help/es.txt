@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 8f4f45da testpilot
+== 65fdc45e testpilot
 Testpilot ejecuta las tareas de tu CI en computadoras que ya tienes.
 Funciona con la CI que usas hoy, como GitHub o GitLab, y le da a cada
 tarea una máquina nueva.
@@ -76,7 +76,7 @@ Los temas son
 
     setup      instalar Testpilot y ejecutar tu primera tarea
     backends   elegir dónde se ejecutan las tareas
-    services   usar Bitbucket, GitLab, Forgejo o tu propio servicio git
+    services   usar GitLab, Forgejo, Bitbucket o tu propio servicio git
     images     preparar máquinas y probar en teléfonos
     labels     elegir qué tareas recibe un pool
     logs       ver qué se ejecutó
@@ -91,7 +91,7 @@ Esta traducción es nuestra y no la ha revisado un hablante nativo. Si
 encuentras un error, avísanos en product@testpilot.ci. Algunos mensajes
 de los programas y los artículos del blog están solo en inglés.
 
-== 411721d8 setup
+== 079113b9 setup
 Cuatro pasos te llevan a tu primera tarea.
 
     1. Descarga e instala Testpilot.
@@ -445,12 +445,12 @@ la tarea programada.
 Las imágenes creadas con la 1.0 siguen como estaban, en todos los
 anfitriones. Una imagen de macOS de la 1.0.1 solo ejecuta las tareas de
 GitHub, porque su preparación para GitLab y Bitbucket era para Linux,
-así que vuelve a crearla con la 1.1.0 para esos dos. Vuelve a crear
-cualquier imagen para tener lo que la 1.1.0 le agrega. Eso es la palabra
-docker para GitLab y Bitbucket, CACHE para GitLab y Forgejo, el nombre
-de una tarea y su resultado tal como los tiene el servicio para los
-tres, y, para GitHub, una línea en el registro de la tarea que dice por
-qué, cuando un pool no puede ejecutar los contenedores de una tarea.
+así que vuelve a crearla con la 1.1.0 o posterior para esos dos. Vuelve
+a crear cualquier imagen para tener lo que la 1.1.0 le agrega. Eso es la
+palabra docker para GitLab y Bitbucket, CACHE para GitLab y Forgejo, el
+nombre de una tarea y su resultado tal como los tiene el servicio para
+los tres, y, para GitHub, una línea en el registro de la tarea que dice
+por qué, cuando un pool no puede ejecutar los contenedores de una tarea.
 Antes, dale al token el scope que esto necesita, como dice testpilot
 help services para cada servicio.
 

@@ -68,7 +68,7 @@ The topics are
 
     setup      install Testpilot and run your first job
     backends   choose what jobs run on
-    services   use Bitbucket, GitLab, Forgejo or your own git service
+    services   use GitLab, Forgejo, Bitbucket or your own git service
     images     prepare machines, and test on phones
     labels     choose which jobs a pool gets
     logs       see what ran

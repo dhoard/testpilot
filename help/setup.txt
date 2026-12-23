@@ -337,11 +337,11 @@ copy, and restart the task.
 
 Images built by 1.0 go on as they did, on every host. A macOS image of
 1.0.1 runs GitHub's jobs alone, as its setup for GitLab and Bitbucket
-was for Linux, so build it again with 1.1.0 for those two. Build any
-image again for what 1.1.0 adds to it. That is the word docker for
-GitLab and Bitbucket, CACHE for GitLab and Forgejo, a job's name and its
-result as the service has it for all three, and for GitHub a line in the
-job's log that says why, where a pool cannot run a job's containers.
+was for Linux, so build it again with 1.1.0 or later for those two.
+Build any image again for what 1.1.0 adds to it. That is the word docker
+for GitLab and Bitbucket, CACHE for GitLab and Forgejo, a job's name and
+its result as the service has it for all three, and for GitHub a line in
+the job's log that says why, where a pool cannot run a job's containers.
 Give the token the scope that this needs first, as testpilot help
 services says for each service.
 

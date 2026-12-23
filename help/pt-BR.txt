@@ -3,7 +3,7 @@ digits of the sha256 of the English it translates, then the topic. A
 section whose mark is not that of the English now is stale and is not
 shown.
 
-== 8f4f45da testpilot
+== 65fdc45e testpilot
 O Testpilot executa os seus jobs de CI em computadores que você já tem.
 Ele funciona com o CI que você usa hoje, como o GitHub ou o GitLab, e dá
 a cada job uma máquina nova.
@@ -76,7 +76,7 @@ Os temas são
 
     setup      instalar o Testpilot e executar o seu primeiro job
     backends   escolher onde os jobs são executados
-    services   usar Bitbucket, GitLab, Forgejo ou o seu próprio serviço git
+    services   usar GitLab, Forgejo, Bitbucket ou o seu próprio serviço git
     images     preparar máquinas e testar em celulares
     labels     escolher quais jobs um pool recebe
     logs       ver o que foi executado
@@ -91,7 +91,7 @@ Esta tradução é nossa e não foi revisada por um falante nativo. Se
 encontrar um erro, avise-nos em product@testpilot.ci. Algumas mensagens
 dos programas e os artigos do blog estão só em inglês.
 
-== 411721d8 setup
+== 079113b9 setup
 Quatro etapas levam você ao primeiro job.
 
     1. Baixe e instale o Testpilot.
@@ -439,13 +439,14 @@ tarefa.
 As imagens criadas pela 1.0 continuam como estavam, em todos os hosts.
 Uma imagem macOS da 1.0.1 executa só os jobs do GitHub, pois a
 preparação dela para o GitLab e o Bitbucket era para o Linux, então crie
-a imagem de novo com a 1.1.0 para esses dois. Crie qualquer imagem de
-novo para ter o que a 1.1.0 acrescenta a ela. Isso é a palavra docker
-para o GitLab e o Bitbucket, o CACHE para o GitLab e o Forgejo, o nome
-de um job e o resultado dele como o serviço o tem para os três, e, para
-o GitHub, uma linha no log do job que diz por quê, quando um pool não
-consegue executar os contêineres de um job. Antes, dê ao token o escopo
-que isso exige, como testpilot help services diz para cada serviço.
+a imagem de novo com a 1.1.0 ou posterior para esses dois. Crie qualquer
+imagem de novo para ter o que a 1.1.0 acrescenta a ela. Isso é a palavra
+docker para o GitLab e o Bitbucket, o CACHE para o GitLab e o Forgejo, o
+nome de um job e o resultado dele como o serviço o tem para os três, e,
+para o GitHub, uma linha no log do job que diz por quê, quando um pool
+não consegue executar os contêineres de um job. Antes, dê ao token o
+escopo que isso exige, como testpilot help services diz para cada
+serviço.
 
 Removendo o Testpilot
 
